@@ -71,6 +71,7 @@ final class ItemController extends Controller
             'inactive' => ['nullable', 'boolean'],
             'sort' => ['nullable', Rule::in(['code', 'name'])],
             'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'counted' => ['nullable', Rule::in(['never', '30', '90', '180', '365'])],
         ]);
 
         $base = DB::table('inv_items as i')
@@ -106,6 +107,16 @@ final class ItemController extends Controller
         if (! empty($f['category'])) {
             $query->whereRaw('c.path <@ (SELECT path FROM inv_categories WHERE id = ?)', [$f['category']]);
         }
+        if (! empty($f['counted'])) {
+            // "not counted": never, or not in the last N days
+            $since = $f['counted'] === 'never' ? null : now()->subDays((int) $f['counted']);
+            $query->whereNotExists(function ($sub) use ($since): void {
+                $sub->selectRaw('1')->from('inv_stock_counts as sc')->whereColumn('sc.item_id', 'i.id');
+                if ($since !== null) {
+                    $sub->where('sc.counted_at', '>=', $since);
+                }
+            });
+        }
 
         $total = (clone $query)->count();
 
@@ -120,7 +131,7 @@ final class ItemController extends Controller
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->select([
                 'i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.is_preferred',
-                'i.rohs', 'i.min_stock', 'i.unit_code', 'i.lifecycle',
+                'i.rohs', 'i.min_stock', 'i.unit_code', 'i.lifecycle', 'i.pack_quantity',
                 'c.name as category', 'm.name as manufacturer', 'p.name as package',
                 'mt.name as mounting', 'pt.name as packing', 'fl.uuid as image_uuid',
             ]);
@@ -179,6 +190,7 @@ final class ItemController extends Controller
             'package_id' => $dict('inv_packages', $item->package_id),
             'mounting_type_id' => $dict('inv_mounting_types', $item->mounting_type_id),
             'packing_type_id' => $dict('inv_packing_types', $item->packing_type_id),
+            'pack_quantity' => $this->number($item->pack_quantity),
             'unit_code' => $item->unit_code,
             'status' => ItemFields::CHOICES['status'][$item->status] ?? $item->status,
             'lifecycle' => ItemFields::CHOICES['lifecycle'][$item->lifecycle] ?? $item->lifecycle,
@@ -258,6 +270,21 @@ final class ItemController extends Controller
             ];
         }
 
+        if ($user->can('inventory.price.view')) {
+            $result['cost'] = [
+                'price' => $this->number($item->cost_price),
+                'currency' => $item->cost_currency,
+                'updated_at' => $item->cost_updated_at,
+            ];
+        }
+        $result['lastCount'] = DB::table('inv_stock_counts as sc')->leftJoin('users as u', 'u.id', '=', 'sc.user_id')
+            ->where('sc.item_id', $item->id)->orderByDesc('sc.counted_at')->first(['sc.counted_at', 'u.name as user']);
+        $result['can']['count'] = $user->can('inventory.stock.count');
+        $result['can']['history'] = $user->can('inventory.stock.view');
+        if ($user->can('inventory.stock.count')) {
+            $result['warehouses'] = DB::table('inv_warehouses')->where('is_active', true)->orderBy('sort')->get(['id', 'name', 'is_default']);
+        }
+
         if ($user->can('inventory.supplier.view')) {
             $withPrice = $user->can('inventory.price.view');
             $result['suppliers'] = DB::table('inv_item_suppliers as isup')
@@ -303,6 +330,7 @@ final class ItemController extends Controller
             'attributes' => $schema['attributes'],
             'hidden' => $schema['hidden'],
             'name_template' => $schema['name_template'],
+            'smd_packing_type_id' => $schema['smd_packing_type_id'],
         ]);
     }
 
@@ -441,6 +469,7 @@ final class ItemController extends Controller
             'package_id' => ['nullable', 'integer', Rule::exists('inv_packages', 'id')],
             'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],
             'packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
+            'pack_quantity' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
             'unit_code' => ['required', Rule::exists('inv_units', 'code')],
             'status' => ['required', Rule::in(array_keys(ItemFields::CHOICES['status']))],
             'lifecycle' => ['required', Rule::in(array_keys(ItemFields::CHOICES['lifecycle']))],
@@ -457,6 +486,7 @@ final class ItemController extends Controller
             'is_assembly' => ['required', 'boolean'],
             'is_preferred' => ['required', 'boolean'],
             'comment' => ['nullable', 'string', 'max:5000'],
+            'cost_price' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'attributes' => ['nullable', 'array'],
         ], [
@@ -481,6 +511,19 @@ final class ItemController extends Controller
                 : 'Enter a name.']);
         }
         $data['name_is_auto'] = $auto;
+
+        // cost price: only with the permission; the date changes when the price changes
+        if ($request->user()->can('inventory.price.edit')) {
+            $newCost = ($data['cost_price'] ?? '') === '' ? null : (float) $data['cost_price'];
+            $oldCost = $item?->cost_price !== null ? (float) $item->cost_price : null;
+            $data['cost_price'] = $newCost;
+            if ($newCost !== $oldCost) {
+                $data['cost_currency'] = $newCost !== null ? 'INR' : null;
+                $data['cost_updated_at'] = $newCost !== null ? now() : null;
+            }
+        } else {
+            unset($data['cost_price']);
+        }
 
         foreach (['description', 'part_number', 'hs_code', 'country_of_origin', 'barcode', 'datasheet_url', 'comment'] as $key) {
             if (array_key_exists($key, $data)) {
@@ -511,18 +554,20 @@ final class ItemController extends Controller
 
         return [
             'item' => $item ? [
+                'cost_price' => request()->user()->can('inventory.price.view') ? $this->number($item->cost_price) : null,
                 'uuid' => $item->uuid,
                 'code' => $item->code,
                 'version' => $item->version,
                 'image' => $image ? route('inventory.files.show', [$image, 'large']) : null,
                 'values' => collect((array) $item)->only(array_merge(array_keys(ItemFields::FIELDS), ['category_id', 'name_is_auto']))
-                    ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g'], true) ? $this->number($v) : $v),
+                    ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g', 'pack_quantity'], true) ? $this->number($v) : $v),
             ] : null,
             'categoryId' => $categoryId,
             'schema' => $schema ? [
                 'attributes' => $schema['attributes'],
                 'hidden' => $schema['hidden'],
                 'name_template' => $schema['name_template'],
+                'smd_packing_type_id' => $schema['smd_packing_type_id'],
             ] : null,
             'attributeValues' => (object) $attributeValues,
             'sections' => DB::table('inv_sections')->whereNull('deleted_at')->orderBy('sort')->orderBy('name')->get(['id', 'name']),

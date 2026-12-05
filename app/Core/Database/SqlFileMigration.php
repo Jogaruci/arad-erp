@@ -55,7 +55,11 @@ abstract class SqlFileMigration extends Migration
             );
         }
 
-        $sql = str_replace('{{app_role}}', '"' . $appRole . '"', (string) file_get_contents($path));
+        $sql = str_replace(
+            ['{{app_role}}', '{{app_role_name}}'],
+            ['"' . $appRole . '"', $appRole],
+            (string) file_get_contents($path)
+        );
         $connection->unprepared($sql);
     }
 }

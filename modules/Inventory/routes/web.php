@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Inventory\Http\Controllers\FileController;
+use Modules\Inventory\Http\Controllers\ImportController;
+use Modules\Inventory\Http\Controllers\StockCountController;
 use Modules\Inventory\Http\Controllers\ItemController;
 use Modules\Inventory\Http\Controllers\PreferenceController;
 use Modules\Inventory\Http\Controllers\Settings\AssignmentController;
@@ -27,6 +29,18 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
     Route::get('items/{uuid}/edit', [ItemController::class, 'edit'])->name('items.edit')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::put('items/{uuid}', [ItemController::class, 'update'])->name('items.update')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::delete('items/{uuid}', [ItemController::class, 'destroy'])->name('items.destroy')->whereUuid('uuid')->middleware('can:inventory.item.delete');
+    Route::post('items/{uuid}/count', [StockCountController::class, 'store'])->name('items.count')->whereUuid('uuid')->middleware('can:inventory.stock.count');
+    Route::get('items/{uuid}/history', [StockCountController::class, 'history'])->name('items.history')->whereUuid('uuid')->middleware('can:inventory.stock.view');
+
+    Route::prefix('import')->name('import.')->middleware('can:inventory.item.import')->group(function (): void {
+        Route::get('/', [ImportController::class, 'index'])->name('index');
+        Route::post('/', [ImportController::class, 'store'])->name('store');
+        Route::get('{batch}', [ImportController::class, 'show'])->name('show')->whereNumber('batch');
+        Route::put('{batch}', [ImportController::class, 'update'])->name('update')->whereNumber('batch');
+        Route::post('{batch}/run', [ImportController::class, 'run'])->name('run')->whereNumber('batch');
+        Route::delete('{batch}', [ImportController::class, 'destroy'])->name('destroy')->whereNumber('batch');
+    });
+
     Route::post('items/{uuid}/preferred', [ItemController::class, 'togglePreferred'])->name('items.preferred')->whereUuid('uuid')->middleware('can:inventory.substitute.manage');
 
     Route::prefix('settings')->name('settings.')->middleware('can:inventory.settings.manage')->group(function (): void {

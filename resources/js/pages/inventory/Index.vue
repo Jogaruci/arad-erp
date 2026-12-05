@@ -29,6 +29,7 @@ interface Filters {
     package: number | null;
     inactive: boolean;
     sort: 'code' | 'name';
+    counted: '' | 'never' | '30' | '90' | '180' | '365';
 }
 interface Row {
     id: number;
@@ -64,7 +65,7 @@ const props = defineProps<{
 const { can } = usePermissions();
 const breadcrumbs = [{ title: 'Inventory', href: '/inventory' }];
 
-const emptyFilters = (): Filters => ({ q: '', manufacturer: null, category: null, package: null, inactive: false, sort: 'code' });
+const emptyFilters = (): Filters => ({ q: '', manufacturer: null, category: null, package: null, inactive: false, sort: 'code', counted: '' });
 
 // --- state: filters are remembered per section until "Reset" -------------------
 const stored = props.preferences;
@@ -83,6 +84,7 @@ function restore(saved: Partial<Filters> | undefined): Filters {
         package: saved.package ? Number(saved.package) : null,
         inactive: !!saved.inactive,
         sort: saved.sort === 'name' ? 'name' : f.sort,
+        counted: ['never', '30', '90', '180', '365'].includes(String(saved.counted ?? '')) ? (saved.counted as Filters['counted']) : '',
     };
 }
 for (const s of props.sections) {
@@ -93,7 +95,7 @@ const filters = computed<Filters>(() => filtersBySection[sectionId.value ?? 0] ?
 const sectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
 const activeFilterCount = computed(() => {
     const f = filters.value;
-    return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code'].filter(Boolean).length;
+    return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code', f.counted].filter(Boolean).length;
 });
 
 // --- search ----------------------------------------------------------------------
@@ -125,6 +127,7 @@ async function search(append = false) {
                 package: f.package,
                 inactive: f.inactive,
                 sort: f.sort,
+                counted: f.counted,
                 page: append ? page.value + 1 : 1,
             },
             controller.signal,
@@ -216,7 +219,7 @@ const cell = (row: Row, key: string) => {
     const v = row[key];
     if (key === 'rohs') return v === 'yes' ? 'Yes' : v === 'no' ? 'No' : '';
     if (key === 'unit') return row.unit_code as string;
-    if (key === 'min_stock' || key === 'stock') return v === null || v === undefined ? '' : String(Number(v));
+    if (key === 'min_stock' || key === 'stock' || key === 'pack_quantity') return v === null || v === undefined ? '' : String(Number(v));
     return (v as string) ?? '';
 };
 
@@ -275,6 +278,14 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                 <select v-model="filters.package" :class="[toolbarSelectClass, 'w-32']" title="Package">
                     <option :value="null">Package</option>
                     <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <select v-model="filters.counted" :class="[toolbarSelectClass, 'w-36']" title="Stock count (verification)">
+                    <option value="">Counted: any</option>
+                    <option value="never">Never counted</option>
+                    <option value="30">Not counted 30 d</option>
+                    <option value="90">Not counted 90 d</option>
+                    <option value="180">Not counted 180 d</option>
+                    <option value="365">Not counted 1 year</option>
                 </select>
                 <select v-model="filters.sort" :class="[toolbarSelectClass, 'w-32']" title="Order">
                     <option value="code">As added</option>

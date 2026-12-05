@@ -26,11 +26,12 @@ interface Schema {
     attributes: AttributeDef[];
     hidden: string[];
     name_template: string | null;
+    smd_packing_type_id: number | null;
 }
 type Option = { id: number; name: string };
 
 const props = defineProps<{
-    item: { uuid: string; code: string; version: number; image: string | null; values: Record<string, unknown> } | null;
+    item: { uuid: string; code: string; version: number; image: string | null; cost_price: string | null; values: Record<string, unknown> } | null;
     categoryId: number | null;
     schema: Schema | null;
     attributeValues: Record<string, unknown>;
@@ -67,6 +68,7 @@ const form = useForm({
     package_id: v('package_id'),
     mounting_type_id: v('mounting_type_id'),
     packing_type_id: v('packing_type_id'),
+    pack_quantity: v('pack_quantity', ''),
     unit_code: v('unit_code', 'PCS'),
     status: v('status', 'active'),
     lifecycle: v('lifecycle', 'unknown'),
@@ -83,6 +85,7 @@ const form = useForm({
     is_assembly: v('is_assembly', false) as boolean,
     is_preferred: v('is_preferred', false) as boolean,
     comment: v('comment', ''),
+    cost_price: props.item?.cost_price ?? '',
     attributes: { ...props.attributeValues } as Record<string, unknown>,
     image: null as File | null,
     remove_image: false,
@@ -110,6 +113,32 @@ watch(
 );
 
 const hidden = computed(() => new Set(schema.value?.hidden ?? []));
+
+// SMD parts of some categories (resistors, capacitors) come on a reel: when "SMD" is chosen,
+// the category's default packing is filled in. It can still be changed by hand.
+let packingWasAutoSet = false;
+watch(
+    () => form.mounting_type_id,
+    (id) => {
+        const mounting = props.mountingTypes.find((m) => m.id === id);
+        const smdPacking = schema.value?.smd_packing_type_id ?? null;
+        if (mounting && mounting.name.trim().toLowerCase() === 'smd' && smdPacking) {
+            if (!form.packing_type_id || packingWasAutoSet) {
+                form.packing_type_id = smdPacking;
+                packingWasAutoSet = true;
+            }
+        } else if (packingWasAutoSet) {
+            form.packing_type_id = null;
+            packingWasAutoSet = false;
+        }
+    },
+);
+watch(
+    () => form.packing_type_id,
+    (id) => {
+        if (id !== (schema.value?.smd_packing_type_id ?? null)) packingWasAutoSet = false;
+    },
+);
 const show = (field: string) => !hidden.value.has(field);
 const errorFor = (key: string) => (form.errors as Record<string, string | undefined>)[key];
 
@@ -310,6 +339,11 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                                 <option v-for="p in packingTypes" :key="p.id" :value="p.id">{{ p.name }}</option>
                             </select>
                         </div>
+                        <div v-if="show('pack_quantity')" class="grid gap-2">
+                            <Label>Quantity per package</Label>
+                            <Input v-model="form.pack_quantity" type="number" min="0" step="any" placeholder="e.g. 5000" />
+                            <InputError :message="form.errors.pack_quantity" />
+                        </div>
                         <div v-if="show('rohs')" class="grid gap-2">
                             <Label>RoHS</Label>
                             <select v-model="form.rohs" :class="selectClass">
@@ -375,6 +409,11 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                             <Label>Barcode</Label>
                             <Input v-model="form.barcode" />
                             <InputError :message="form.errors.barcode" />
+                        </div>
+                        <div v-if="can('inventory.price.edit')" class="grid gap-2">
+                            <Label>Cost price (INR)</Label>
+                            <Input v-model="form.cost_price" type="number" min="0" step="any" />
+                            <InputError :message="form.errors.cost_price" />
                         </div>
                         <div v-if="show('datasheet_url')" class="grid gap-2 sm:col-span-2">
                             <Label>Datasheet URL</Label>

@@ -25,6 +25,7 @@ return [
         'inventory.stock.view' => ['View stock levels and movements'],
         'inventory.stock.move' => ['Receive, issue and transfer stock'],
         'inventory.stock.adjust' => ['Stock corrections (adjustments)', true],
+        'inventory.stock.count' => ['Verify quantity (stock count)'],
         'inventory.supplier.view' => ['View suppliers and supplier part numbers'],
         'inventory.supplier.manage' => ['Manage suppliers'],
         'inventory.price.view' => ['View supplier prices', true],
@@ -48,14 +49,14 @@ return [
             'permissions' => [
                 'inventory.item.view', 'inventory.item.create', 'inventory.item.edit',
                 'inventory.label.print', 'inventory.substitute.manage',
-                'inventory.stock.view', 'inventory.stock.move', 'inventory.supplier.view',
+                'inventory.stock.view', 'inventory.stock.move', 'inventory.stock.count', 'inventory.supplier.view',
             ],
         ],
         'production' => [
             'name' => 'Production',
             'permissions' => [
                 'inventory.item.view', 'inventory.label.print', 'inventory.stock.view',
-                'inventory.stock.move', 'inventory.supplier.view', 'inventory.price.view',
+                'inventory.stock.move', 'inventory.stock.count', 'inventory.supplier.view', 'inventory.price.view',
             ],
         ],
         'purchasing' => [

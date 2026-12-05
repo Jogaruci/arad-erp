@@ -283,6 +283,15 @@ final class InventorySeeder extends Seeder
             }
         }
 
+        // SMD resistors and capacitors come on a reel by default
+        $reel = DB::table('inv_packing_types')->whereRaw('lower(name) = ?', ['reel'])->value('id');
+        if ($reel) {
+            DB::table('inv_categories')
+                ->whereIn('id', [$categories['Electronic Components/Resistors'], $categories['Electronic Components/Capacitors']])
+                ->whereNull('smd_packing_type_id')
+                ->update(['smd_packing_type_id' => $reel]);
+        }
+
         // Assets: the same fields for every asset category
         $sort = 0;
         foreach (['serial_number', 'purchase_date', 'warranty_until', 'assigned_to', 'next_service_date'] as $code) {

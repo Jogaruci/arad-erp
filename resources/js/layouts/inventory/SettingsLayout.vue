@@ -27,6 +27,10 @@ const groups = [
             { title: 'Warehouses', href: '/inventory/settings/lists/warehouses' },
         ],
     },
+    {
+        label: 'Data',
+        items: [{ title: 'Import', href: '/inventory/import' }],
+    },
 ];
 
 const isActive = (href: string) => page.url === href || page.url.startsWith(`${href}?`);

@@ -27,6 +27,7 @@ final class PreferenceController extends Controller
             'filters.*.package' => ['nullable', 'integer'],
             'filters.*.inactive' => ['nullable', 'boolean'],
             'filters.*.sort' => ['nullable', Rule::in(['code', 'name'])],
+            'filters.*.counted' => ['nullable', Rule::in(['never', '30', '90', '180', '365'])],
         ]);
 
         // empty text fields arrive as null (ConvertEmptyStringsToNull): store them as ''

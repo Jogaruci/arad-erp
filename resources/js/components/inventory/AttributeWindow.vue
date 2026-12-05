@@ -2,7 +2,7 @@
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
 import { Link, router } from '@inertiajs/vue3';
-import { ArrowLeftRight, ArrowRight, ExternalLink, ImageOff, LoaderCircle, Pencil, Printer, Replace, Star, Trash2, X } from 'lucide-vue-next';
+import { ArrowLeftRight, ArrowRight, ClipboardCheck, ExternalLink, History as HistoryIcon, ImageOff, LoaderCircle, Pencil, Printer, Replace, Star, Trash2, X } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
 
 interface Details {
@@ -32,7 +32,14 @@ interface Details {
         currency_code: string | null;
         price_date: string | null;
     }[];
-    can: { edit: boolean; delete: boolean; preferred: boolean };
+    cost?: { price: string | null; currency: string | null; updated_at: string | null };
+    lastCount: { counted_at: string; user: string | null } | null;
+    warehouses?: { id: number; name: string; is_default: boolean }[];
+    can: { edit: boolean; delete: boolean; preferred: boolean; count: boolean; history: boolean };
+}
+interface History {
+    movements: { id: number; occurred_at: string; movement_type: string; quantity: string; reference_type: string | null; note: string | null; warehouse: string; user: string | null }[];
+    counts: { counted_at: string; system_qty: string; counted_qty: string; difference: string; note: string | null; warehouse: string; user: string | null }[];
 }
 
 const props = defineProps<{ uuid: string }>();
@@ -69,6 +76,71 @@ function remove() {
         router.delete(route('inventory.items.destroy', props.uuid));
     }
 }
+
+// --- verify quantity (stock count) ---
+const counting = ref(false);
+const countForm = ref({ warehouse_id: null as number | null, counted_qty: '', note: '' });
+const countError = ref<string | null>(null);
+const countResult = ref<string | null>(null);
+
+function startCount() {
+    countError.value = null;
+    countResult.value = null;
+    countForm.value = { warehouse_id: data.value?.warehouses?.find((w) => w.is_default)?.id ?? data.value?.warehouses?.[0]?.id ?? null, counted_qty: '', note: '' };
+    counting.value = true;
+}
+
+async function saveCount() {
+    countError.value = null;
+    try {
+        const r = await sendJson<{ system: number; counted: number; difference: number }>('POST', route('inventory.items.count', props.uuid), countForm.value);
+        countResult.value = r.difference === 0 ? 'Count saved – the quantity was correct.' : `Count saved – stock corrected by ${r.difference > 0 ? '+' : ''}${r.difference}.`;
+        counting.value = false;
+        await load();
+        if (history.value) await loadHistory();
+        emit('changed');
+    } catch (e) {
+        countError.value = (e as Error).message;
+    }
+}
+
+// --- history of movements and counts ---
+const history = ref<History | null>(null);
+const historyOpen = ref(false);
+async function loadHistory() {
+    history.value = await getJson<History>(route('inventory.items.history', props.uuid));
+}
+async function toggleHistory() {
+    historyOpen.value = !historyOpen.value;
+    if (historyOpen.value && !history.value) await loadHistory();
+}
+watch(
+    () => props.uuid,
+    () => {
+        history.value = null;
+        historyOpen.value = false;
+        counting.value = false;
+        countResult.value = null;
+    },
+);
+
+const movementLabel: Record<string, string> = {
+    initial: 'Initial',
+    receipt: 'Receipt',
+    issue: 'Issue',
+    adjustment: 'Correction',
+    transfer_in: 'Transfer in',
+    transfer_out: 'Transfer out',
+    production_in: 'Production in',
+    production_out: 'Production out',
+    return: 'Return',
+};
+const formatDateTime = (v: string | null) => {
+    if (!v) return '';
+    const d = new Date(v);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 const isUrl = (v: string | null) => !!v && /^https?:\/\//i.test(v);
 const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') : '');
@@ -135,7 +207,37 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
 
             <!-- stock -->
             <section v-if="data.stock">
-                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Stock</h4>
+                <div class="mb-1 flex items-center justify-between">
+                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Stock</h4>
+                    <div class="flex gap-1">
+                        <Button v-if="data.can.count" size="sm" variant="outline" @click="startCount"><ClipboardCheck /> Verify quantity</Button>
+                        <Button v-if="data.can.history" size="sm" variant="ghost" @click="toggleHistory"><HistoryIcon /> History</Button>
+                    </div>
+                </div>
+                <p v-if="countResult" class="mb-2 rounded bg-green-50 px-2 py-1 text-xs text-green-800 dark:bg-green-950 dark:text-green-200">{{ countResult }}</p>
+                <form v-if="counting" class="mb-2 space-y-2 rounded-lg border border-primary/40 bg-accent/40 p-3" @submit.prevent="saveCount">
+                    <div class="text-xs text-muted-foreground">Enter the quantity you counted. The difference is corrected automatically and saved in the history.</div>
+                    <div class="flex gap-2">
+                        <select v-model="countForm.warehouse_id" class="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+                            <option v-for="w in data.warehouses" :key="w.id" :value="w.id">{{ w.name }}</option>
+                        </select>
+                        <input
+                            v-model="countForm.counted_qty"
+                            type="number"
+                            min="0"
+                            step="any"
+                            required
+                            placeholder="Counted"
+                            class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm"
+                        />
+                    </div>
+                    <input v-model="countForm.note" type="text" placeholder="Note (optional)" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                    <p v-if="countError" class="text-xs text-red-600">{{ countError }}</p>
+                    <div class="flex gap-2">
+                        <Button size="sm" type="submit">Save count</Button>
+                        <Button size="sm" type="button" variant="ghost" @click="counting = false">Cancel</Button>
+                    </div>
+                </form>
                 <div class="rounded-lg border">
                     <div class="flex justify-between px-3 py-1.5 font-medium">
                         <span>Total</span>
@@ -147,6 +249,51 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                         <span>{{ l.warehouse }}<span v-if="l.location"> · {{ l.location }}</span></span>
                         <span>{{ l.quantity }}</span>
                     </div>
+                    <div class="border-t px-3 py-1.5 text-xs text-muted-foreground">
+                        <template v-if="data.lastCount">Last counted {{ formatDateTime(data.lastCount.counted_at) }} by {{ data.lastCount.user ?? '—' }}</template>
+                        <template v-else>Never counted</template>
+                    </div>
+                </div>
+
+                <div v-if="historyOpen" class="mt-2 space-y-3">
+                    <div v-if="!history" class="text-xs text-muted-foreground">Loading…</div>
+                    <template v-else>
+                        <div v-if="history.counts.length">
+                            <div class="mb-1 text-xs font-medium text-muted-foreground">Counts</div>
+                            <ul class="divide-y rounded-lg border text-xs">
+                                <li v-for="(c, i) in history.counts" :key="`c${i}`" class="px-3 py-1.5">
+                                    <div class="flex justify-between">
+                                        <span>{{ formatDateTime(c.counted_at) }} · {{ c.user ?? '—' }}</span>
+                                        <span :class="Number(c.difference) === 0 ? 'text-green-700' : 'font-medium text-amber-700'">
+                                            {{ c.system_qty }} → {{ c.counted_qty }}
+                                        </span>
+                                    </div>
+                                    <div v-if="c.note" class="text-muted-foreground">{{ c.note }}</div>
+                                </li>
+                            </ul>
+                        </div>
+                        <div>
+                            <div class="mb-1 text-xs font-medium text-muted-foreground">Movements</div>
+                            <ul v-if="history.movements.length" class="divide-y rounded-lg border text-xs">
+                                <li v-for="m in history.movements" :key="m.id" class="px-3 py-1.5">
+                                    <div class="flex justify-between gap-2">
+                                        <span>{{ formatDateTime(m.occurred_at) }} · {{ movementLabel[m.movement_type] ?? m.movement_type }} · {{ m.warehouse }}</span>
+                                        <span :class="Number(m.quantity) < 0 ? 'text-red-600' : 'text-green-700'">{{ Number(m.quantity) > 0 ? '+' : '' }}{{ m.quantity }}</span>
+                                    </div>
+                                    <div class="text-muted-foreground">{{ m.user ?? '—' }}<span v-if="m.note"> · {{ m.note }}</span></div>
+                                </li>
+                            </ul>
+                            <p v-else class="text-xs text-muted-foreground">No movements.</p>
+                        </div>
+                    </template>
+                </div>
+            </section>
+
+            <section v-if="data.cost">
+                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Cost price</h4>
+                <div class="flex justify-between rounded-lg border px-3 py-1.5">
+                    <span class="font-medium">{{ data.cost.price ? `${data.cost.price} ${data.cost.currency ?? ''}` : '—' }}</span>
+                    <span v-if="data.cost.updated_at" class="text-xs text-muted-foreground">{{ formatDateTime(data.cost.updated_at) }}</span>
                 </div>
             </section>
 
