@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FlashMessage from '@/components/erp/FlashMessage.vue';
-import { selectClass } from '@/components/erp/ui';
+import { toolbarSelectClass } from '@/components/erp/ui';
 import AttributeWindow from '@/components/inventory/AttributeWindow.vue';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/composables/usePermissions';
@@ -231,7 +231,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
             <FlashMessage />
 
             <!-- one toolbar row: section tabs, search, filters, actions -->
-            <div class="flex items-center gap-2 overflow-x-auto rounded-xl border bg-muted/60 p-2">
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2">
                 <nav class="flex shrink-0 gap-1 rounded-lg bg-background p-1 shadow-sm">
                     <button
                         v-for="s in sections"
@@ -254,7 +254,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     </button>
                 </nav>
 
-                <div class="relative min-w-56 flex-1">
+                <div class="relative min-w-48 flex-1 basis-56">
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input
                         v-model="filters.q"
@@ -264,19 +264,19 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                         autofocus
                     />
                 </div>
-                <select v-model="filters.manufacturer" :class="[selectClass, 'h-9 w-40 shrink-0 py-1']" title="Manufacturer">
+                <select v-model="filters.manufacturer" :class="[toolbarSelectClass, 'w-40']" title="Manufacturer">
                     <option :value="null">Manufacturer</option>
                     <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
                 </select>
-                <select v-model="filters.category" :class="[selectClass, 'h-9 w-44 shrink-0 py-1']" title="Category">
+                <select v-model="filters.category" :class="[toolbarSelectClass, 'w-44']" title="Category">
                     <option :value="null">Category</option>
                     <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '\u00a0\u00a0'.repeat(c.level) }}{{ c.name }}</option>
                 </select>
-                <select v-model="filters.package" :class="[selectClass, 'h-9 w-32 shrink-0 py-1']" title="Package">
+                <select v-model="filters.package" :class="[toolbarSelectClass, 'w-32']" title="Package">
                     <option :value="null">Package</option>
                     <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
                 </select>
-                <select v-model="filters.sort" :class="[selectClass, 'h-9 w-32 shrink-0 py-1']" title="Order">
+                <select v-model="filters.sort" :class="[toolbarSelectClass, 'w-32']" title="Order">
                     <option value="code">As added</option>
                     <option value="name">A–Z</option>
                 </select>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FlashMessage from '@/components/erp/FlashMessage.vue';
-import { checkboxClass, selectClass, tableClass, tdClass, thClass } from '@/components/erp/ui';
+import { checkboxClass, tableClass, tdClass, thClass, toolbarSelectClass } from '@/components/erp/ui';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -186,7 +186,7 @@ function submit() {
                                     <Minus v-else class="mx-auto size-4 text-muted-foreground" />
                                 </td>
                                 <td :class="tdClass">
-                                    <select v-model="form.overrides[p.code]" :class="[selectClass, 'h-8 w-32 py-0']" :disabled="!canManageRoles || form.is_super_admin">
+                                    <select v-model="form.overrides[p.code]" :class="[toolbarSelectClass, 'h-8 w-32 py-0']" :disabled="!canManageRoles || form.is_super_admin">
                                         <option :value="undefined">—</option>
                                         <option value="grant">Allow</option>
                                         <option value="deny">Deny</option>

@@ -40,12 +40,12 @@ html {
         --chart-4: 210 9% 55%;
         --chart-5: 27 87% 60%;
         --radius: 0.5rem;
-        --sidebar-background: 210 14% 92%; /* grey frame around the page */
-        --sidebar-foreground: 0 0% 100%;
+        --sidebar-background: 210 14% 94%; /* light grey frame around the page */
+        --sidebar-foreground: 210 15% 15%;
         --sidebar-primary: 46 99% 48%;
         --sidebar-primary-foreground: 210 15% 10%;
-        --sidebar-accent: 0 0% 100%;
-        --sidebar-accent-foreground: 180 78% 24%;
+        --sidebar-accent: 180 40% 90%;
+        --sidebar-accent-foreground: 180 78% 22%;
         --sidebar-border: 210 12% 86%;
         --sidebar-ring: 46 99% 48%;
     }
@@ -100,22 +100,15 @@ html {
    ARAD ERP look: gradient menu bars, teal links, clearer tables
    --------------------------------------------------------------------------- */
 /* outside @layer so Tailwind always keeps these rules */
-/* main menu (sidebar) */
+/* main menu (sidebar): light, with a yellow marker on the active entry */
 [data-sidebar='sidebar'] {
-    background-image: linear-gradient(to right, var(--blue) 0%, var(--teal) 69%);
-    color: #fff;
+    background-color: #fff;
+    border: 1px solid hsl(var(--border));
     border-radius: 0.75rem;
-}
-[data-sidebar='sidebar'] [data-sidebar='group-label'] {
-    color: rgb(255 255 255 / 0.7);
 }
 [data-sidebar='sidebar'] [data-sidebar='menu-button'][data-active='true'] {
     box-shadow: inset 3px 0 0 var(--brand-yellow);
     font-weight: 600;
-}
-[data-sidebar='sidebar'] [data-sidebar='menu-button']:not([data-active='true']):hover {
-    background-color: rgb(255 255 255 / 0.15);
-    color: #fff;
 }
 
 /* top bar with breadcrumbs */
