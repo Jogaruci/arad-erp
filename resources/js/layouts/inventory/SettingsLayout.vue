@@ -22,6 +22,7 @@ const groups = [
         items: [
             { title: 'Manufacturers', href: '/inventory/settings/lists/manufacturers' },
             { title: 'Packages', href: '/inventory/settings/lists/packages' },
+            { title: 'Package photos', href: '/inventory/settings/package-images' },
             { title: 'Mounting', href: '/inventory/settings/lists/mounting-types' },
             { title: 'Packing', href: '/inventory/settings/lists/packing-types' },
             { title: 'Warehouses', href: '/inventory/settings/lists/warehouses' },

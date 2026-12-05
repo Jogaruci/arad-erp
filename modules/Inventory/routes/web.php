@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\Route;
 use Modules\Inventory\Http\Controllers\FileController;
 use Modules\Inventory\Http\Controllers\ImportController;
 use Modules\Inventory\Http\Controllers\StockCountController;
+use Modules\Inventory\Http\Controllers\SubstituteController;
+use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
 use Modules\Inventory\Http\Controllers\ItemController;
 use Modules\Inventory\Http\Controllers\PreferenceController;
 use Modules\Inventory\Http\Controllers\Settings\AssignmentController;
@@ -41,6 +43,15 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::delete('{batch}', [ImportController::class, 'destroy'])->name('destroy')->whereNumber('batch');
     });
 
+    Route::middleware('can:inventory.substitute.manage')->group(function (): void {
+        Route::get('substitutes/lookup', [SubstituteController::class, 'lookup'])->name('substitutes.lookup');
+        Route::post('items/{uuid}/substitutes', [SubstituteController::class, 'store'])->name('substitutes.store')->whereUuid('uuid');
+        Route::put('substitutes/{link}', [SubstituteController::class, 'update'])->name('substitutes.update')->whereNumber('link');
+        Route::delete('substitutes/{link}', [SubstituteController::class, 'destroy'])->name('substitutes.destroy')->whereNumber('link');
+    });
+    Route::post('items/{uuid}/image-as-default', [PackageImageController::class, 'fromItem'])->name('items.image-as-default')
+        ->whereUuid('uuid')->middleware('can:inventory.settings.manage');
+
     Route::post('items/{uuid}/preferred', [ItemController::class, 'togglePreferred'])->name('items.preferred')->whereUuid('uuid')->middleware('can:inventory.substitute.manage');
 
     Route::prefix('settings')->name('settings.')->middleware('can:inventory.settings.manage')->group(function (): void {
@@ -64,6 +75,11 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::post('attributes', [AttributeController::class, 'store'])->name('attributes.store');
         Route::put('attributes/{attribute}', [AttributeController::class, 'update'])->name('attributes.update')->whereNumber('attribute');
         Route::delete('attributes/{attribute}', [AttributeController::class, 'destroy'])->name('attributes.destroy')->whereNumber('attribute');
+
+        Route::get('package-images', [PackageImageController::class, 'index'])->name('package-images.index');
+        Route::post('package-images', [PackageImageController::class, 'store'])->name('package-images.store');
+        Route::delete('package-images/{id}', [PackageImageController::class, 'destroy'])->name('package-images.destroy')->whereNumber('id');
+        Route::post('package-images/{id}/apply', [PackageImageController::class, 'apply'])->name('package-images.apply')->whereNumber('id');
 
         Route::get('list-columns', [ListColumnsController::class, 'index'])->name('list-columns.index');
         Route::put('list-columns', [ListColumnsController::class, 'update'])->name('list-columns.update');

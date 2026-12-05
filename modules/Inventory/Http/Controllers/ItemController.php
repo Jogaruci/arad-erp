@@ -136,6 +136,9 @@ final class ItemController extends Controller
                 'mt.name as mounting', 'pt.name as packing', 'fl.uuid as image_uuid',
             ]);
 
+        // own photo, otherwise the default photo of the package in this category
+        $query->selectRaw('inv_default_image_uuid(i.package_id, i.category_id) AS default_image_uuid');
+
         if (in_array('stock', $extra, true)) {
             $query->selectRaw('(SELECT COALESCE(sum(sl.quantity), 0) FROM inv_stock_levels sl WHERE sl.item_id = i.id) AS stock');
         }
@@ -156,8 +159,9 @@ final class ItemController extends Controller
 
         $rows = $query->limit(self::PAGE_SIZE)->offset(($page - 1) * self::PAGE_SIZE)->get()
             ->map(function ($row) {
-                $row->thumb = $row->image_uuid ? route('inventory.files.show', [$row->image_uuid, 'thumb']) : null;
-                unset($row->image_uuid);
+                $uuid = $row->image_uuid ?? $row->default_image_uuid;
+                $row->thumb = $uuid ? route('inventory.files.show', [$uuid, 'thumb']) : null;
+                unset($row->image_uuid, $row->default_image_uuid);
 
                 return $row;
             });
@@ -225,6 +229,11 @@ final class ItemController extends Controller
 
         $section = DB::table('inv_sections')->where('id', $item->section_id)->first(['name', 'icon_svg']);
         $image = $item->image_file_id ? DB::table('files')->where('id', $item->image_file_id)->value('uuid') : null;
+        $imageIsDefault = false;
+        if ($image === null && $item->package_id) {
+            $image = DB::selectOne('SELECT inv_default_image_uuid(?, ?) AS u', [$item->package_id, $item->category_id])->u;
+            $imageIsDefault = $image !== null;
+        }
 
         $result = [
             'item' => [
@@ -236,6 +245,7 @@ final class ItemController extends Controller
                 'description' => $item->description,
                 'comment' => $item->comment,
                 'image_large' => $image ? route('inventory.files.show', [$image, 'large']) : null,
+                'image_is_default' => $imageIsDefault,
                 'updated_at' => $item->updated_at,
                 'version' => $item->version,
             ],
@@ -247,11 +257,20 @@ final class ItemController extends Controller
                 ->join('inv_items as i', 'i.id', '=', 's.substitute_id')
                 ->where('s.item_id', $item->id)->whereNull('i.deleted_at')
                 ->orderByDesc('i.is_preferred')->orderBy('i.code_number')
-                ->get(['i.uuid', 'i.code', 'i.name', 'i.status', 'i.is_preferred', 's.direction']),
+                ->get([
+                    's.link_id', 'i.uuid', 'i.code', 'i.name', 'i.status', 'i.is_preferred', 's.direction', 'i.unit_code',
+                    DB::raw('(SELECT COALESCE(sum(sl.quantity), 0) FROM inv_stock_levels sl WHERE sl.item_id = i.id) AS stock'),
+                ])
+                ->map(function ($s) use ($user) {
+                    $s->stock = $user->can('inventory.stock.view') ? $this->number($s->stock) : null;
+
+                    return $s;
+                }),
             'can' => [
                 'edit' => $user->can('inventory.item.edit'),
                 'delete' => $user->can('inventory.item.delete'),
                 'preferred' => $user->can('inventory.substitute.manage'),
+                'substitutes' => $user->can('inventory.substitute.manage'),
             ],
         ];
 
@@ -547,6 +566,7 @@ final class ItemController extends Controller
         }
 
         $image = $item?->image_file_id ? DB::table('files')->where('id', $item->image_file_id)->value('uuid') : null;
+        $defaultImage = $item?->package_id ? DB::selectOne('SELECT inv_default_image_uuid(?, ?) AS u', [$item->package_id, $item->category_id])->u : null;
         $defaultWarehouse = DB::table('inv_warehouses')->where('is_default', true)->value('id');
 
         $categories = DB::table('inv_categories')->whereNull('deleted_at')->where('is_active', true)
@@ -559,6 +579,9 @@ final class ItemController extends Controller
                 'code' => $item->code,
                 'version' => $item->version,
                 'image' => $image ? route('inventory.files.show', [$image, 'large']) : null,
+                'default_image' => $defaultImage ? route('inventory.files.show', [$defaultImage, 'large']) : null,
+                'package' => $item->package_id ? DB::table('inv_packages')->where('id', $item->package_id)->value('name') : null,
+                'category_chain' => array_map(fn ($c) => ['id' => $c->id, 'name' => $c->name], $schema['ancestors'] ?? []),
                 'values' => collect((array) $item)->only(array_merge(array_keys(ItemFields::FIELDS), ['category_id', 'name_is_auto']))
                     ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g', 'pack_quantity'], true) ? $this->number($v) : $v),
             ] : null,

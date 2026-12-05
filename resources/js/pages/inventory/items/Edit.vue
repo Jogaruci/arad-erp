@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { getJson, sendJson } from '@/lib/api';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ImageOff, Wand2 } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
@@ -31,7 +31,17 @@ interface Schema {
 type Option = { id: number; name: string };
 
 const props = defineProps<{
-    item: { uuid: string; code: string; version: number; image: string | null; cost_price: string | null; values: Record<string, unknown> } | null;
+    item: {
+        uuid: string;
+        code: string;
+        version: number;
+        image: string | null;
+        default_image: string | null;
+        package: string | null;
+        category_chain: { id: number; name: string }[];
+        cost_price: string | null;
+        values: Record<string, unknown>;
+    } | null;
     categoryId: number | null;
     schema: Schema | null;
     attributeValues: Record<string, unknown>;
@@ -176,6 +186,14 @@ const autoName = computed(() => form.name_is_auto && !!schema.value?.name_templa
 
 // --- image -----------------------------------------------------------------------
 const imagePreview = ref<string | null>(props.item?.image ?? null);
+const showsDefault = computed(() => !imagePreview.value && !!props.item?.default_image);
+
+// "use this photo as the default for the package" (in the item's category or a parent category)
+const defaultCategoryId = ref<number | null>(props.item?.category_chain?.[props.item.category_chain.length - 1]?.id ?? null);
+function useAsDefault() {
+    if (!props.item || !defaultCategoryId.value) return;
+    router.post(route('inventory.items.image-as-default', props.item.uuid), { category_id: defaultCategoryId.value }, { preserveScroll: true });
+}
 function onImage(e: Event) {
     const file = (e.target as HTMLInputElement).files?.[0] ?? null;
     form.image = file;
@@ -444,11 +462,20 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         <Label>Photo (square)</Label>
                         <div class="flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted">
                             <img v-if="imagePreview" :src="imagePreview" alt="" class="size-full object-cover" />
+                            <img v-else-if="showsDefault" :src="item?.default_image ?? undefined" alt="" class="size-full object-cover opacity-70" />
                             <ImageOff v-else class="size-8 text-muted-foreground" />
                         </div>
                         <input type="file" accept="image/jpeg,image/png,image/webp" class="text-xs" @change="onImage" />
                         <button v-if="imagePreview" type="button" class="text-xs text-red-600 underline" @click="removeImage">Remove photo</button>
+                        <p v-if="showsDefault" class="text-xs text-muted-foreground">Default photo of package {{ item?.package }}. Upload a photo to replace it for this item only.</p>
                         <p class="text-xs text-muted-foreground">JPEG/PNG/WebP up to 10 MB; cropped to a square automatically.</p>
+                        <div v-if="item?.image && item?.package && can('inventory.settings.manage') && !form.image" class="space-y-1 rounded border p-2">
+                            <div class="text-xs font-medium">Use this photo as default for {{ item.package }} in</div>
+                            <select v-model="defaultCategoryId" class="h-8 w-full rounded border border-input bg-background px-1 text-xs">
+                                <option v-for="c in item.category_chain" :key="c.id" :value="c.id">{{ c.name }}</option>
+                            </select>
+                            <Button type="button" size="sm" variant="outline" class="w-full" @click="useAsDefault">Set as default photo</Button>
+                        </div>
                         <InputError :message="form.errors.image" />
                     </div>
                 </section>
