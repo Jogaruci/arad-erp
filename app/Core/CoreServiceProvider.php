@@ -25,15 +25,16 @@ final class CoreServiceProvider extends ServiceProvider
         $this->app->singleton(ModuleRegistry::class);
         $this->app->scoped(PermissionService::class);
 
-        // Core registers itself like any other module.
         $this->app->make(ModuleRegistry::class)->register(require __DIR__ . '/module.php', __DIR__);
 
-        // Owner connection (DDL) = app connection with other credentials.
-        $base = config('database.connections.pgsql', []);
-        config(['database.connections.pgsql_owner' => array_merge($base, [
-            'username' => env('DB_OWNER_USERNAME'),
-            'password' => env('DB_OWNER_PASSWORD'),
-        ])]);
+        // Owner connection (DDL). With cached configuration env() is empty: keep the cached one.
+        if (! $this->app->configurationIsCached() || ! config('database.connections.pgsql_owner.password')) {
+            $base = config('database.connections.pgsql', []);
+            config(['database.connections.pgsql_owner' => array_merge($base, [
+                'username' => env('DB_OWNER_USERNAME', config('database.connections.pgsql_owner.username')),
+                'password' => env('DB_OWNER_PASSWORD', config('database.connections.pgsql_owner.password')),
+            ])]);
+        }
 
         foreach (config('erp.modules', []) as $provider) {
             $this->app->register($provider);
@@ -42,19 +43,17 @@ final class CoreServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
-        // Permission codes look like "module.resource.action".
-        // Usage: $user->can('inventory.item.edit'), @can(...), ->middleware('can:inventory.item.view')
         Gate::before(function ($user, string $ability) {
             $permissions = $this->app->make(PermissionService::class);
 
             if (($user->is_super_admin ?? false) && $permissions->allows($user, $ability)) {
-                return true; // active Super Admin: everything
+                return true;
             }
             if (preg_match('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/', $ability)) {
                 return $permissions->allows($user, $ability);
             }
 
-            return null; // other abilities: normal policies
+            return null;
         });
 
         $this->loadRoutesFrom(__DIR__ . '/routes/web.php');
@@ -67,10 +66,7 @@ final class CoreServiceProvider extends ServiceProvider
         $this->app->make(HttpKernel::class)->prependMiddleware(BlockPublicRegistration::class);
 
         if ($this->app->runningInConsole()) {
-            $this->commands([
-                SyncModulesCommand::class,
-                CreateSuperAdminCommand::class,
-            ]);
+            $this->commands([SyncModulesCommand::class, CreateSuperAdminCommand::class]);
         }
     }
 }
