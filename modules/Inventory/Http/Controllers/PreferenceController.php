@@ -29,6 +29,11 @@ final class PreferenceController extends Controller
             'filters.*.sort' => ['nullable', Rule::in(['code', 'name'])],
         ]);
 
+        // empty text fields arrive as null (ConvertEmptyStringsToNull): store them as ''
+        foreach ($data['filters'] as $section => $filters) {
+            $data['filters'][$section]['q'] = (string) ($filters['q'] ?? '');
+        }
+
         DB::table('user_preferences')->upsert(
             [[
                 'user_id' => $request->user()->id,

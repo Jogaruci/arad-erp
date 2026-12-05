@@ -72,15 +72,28 @@ const sectionId = ref<number | null>(
     stored?.section && props.sections.some((s) => s.id === stored.section) ? stored.section : (props.sections[0]?.id ?? null),
 );
 const filtersBySection = reactive<Record<string, Filters>>({});
+/** Saved filters may contain null values (empty fields): normalise them. */
+function restore(saved: Partial<Filters> | undefined): Filters {
+    const f = emptyFilters();
+    if (!saved) return f;
+    return {
+        q: typeof saved.q === 'string' ? saved.q : '',
+        manufacturer: saved.manufacturer ? Number(saved.manufacturer) : null,
+        category: saved.category ? Number(saved.category) : null,
+        package: saved.package ? Number(saved.package) : null,
+        inactive: !!saved.inactive,
+        sort: saved.sort === 'name' ? 'name' : f.sort,
+    };
+}
 for (const s of props.sections) {
-    filtersBySection[s.id] = { ...emptyFilters(), ...(stored?.filters?.[s.id] ?? {}) };
+    filtersBySection[s.id] = restore(stored?.filters?.[s.id]);
 }
 const filters = computed<Filters>(() => filtersBySection[sectionId.value ?? 0] ?? emptyFilters());
 
 const sectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
 const activeFilterCount = computed(() => {
     const f = filters.value;
-    return [f.q.trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code'].filter(Boolean).length;
+    return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code'].filter(Boolean).length;
 });
 
 // --- search ----------------------------------------------------------------------
@@ -106,7 +119,7 @@ async function search(append = false) {
             route('inventory.search'),
             {
                 section: sectionId.value,
-                q: f.q.trim(),
+                q: (f.q ?? '').trim(),
                 manufacturer: f.manufacturer,
                 category: f.category,
                 package: f.package,
