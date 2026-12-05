@@ -14,6 +14,7 @@ const groups = [
             { title: 'Sections', href: '/inventory/settings/sections' },
             { title: 'Categories', href: '/inventory/settings/categories' },
             { title: 'Attributes', href: '/inventory/settings/attributes' },
+            { title: 'Labels', href: '/inventory/settings/labels' },
             { title: 'List columns', href: '/inventory/settings/list-columns' },
         ],
     },

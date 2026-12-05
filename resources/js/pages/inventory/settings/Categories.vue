@@ -318,13 +318,13 @@ function removeAssignment(a: Assignment) {
                                 <Input id="sort" v-model="form.sort" type="number" min="0" />
                                 <InputError :message="form.errors.sort" />
                             </div>
-                            <div class="grid gap-2">
-                                <Label for="label">Label template</Label>
-                                <select id="label" v-model="form.label_template_id" :class="selectClass">
-                                    <option :value="null">— inherit / default —</option>
-                                    <option v-for="t in labelTemplates" :key="t.id" :value="t.id">{{ t.name }}{{ t.is_default ? ' (default)' : '' }}</option>
-                                </select>
-                                <InputError :message="form.errors.label_template_id" />
+                            <div class="grid content-start gap-2">
+                                <Label>Label</Label>
+                                <Link
+                                    :href="selectedId && mode === 'edit' ? `/inventory/settings/labels?category=${selectedId}` : '/inventory/settings/labels'"
+                                    class="text-sm text-primary underline-offset-2 hover:underline"
+                                    >Edit the label layout →</Link
+                                >
                             </div>
                             <div class="grid gap-2">
                                 <Label for="smdpacking">Default packing for SMD</Label>

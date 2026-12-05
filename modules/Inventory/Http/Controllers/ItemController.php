@@ -271,6 +271,7 @@ final class ItemController extends Controller
                 'delete' => $user->can('inventory.item.delete'),
                 'preferred' => $user->can('inventory.substitute.manage'),
                 'substitutes' => $user->can('inventory.substitute.manage'),
+                'label' => $user->can('inventory.label.print'),
             ],
         ];
 

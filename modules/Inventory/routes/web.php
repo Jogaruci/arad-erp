@@ -5,6 +5,8 @@ use Modules\Inventory\Http\Controllers\FileController;
 use Modules\Inventory\Http\Controllers\ImportController;
 use Modules\Inventory\Http\Controllers\StockCountController;
 use Modules\Inventory\Http\Controllers\SubstituteController;
+use Modules\Inventory\Http\Controllers\LabelController;
+use Modules\Inventory\Http\Controllers\Settings\LabelLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
 use Modules\Inventory\Http\Controllers\ItemController;
 use Modules\Inventory\Http\Controllers\PreferenceController;
@@ -49,6 +51,9 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::put('substitutes/{link}', [SubstituteController::class, 'update'])->name('substitutes.update')->whereNumber('link');
         Route::delete('substitutes/{link}', [SubstituteController::class, 'destroy'])->name('substitutes.destroy')->whereNumber('link');
     });
+    Route::get('items/{uuid}/label', [LabelController::class, 'show'])->name('items.label')
+        ->whereUuid('uuid')->middleware('can:inventory.label.print');
+
     Route::post('items/{uuid}/image-as-default', [PackageImageController::class, 'fromItem'])->name('items.image-as-default')
         ->whereUuid('uuid')->middleware('can:inventory.settings.manage');
 
@@ -75,6 +80,12 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::post('attributes', [AttributeController::class, 'store'])->name('attributes.store');
         Route::put('attributes/{attribute}', [AttributeController::class, 'update'])->name('attributes.update')->whereNumber('attribute');
         Route::delete('attributes/{attribute}', [AttributeController::class, 'destroy'])->name('attributes.destroy')->whereNumber('attribute');
+
+        Route::get('labels', [LabelLayoutController::class, 'index'])->name('labels.index');
+        Route::get('labels/{category}', [LabelLayoutController::class, 'show'])->name('labels.show')->whereNumber('category');
+        Route::post('labels/{category}/preview', [LabelLayoutController::class, 'preview'])->name('labels.preview')->whereNumber('category');
+        Route::put('labels/{category}', [LabelLayoutController::class, 'update'])->name('labels.update')->whereNumber('category');
+        Route::delete('labels/{category}', [LabelLayoutController::class, 'destroy'])->name('labels.destroy')->whereNumber('category');
 
         Route::get('package-images', [PackageImageController::class, 'index'])->name('package-images.index');
         Route::post('package-images', [PackageImageController::class, 'store'])->name('package-images.store');

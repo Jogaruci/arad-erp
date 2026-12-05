@@ -46,7 +46,7 @@ interface Details {
     cost?: { price: string | null; currency: string | null; updated_at: string | null };
     lastCount: { counted_at: string; user: string | null } | null;
     warehouses?: { id: number; name: string; is_default: boolean }[];
-    can: { edit: boolean; delete: boolean; preferred: boolean; count: boolean; history: boolean; substitutes: boolean };
+    can: { edit: boolean; delete: boolean; preferred: boolean; count: boolean; history: boolean; substitutes: boolean; label: boolean };
 }
 interface History {
     movements: { id: number; occurred_at: string; movement_type: string; quantity: string; reference_type: string | null; note: string | null; warehouse: string; user: string | null }[];
@@ -86,6 +86,15 @@ function remove() {
     if (confirm(`Delete item ${data.value.item.code} "${data.value.item.name}"?\n\nThe item is archived: its history (stock, prices, changes) is kept.`)) {
         router.delete(route('inventory.items.destroy', props.uuid));
     }
+}
+
+// --- label ---
+const labelOpen = ref(false);
+const labelCopies = ref(1);
+function printLabel() {
+    const copies = Math.min(500, Math.max(1, Math.floor(Number(labelCopies.value) || 1)));
+    window.open(`${route('inventory.items.label', props.uuid)}?copies=${copies}`, '_blank');
+    labelOpen.value = false;
 }
 
 // --- substitutes ---
@@ -242,13 +251,20 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                 <Button v-if="data.can.edit" size="sm" as-child>
                     <Link :href="route('inventory.items.edit', data.item.uuid)"><Pencil /> Edit</Link>
                 </Button>
-                <Button size="sm" variant="outline" disabled title="Label printing comes in the next step"><Printer /> Label</Button>
+                <Button v-if="data.can.label" size="sm" variant="outline" @click="labelOpen = !labelOpen"><Printer /> Label</Button>
                 <Button v-if="data.can.preferred" size="sm" variant="outline" @click="togglePreferred">
                     <Star :class="data.item.is_preferred ? 'fill-amber-400 text-amber-500' : ''" />
                     {{ data.item.is_preferred ? 'Preferred' : 'Not preferred' }}
                 </Button>
                 <Button v-if="data.can.delete" size="sm" variant="outline" title="Delete" @click="remove"><Trash2 /></Button>
             </div>
+
+            <form v-if="labelOpen" class="flex items-center gap-2 rounded-lg border border-primary/40 bg-accent/40 p-2 text-sm" @submit.prevent="printLabel">
+                <label for="label-copies">Copies</label>
+                <input id="label-copies" v-model="labelCopies" type="number" min="1" max="500" class="h-8 w-20 rounded border border-input bg-background px-2" />
+                <Button type="submit" size="sm"><Printer /> Print</Button>
+                <span class="text-xs text-muted-foreground">opens in a new tab</span>
+            </form>
 
             <!-- technical attributes -->
             <section v-if="data.attributes.length">
