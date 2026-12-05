@@ -27,6 +27,9 @@ final class ModuleRegistry
             if (! str_starts_with($permission, $code . '.')) {
                 throw new InvalidArgumentException("Permission '{$permission}' must start with '{$code}.'");
             }
+            if (! preg_match('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/', $permission)) {
+                throw new InvalidArgumentException("Permission '{$permission}' must have three parts: module.resource.action");
+            }
         }
 
         $manifest['base_path'] = $basePath;

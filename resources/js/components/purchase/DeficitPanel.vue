@@ -1,0 +1,308 @@
+<script setup lang="ts">
+import { Button } from '@/components/ui/button';
+import { getJson, sendJson } from '@/lib/api';
+import { Link } from '@inertiajs/vue3';
+import { CheckCircle2, ExternalLink, FileQuestion, LoaderCircle, Star, X } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+
+interface Vendor {
+    id: number;
+    name: string;
+    currency_code: string | null;
+    country: string;
+    linked: boolean;
+    is_preferred: boolean;
+    moq: string | null;
+    supplier_part_number: string | null;
+    price: string | null;
+    price_currency: string | null;
+    price_date: string | null;
+    rfq_status: string | null;
+    rfq_number: string | null;
+    rfq_uuid: string | null;
+}
+interface Details {
+    item: {
+        uuid: string;
+        code: string;
+        name: string;
+        part_number: string | null;
+        unit: string;
+        category: string;
+        manufacturer: string | null;
+        pack_quantity: string | null;
+        production_moq: string | null;
+    };
+    numbers: { demand: string; min_stock: string; stock: string; on_order: string; required: string; shortage: string };
+    requests: { uuid: string; number: string; quantity: string; needed_by: string | null; note: string | null; source: string; source_ref: string | null; requested_by: string | null }[];
+    orders: { uuid: string; number: string; status: string; vendor: string; quantity: string; received_quantity: string }[];
+    vendors: Vendor[];
+    can: { rfq: boolean; vendor: boolean; price: boolean };
+}
+
+const props = defineProps<{ uuid: string }>();
+const emit = defineEmits<{ close: []; changed: [] }>();
+
+const data = ref<Details | null>(null);
+const loading = ref(false);
+const error = ref<string | null>(null);
+const qty = ref('');
+const vendorQuery = ref('');
+const showAll = ref(false);
+const busy = ref<number | null>(null);
+
+async function load(keepQty = false) {
+    loading.value = true;
+    error.value = null;
+    try {
+        data.value = await getJson<Details>(route('purchase.deficit.show', props.uuid));
+        if (!keepQty) qty.value = suggested.value.shortage;
+    } catch (e) {
+        error.value = (e as Error).message;
+    } finally {
+        loading.value = false;
+    }
+}
+watch(
+    () => props.uuid,
+    () => {
+        vendorQuery.value = '';
+        showAll.value = false;
+        load();
+    },
+    { immediate: true },
+);
+
+const n = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? 0 : Number(v));
+const fmt = (v: number) => String(Math.round(v * 10000) / 10000);
+
+/** quantity suggestions: shortage, rounded to the package, production MOQ */
+const suggested = computed(() => {
+    const d = data.value;
+    if (!d) return { shortage: '', pack: null as string | null, production: null as string | null };
+    const shortage = n(d.numbers.shortage) || n(d.numbers.required);
+    const pack = n(d.item.pack_quantity);
+    const pmoq = n(d.item.production_moq);
+    return {
+        shortage: fmt(shortage),
+        pack: pack > 0 ? fmt(Math.max(1, Math.ceil(shortage / pack)) * pack) : null,
+        production: pmoq > 0 ? fmt(Math.max(shortage, pmoq)) : null,
+    };
+});
+
+const statusText = computed(() => {
+    const d = data.value;
+    if (!d) return '';
+    if (n(d.numbers.shortage) <= 0 && n(d.numbers.on_order) > 0) return 'Ordered – covered by purchase orders';
+    if (n(d.numbers.shortage) <= 0) return 'Covered by stock';
+    if (d.vendors.some((v) => v.rfq_status)) return 'RFQ in progress';
+    return 'To be ordered';
+});
+
+const linkedVendors = computed(() => data.value?.vendors.filter((v) => v.linked || v.rfq_status) ?? []);
+const visibleVendors = computed(() => {
+    const all = data.value?.vendors ?? [];
+    const q = vendorQuery.value.trim().toLowerCase();
+    if (q) return all.filter((v) => v.name.toLowerCase().includes(q));
+    return showAll.value ? all : linkedVendors.value;
+});
+
+function qtyFor(v: Vendor): string {
+    const q = n(qty.value);
+    return fmt(Math.max(q, n(v.moq)));
+}
+
+async function toggle(v: Vendor) {
+    if (!data.value || (v.rfq_status && v.rfq_status !== 'draft')) return;
+    if (!v.rfq_status && !(n(qty.value) > 0)) {
+        error.value = 'Enter the quantity first.';
+        return;
+    }
+    busy.value = v.id;
+    error.value = null;
+    try {
+        await sendJson('POST', route('purchase.deficit.rfq', props.uuid), { supplier_id: v.id, on: !v.rfq_status, quantity: v.rfq_status ? null : qtyFor(v) });
+        await load(true);
+        emit('changed');
+    } catch (e) {
+        error.value = (e as Error).message;
+    } finally {
+        busy.value = null;
+    }
+}
+
+let qtyTimer: ReturnType<typeof setTimeout> | undefined;
+watch(qty, (q, old) => {
+    if (old === '' || !data.value?.vendors.some((v) => v.rfq_status === 'draft') || !(n(q) > 0)) return;
+    clearTimeout(qtyTimer);
+    qtyTimer = setTimeout(() => sendJson('PUT', route('purchase.deficit.quantity', props.uuid), { quantity: q }).catch(() => {}), 600);
+});
+
+async function togglePreferred(v: Vendor) {
+    await sendJson('POST', route('purchase.deficit.preferred', props.uuid), { supplier_id: v.id });
+    await load(true);
+}
+async function saveMoq(v: Vendor, e: Event) {
+    const value = (e.target as HTMLInputElement).value.trim();
+    if ((value || null) === v.moq) return;
+    await sendJson('POST', route('purchase.deficit.moq', props.uuid), { supplier_id: v.id, moq: value === '' ? null : value });
+    await load(true);
+}
+
+const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
+</script>
+
+<template>
+    <aside class="flex h-full flex-col overflow-hidden rounded-xl border bg-background">
+        <div class="flex items-center justify-between border-b px-4 py-2">
+            <span class="text-sm font-medium text-muted-foreground">Purchase</span>
+            <button type="button" class="rounded p-1 hover:bg-muted" title="Close (Esc)" @click="emit('close')"><X class="size-4" /></button>
+        </div>
+
+        <div v-if="loading && !data" class="flex flex-1 items-center justify-center"><LoaderCircle class="size-6 animate-spin text-muted-foreground" /></div>
+
+        <div v-else-if="data" class="flex-1 space-y-5 overflow-y-auto p-4 text-sm">
+            <div>
+                <div class="font-mono text-xs text-muted-foreground">{{ data.item.code }} · {{ data.item.category }}</div>
+                <h3 class="text-base font-semibold">{{ data.item.name }}</h3>
+                <div class="text-muted-foreground">{{ data.item.part_number || '—' }} · {{ data.item.manufacturer || 'no manufacturer' }}</div>
+            </div>
+
+            <!-- status + orders -->
+            <section class="rounded-lg border p-3">
+                <div class="flex items-center gap-2 font-medium">
+                    <CheckCircle2 v-if="statusText.startsWith('Ordered') || statusText.startsWith('Covered')" class="size-4 text-primary" />
+                    <FileQuestion v-else-if="statusText === 'RFQ in progress'" class="size-4 text-amber-600" />
+                    {{ statusText }}
+                </div>
+                <ul v-if="data.orders.length" class="mt-2 space-y-1">
+                    <li v-for="o in data.orders" :key="o.uuid" class="flex justify-between text-xs">
+                        <span>{{ o.number }} · {{ o.vendor }} · {{ o.status }}</span>
+                        <span>{{ o.received_quantity }} / {{ o.quantity }} {{ data.item.unit }}</span>
+                    </li>
+                </ul>
+                <ul v-if="data.vendors.some((v) => v.rfq_status)" class="mt-2 space-y-1">
+                    <li v-for="v in data.vendors.filter((x) => x.rfq_status)" :key="v.id" class="text-xs">
+                        <Link :href="route('purchase.rfqs.show', v.rfq_uuid!)" class="text-primary hover:underline">{{ v.rfq_number }}</Link>
+                        · {{ v.name }} · {{ v.rfq_status }}
+                    </li>
+                </ul>
+            </section>
+
+            <!-- where needed -->
+            <section>
+                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Needed for</h4>
+                <ul v-if="data.requests.length" class="divide-y rounded-lg border">
+                    <li v-for="r in data.requests" :key="r.uuid" class="px-3 py-1.5">
+                        <div class="flex justify-between">
+                            <span class="font-medium">{{ r.source === 'work_order' ? r.source_ref : r.number }}</span>
+                            <span>{{ r.quantity }} {{ data.item.unit }}</span>
+                        </div>
+                        <div class="text-xs text-muted-foreground">
+                            {{ r.requested_by }}<span v-if="r.needed_by"> · needed by {{ date(r.needed_by) }}</span><span v-if="r.note"> · {{ r.note }}</span>
+                        </div>
+                    </li>
+                </ul>
+                <p v-if="n(data.numbers.min_stock) > 0" class="mt-1 text-xs text-muted-foreground">
+                    Minimum stock {{ data.numbers.min_stock }} {{ data.item.unit }}
+                </p>
+                <p v-if="!data.requests.length && !(n(data.numbers.min_stock) > 0)" class="text-xs text-muted-foreground">No open requests.</p>
+                <p class="mt-1 text-xs text-muted-foreground">Work orders from Production will be listed here too.</p>
+            </section>
+
+            <!-- quantity -->
+            <section class="space-y-2 rounded-lg border p-3">
+                <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Quantity to order</h4>
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+                    <dt class="text-muted-foreground">Required</dt>
+                    <dd class="text-right">{{ data.numbers.required }} {{ data.item.unit }}</dd>
+                    <dt class="text-muted-foreground">In stock</dt>
+                    <dd class="text-right">{{ data.numbers.stock }}</dd>
+                    <dt class="text-muted-foreground">On order</dt>
+                    <dd class="text-right">{{ data.numbers.on_order }}</dd>
+                    <dt class="font-medium">Shortage</dt>
+                    <dd class="text-right font-medium">{{ data.numbers.shortage }}</dd>
+                    <dt class="text-muted-foreground">Package</dt>
+                    <dd class="text-right">{{ data.item.pack_quantity ?? '—' }}</dd>
+                    <dt class="text-muted-foreground">Production MOQ</dt>
+                    <dd class="text-right">{{ data.item.production_moq ?? '—' }}</dd>
+                </dl>
+                <div class="flex flex-wrap gap-1">
+                    <Button size="sm" variant="outline" @click="qty = suggested.shortage">Shortage {{ suggested.shortage }}</Button>
+                    <Button v-if="suggested.pack" size="sm" variant="outline" @click="qty = suggested.pack">Full packages {{ suggested.pack }}</Button>
+                    <Button v-if="suggested.production" size="sm" variant="outline" @click="qty = suggested.production">Production MOQ {{ suggested.production }}</Button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input v-model="qty" type="number" min="0" step="any" class="h-9 w-32 rounded-md border border-input bg-background px-2 text-right" />
+                    <span class="text-muted-foreground">{{ data.item.unit }}</span>
+                </div>
+                <p class="text-xs text-muted-foreground">A vendor with a higher MOQ gets its MOQ. Changing the quantity updates the draft RFQs.</p>
+            </section>
+
+            <!-- vendors -->
+            <section>
+                <div class="mb-1 flex items-center justify-between">
+                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Add to RFQ</h4>
+                    <button v-if="!vendorQuery" type="button" class="text-xs text-primary hover:underline" @click="showAll = !showAll">
+                        {{ showAll ? 'only this item\'s vendors' : 'all vendors' }}
+                    </button>
+                </div>
+                <input
+                    v-model="vendorQuery"
+                    type="search"
+                    placeholder="Find vendor…"
+                    class="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                />
+                <ul class="divide-y rounded-lg border">
+                    <li v-for="v in visibleVendors" :key="v.id" :class="['flex items-center gap-2 px-2 py-1.5', v.rfq_status ? 'bg-accent/60' : '']">
+                        <input
+                            type="checkbox"
+                            class="size-4 accent-[hsl(var(--primary))]"
+                            :checked="!!v.rfq_status"
+                            :disabled="!data.can.rfq || busy === v.id || (!!v.rfq_status && v.rfq_status !== 'draft')"
+                            :title="v.rfq_status && v.rfq_status !== 'draft' ? `In ${v.rfq_number} (${v.rfq_status})` : 'Add to RFQ'"
+                            @change="toggle(v)"
+                        />
+                        <button
+                            type="button"
+                            :disabled="!data.can.vendor"
+                            :title="v.is_preferred ? 'Preferred vendor' : 'Mark as preferred'"
+                            @click="togglePreferred(v)"
+                        >
+                            <Star :class="['size-3.5', v.is_preferred ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground/40']" />
+                        </button>
+                        <div class="min-w-0 flex-1">
+                            <div :class="['truncate', v.is_preferred ? 'font-semibold text-primary' : '']">{{ v.name }}</div>
+                            <div class="truncate text-xs text-muted-foreground">
+                                {{ v.country }} · {{ v.currency_code }}
+                                <span v-if="v.price"> · last {{ v.price }} {{ v.price_currency }} ({{ date(v.price_date) }})</span>
+                                <span v-if="v.rfq_status"> · {{ v.rfq_number }}</span>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-1 text-xs text-muted-foreground" title="Supplier MOQ">
+                            MOQ
+                            <input
+                                :value="v.moq ?? ''"
+                                type="number"
+                                min="0"
+                                step="any"
+                                :disabled="!data.can.vendor"
+                                class="h-7 w-16 rounded border border-input bg-background px-1 text-right"
+                                @change="saveMoq(v, $event)"
+                            />
+                        </label>
+                    </li>
+                    <li v-if="!visibleVendors.length" class="px-3 py-2 text-xs text-muted-foreground">
+                        {{ vendorQuery ? 'No vendor found.' : 'No vendors for this item yet – click "all vendors".' }}
+                    </li>
+                </ul>
+                <Link :href="route('purchase.rfqs.index')" class="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    Go to RFQ list <ExternalLink class="size-3" />
+                </Link>
+            </section>
+
+            <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+        </div>
+        <div v-else-if="error" class="p-4 text-sm text-red-600">{{ error }}</div>
+    </aside>
+</template>

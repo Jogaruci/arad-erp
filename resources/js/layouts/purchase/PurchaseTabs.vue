@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { Link, usePage } from '@inertiajs/vue3';
+import { ClipboardList, FileQuestion, FileText, PackageCheck, ReceiptText, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
+
+const page = usePage();
+
+const tabs = [
+    { title: 'Production Deficit', href: '/purchase', icon: TriangleAlert },
+    { title: 'Requests', href: '/purchase/requests', icon: ClipboardList },
+    { title: 'RFQ List', href: '/purchase/rfqs', icon: FileQuestion },
+    { title: 'PO List', href: null, icon: FileText },
+    { title: 'Receipt Notes', href: null, icon: PackageCheck },
+    { title: 'Returns', href: null, icon: Undo2 },
+    { title: 'Invoices', href: null, icon: ReceiptText },
+    { title: 'Vendors', href: '/purchase/vendors', icon: Truck },
+];
+const path = () => page.url.split('?')[0];
+const active = (href: string) => (href === '/purchase' ? path() === '/purchase' : path().startsWith(href));
+</script>
+
+<template>
+    <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
+        <template v-for="t in tabs" :key="t.title">
+            <Link
+                v-if="t.href"
+                :href="t.href"
+                :class="[
+                    'flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                    active(t.href) ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                ]"
+            >
+                <component :is="t.icon" class="size-4" /> {{ t.title }}
+            </Link>
+            <span
+                v-else
+                class="flex cursor-default items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground/50"
+                title="Coming in the next package"
+            >
+                <component :is="t.icon" class="size-4" /> {{ t.title }}
+            </span>
+        </template>
+    </nav>
+</template>

@@ -195,6 +195,7 @@ final class ItemController extends Controller
             'mounting_type_id' => $dict('inv_mounting_types', $item->mounting_type_id),
             'packing_type_id' => $dict('inv_packing_types', $item->packing_type_id),
             'pack_quantity' => $this->number($item->pack_quantity),
+            'production_moq' => $this->number($item->production_moq),
             'unit_code' => $item->unit_code,
             'status' => ItemFields::CHOICES['status'][$item->status] ?? $item->status,
             'lifecycle' => ItemFields::CHOICES['lifecycle'][$item->lifecycle] ?? $item->lifecycle,
@@ -490,6 +491,7 @@ final class ItemController extends Controller
             'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],
             'packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
             'pack_quantity' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
+            'production_moq' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
             'unit_code' => ['required', Rule::exists('inv_units', 'code')],
             'status' => ['required', Rule::in(array_keys(ItemFields::CHOICES['status']))],
             'lifecycle' => ['required', Rule::in(array_keys(ItemFields::CHOICES['lifecycle']))],
@@ -584,7 +586,7 @@ final class ItemController extends Controller
                 'package' => $item->package_id ? DB::table('inv_packages')->where('id', $item->package_id)->value('name') : null,
                 'category_chain' => array_map(fn ($c) => ['id' => $c->id, 'name' => $c->name], $schema['ancestors'] ?? []),
                 'values' => collect((array) $item)->only(array_merge(array_keys(ItemFields::FIELDS), ['category_id', 'name_is_auto']))
-                    ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g', 'pack_quantity'], true) ? $this->number($v) : $v),
+                    ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g', 'pack_quantity', 'production_moq'], true) ? $this->number($v) : $v),
             ] : null,
             'categoryId' => $categoryId,
             'schema' => $schema ? [

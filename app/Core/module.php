@@ -27,6 +27,8 @@ return [
     // Sidebar entries (shown only with the permission). Icons: lucide-vue-next names.
     'navigation' => [
         ['title' => 'Users', 'href' => '/admin/users', 'icon' => 'Users', 'permission' => 'core.user.view', 'group' => 'Administration'],
+        ['title' => 'Company', 'href' => '/admin/company', 'icon' => 'Building2', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
+        ['title' => 'Currency rates', 'href' => '/admin/currency-rates', 'icon' => 'Coins', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'Roles & Permissions', 'href' => '/admin/roles', 'icon' => 'ShieldCheck', 'permission' => 'core.role.view', 'group' => 'Administration'],
     ],
 

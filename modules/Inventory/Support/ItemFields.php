@@ -22,6 +22,7 @@ final class ItemFields
         'mounting_type_id' => ['Mounting', 'select'],
         'packing_type_id' => ['Packing', 'select'],
         'pack_quantity' => ['Quantity per package', 'number'],
+        'production_moq' => ['Production MOQ', 'number'],
         'unit_code' => ['Unit', 'select'],
         'status' => ['Status', 'select'],
         'lifecycle' => ['Lifecycle', 'select'],

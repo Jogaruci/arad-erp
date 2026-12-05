@@ -79,6 +79,7 @@ const form = useForm({
     mounting_type_id: v('mounting_type_id'),
     packing_type_id: v('packing_type_id'),
     pack_quantity: v('pack_quantity', ''),
+    production_moq: v('production_moq', ''),
     unit_code: v('unit_code', 'PCS'),
     status: v('status', 'active'),
     lifecycle: v('lifecycle', 'unknown'),
@@ -361,6 +362,11 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                             <Label>Quantity per package</Label>
                             <Input v-model="form.pack_quantity" type="number" min="0" step="any" placeholder="e.g. 5000" />
                             <InputError :message="form.errors.pack_quantity" />
+                        </div>
+                        <div v-if="show('production_moq')" class="grid gap-2">
+                            <Label>Production MOQ</Label>
+                            <Input v-model="form.production_moq" type="number" min="0" step="any" placeholder="minimum for the machine" />
+                            <InputError :message="form.errors.production_moq" />
                         </div>
                         <div v-if="show('rohs')" class="grid gap-2">
                             <Label>RoHS</Label>

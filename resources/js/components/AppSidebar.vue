@@ -4,12 +4,12 @@ import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem, type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Boxes, Circle, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet } from 'lucide-vue-next';
+import { Boxes, Building2, Circle, Coins, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet } from 'lucide-vue-next';
 import { computed, type Component } from 'vue';
 import AppLogo from './AppLogo.vue';
 
 /** Icons that module manifests may use (module.php -> navigation -> icon). */
-const icons: Record<string, Component> = { Boxes, Circle, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet };
+const icons: Record<string, Component> = { Boxes, Building2, Circle, Coins, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet };
 
 const page = usePage<SharedData>();
 

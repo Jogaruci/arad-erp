@@ -1,0 +1,53 @@
+<?php
+
+/*
+| Purchase module manifest.
+*/
+
+return [
+    'code' => 'purchase',
+    'name' => 'Purchase',
+    'icon' => 'shopping-cart',
+    'sort' => 20,
+    'version' => '1.0.0',
+
+    'permissions' => [
+        'purchase.list.view' => ['View purchase: deficit, requests, RFQs, POs, vendors'],
+        'purchase.request.create' => ['Create purchase requests (what has to be bought)'],
+        'purchase.request.manage' => ['Close / cancel purchase requests of others'],
+        'purchase.rfq.manage' => ['Create and edit requests for quotation (RFQ)'],
+        'purchase.po.create' => ['Create and edit purchase orders'],
+        'purchase.po.approve' => ['Approve purchase orders (also own ones)', true],
+        'purchase.vendor.manage' => ['Add and edit vendors', true],
+        'purchase.receipt.confirm' => ['Confirm receipt notes (goods received into stock)'],
+        'purchase.invoice.manage' => ['Enter vendor invoices', true],
+    ],
+
+    'navigation' => [
+        ['title' => 'Purchase', 'href' => '/purchase', 'icon' => 'ShoppingCart', 'permission' => 'purchase.list.view', 'group' => 'Modules'],
+    ],
+
+    'roles' => [
+        'purchase_manager' => [
+            'name' => 'Purchase Manager',
+            'description' => 'Head of purchase: everything in Purchase, approves purchase orders.',
+            'permissions' => ['purchase.*', 'inventory.item.view', 'inventory.stock.view', 'inventory.supplier.*', 'inventory.price.*'],
+        ],
+        'purchasing' => [
+            'name' => 'Purchasing',
+            'permissions' => [
+                'purchase.list.view', 'purchase.request.create', 'purchase.request.manage', 'purchase.rfq.manage',
+                'purchase.po.create', 'purchase.vendor.manage', 'purchase.invoice.manage',
+            ],
+        ],
+        'production' => [
+            'name' => 'Production',
+            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm'],
+        ],
+    ],
+
+    'settings' => [
+        'po.default_terms' => '',
+        'po.default_tax_note' => 'Exclusive',
+    ],
+];

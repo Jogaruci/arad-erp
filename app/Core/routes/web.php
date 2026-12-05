@@ -1,5 +1,7 @@
 <?php
 
+use App\Core\Http\Controllers\CompanyController;
+use App\Core\Http\Controllers\CurrencyRateController;
 use App\Core\Http\Controllers\RoleController;
 use App\Core\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -15,5 +17,12 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
     Route::post('roles', [RoleController::class, 'store'])->name('roles.store')->middleware('can:core.role.manage');
     Route::get('roles/{role}/edit', [RoleController::class, 'edit'])->name('roles.edit')->whereNumber('role')->middleware('can:core.role.view');
     Route::put('roles/{role}', [RoleController::class, 'update'])->name('roles.update')->whereNumber('role')->middleware('can:core.role.manage');
+    Route::middleware('can:core.settings.manage')->group(function (): void {
+        Route::get('company', [CompanyController::class, 'edit'])->name('company.edit');
+        Route::post('company', [CompanyController::class, 'update'])->name('company.update');
+        Route::get('currency-rates', [CurrencyRateController::class, 'index'])->name('currency-rates.index');
+        Route::post('currency-rates', [CurrencyRateController::class, 'store'])->name('currency-rates.store');
+    });
+
     Route::delete('roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy')->whereNumber('role')->middleware('can:core.role.manage');
 });
