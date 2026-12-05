@@ -1,15 +1,33 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Modules\Inventory\Http\Controllers\InventoryController;
+use Modules\Inventory\Http\Controllers\FileController;
+use Modules\Inventory\Http\Controllers\ItemController;
+use Modules\Inventory\Http\Controllers\PreferenceController;
 use Modules\Inventory\Http\Controllers\Settings\AssignmentController;
 use Modules\Inventory\Http\Controllers\Settings\AttributeController;
 use Modules\Inventory\Http\Controllers\Settings\CategoryController;
 use Modules\Inventory\Http\Controllers\Settings\DictionaryController;
+use Modules\Inventory\Http\Controllers\Settings\ListColumnsController;
 use Modules\Inventory\Http\Controllers\Settings\SectionController;
 
 Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->group(function (): void {
-    Route::get('/', [InventoryController::class, 'index'])->name('index')->middleware('can:inventory.item.view');
+    Route::middleware('can:inventory.item.view')->group(function (): void {
+        Route::get('/', [ItemController::class, 'index'])->name('index');
+        Route::get('search', [ItemController::class, 'search'])->name('search');
+        Route::get('items/{uuid}', [ItemController::class, 'show'])->name('items.show')->whereUuid('uuid');
+        Route::get('category-schema/{category}', [ItemController::class, 'schema'])->name('items.schema')->whereNumber('category');
+        Route::get('files/{uuid}/{size}', [FileController::class, 'show'])->name('files.show')->whereUuid('uuid')->where('size', 'large|thumb');
+        Route::put('preferences', [PreferenceController::class, 'update'])->name('preferences.update');
+        Route::post('name-preview', [ItemController::class, 'namePreview'])->name('items.name-preview');
+    });
+
+    Route::get('items/create', [ItemController::class, 'create'])->name('items.create')->middleware('can:inventory.item.create');
+    Route::post('items', [ItemController::class, 'store'])->name('items.store')->middleware('can:inventory.item.create');
+    Route::get('items/{uuid}/edit', [ItemController::class, 'edit'])->name('items.edit')->whereUuid('uuid')->middleware('can:inventory.item.edit');
+    Route::put('items/{uuid}', [ItemController::class, 'update'])->name('items.update')->whereUuid('uuid')->middleware('can:inventory.item.edit');
+    Route::delete('items/{uuid}', [ItemController::class, 'destroy'])->name('items.destroy')->whereUuid('uuid')->middleware('can:inventory.item.delete');
+    Route::post('items/{uuid}/preferred', [ItemController::class, 'togglePreferred'])->name('items.preferred')->whereUuid('uuid')->middleware('can:inventory.substitute.manage');
 
     Route::prefix('settings')->name('settings.')->middleware('can:inventory.settings.manage')->group(function (): void {
         Route::redirect('/', '/inventory/settings/sections')->name('index');
@@ -32,6 +50,9 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::post('attributes', [AttributeController::class, 'store'])->name('attributes.store');
         Route::put('attributes/{attribute}', [AttributeController::class, 'update'])->name('attributes.update')->whereNumber('attribute');
         Route::delete('attributes/{attribute}', [AttributeController::class, 'destroy'])->name('attributes.destroy')->whereNumber('attribute');
+
+        Route::get('list-columns', [ListColumnsController::class, 'index'])->name('list-columns.index');
+        Route::put('list-columns', [ListColumnsController::class, 'update'])->name('list-columns.update');
 
         $lists = implode('|', array_keys(DictionaryController::lists()));
         Route::get('lists/{list}', [DictionaryController::class, 'index'])->name('lists.index')->where('list', $lists);

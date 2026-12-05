@@ -1,0 +1,602 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Inventory\Http\Controllers;
+
+use App\Core\Http\Concerns\HandlesDatabaseWrites;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Modules\Inventory\Services\CategorySchema;
+use Modules\Inventory\Services\ItemAttributes;
+use Modules\Inventory\Services\ItemImages;
+use Modules\Inventory\Support\ItemFields;
+
+/**
+ * Inventory items: list page, search API, attribute window, create / edit / archive.
+ */
+final class ItemController extends Controller
+{
+    use HandlesDatabaseWrites;
+
+    private const PAGE_SIZE = 50;
+
+    public function __construct(
+        private readonly CategorySchema $schemas,
+        private readonly ItemAttributes $values,
+        private readonly ItemImages $images,
+    ) {
+    }
+
+    // ------------------------------------------------------------------ list
+
+    public function index(Request $request): Response
+    {
+        $sections = DB::table('inv_sections')->whereNull('deleted_at')->where('is_active', true)
+            ->orderBy('sort')->orderBy('name')->get(['id', 'code', 'name', 'icon_svg']);
+
+        $categories = DB::table('inv_categories')->whereNull('deleted_at')
+            ->orderBy('section_id')->orderBy('path')->get(['id', 'section_id', 'parent_id', 'name', 'sort', 'depth']);
+
+        $preferences = DB::table('user_preferences')
+            ->where('user_id', $request->user()->id)->where('key', 'inventory.list')->value('value');
+
+        return Inertia::render('inventory/Index', [
+            'sections' => $sections,
+            'categories' => $this->orderTree($categories->all()),
+            'manufacturers' => DB::table('inv_manufacturers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'packages' => DB::table('inv_packages')->where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name']),
+            'preferences' => $preferences ? json_decode((string) $preferences, true) : null,
+            'extraColumns' => $this->extraColumns(),
+            'columnLabels' => ItemFields::LIST_COLUMNS,
+        ]);
+    }
+
+    /** JSON search used by the list (no page reload). */
+    public function search(Request $request): JsonResponse
+    {
+        $f = $request->validate([
+            'section' => ['required', 'integer'],
+            'q' => ['nullable', 'string', 'max:200'],
+            'manufacturer' => ['nullable', 'integer'],
+            'category' => ['nullable', 'integer'],
+            'package' => ['nullable', 'integer'],
+            'inactive' => ['nullable', 'boolean'],
+            'sort' => ['nullable', Rule::in(['code', 'name'])],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
+        ]);
+
+        $base = DB::table('inv_items as i')
+            ->join('inv_categories as c', 'c.id', '=', 'i.category_id')
+            ->whereNull('i.deleted_at');
+
+        $words = preg_split('/\s+/u', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($words !== []) {
+            $base->whereIn('i.id', function ($sub) use ($words): void {
+                $sub->select('item_id')->from('inv_item_search');
+                foreach (array_slice($words, 0, 8) as $word) {
+                    $like = '%' . addcslashes(mb_strtolower($word), '%_\\') . '%';
+                    $sub->whereRaw('search_text LIKE erp_search_normalize(?)', [$like]);
+                }
+            });
+        }
+        if (empty($f['inactive'])) {
+            $base->where('i.status', 'active');
+        }
+
+        // how many hits the text search has in each section (shown on the tabs)
+        $sectionCounts = $words === [] ? (object) [] : (clone $base)
+            ->selectRaw('i.section_id, count(*) AS n')->groupBy('i.section_id')
+            ->get()->pluck('n', 'section_id');
+
+        $query = (clone $base)->where('i.section_id', $f['section']);
+        if (! empty($f['manufacturer'])) {
+            $query->where('i.manufacturer_id', $f['manufacturer']);
+        }
+        if (! empty($f['package'])) {
+            $query->where('i.package_id', $f['package']);
+        }
+        if (! empty($f['category'])) {
+            $query->whereRaw('c.path <@ (SELECT path FROM inv_categories WHERE id = ?)', [$f['category']]);
+        }
+
+        $total = (clone $query)->count();
+
+        $attributeColumns = $this->attributeColumns((int) $f['section']);
+        $extra = $this->extraColumns();
+        $page = (int) ($f['page'] ?? 1);
+
+        $query->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
+            ->leftJoin('inv_mounting_types as mt', 'mt.id', '=', 'i.mounting_type_id')
+            ->leftJoin('inv_packing_types as pt', 'pt.id', '=', 'i.packing_type_id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
+            ->select([
+                'i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.is_preferred',
+                'i.rohs', 'i.min_stock', 'i.unit_code', 'i.lifecycle',
+                'c.name as category', 'm.name as manufacturer', 'p.name as package',
+                'mt.name as mounting', 'pt.name as packing', 'fl.uuid as image_uuid',
+            ]);
+
+        if (in_array('stock', $extra, true)) {
+            $query->selectRaw('(SELECT COALESCE(sum(sl.quantity), 0) FROM inv_stock_levels sl WHERE sl.item_id = i.id) AS stock');
+        }
+        foreach ($attributeColumns as $col) {
+            $query->selectRaw(
+                '(SELECT COALESCE(o.value, v.value_text) FROM inv_item_attribute_values v '
+                . 'LEFT JOIN inv_attribute_options o ON o.id = v.option_id '
+                . 'WHERE v.item_id = i.id AND v.attribute_id = ?) AS ' . $col['key'],
+                [$col['id']]
+            );
+        }
+
+        if (($f['sort'] ?? 'code') === 'name') {
+            $query->orderByRaw('lower(i.name)')->orderBy('i.code_number');
+        } else {
+            $query->orderBy('i.code_number');
+        }
+
+        $rows = $query->limit(self::PAGE_SIZE)->offset(($page - 1) * self::PAGE_SIZE)->get()
+            ->map(function ($row) {
+                $row->thumb = $row->image_uuid ? route('inventory.files.show', [$row->image_uuid, 'thumb']) : null;
+                unset($row->image_uuid);
+
+                return $row;
+            });
+
+        return response()->json([
+            'rows' => $rows,
+            'total' => $total,
+            'page' => $page,
+            'pageSize' => self::PAGE_SIZE,
+            'attributeColumns' => $attributeColumns,
+            'sectionCounts' => $sectionCounts,
+        ]);
+    }
+
+    /** Data for the attribute window (right-hand panel). */
+    public function show(Request $request, string $uuid): JsonResponse
+    {
+        $item = $this->findItem($uuid);
+        $schema = $this->schemas->for((int) $item->category_id);
+        $user = $request->user();
+
+        $dict = fn (string $table, mixed $id) => $id ? DB::table($table)->where('id', $id)->value('name') : null;
+        $display = [
+            'code' => $item->code,
+            'name' => $item->name,
+            'description' => $item->description,
+            'manufacturer_id' => $dict('inv_manufacturers', $item->manufacturer_id),
+            'part_number' => $item->part_number,
+            'rohs' => ItemFields::CHOICES['rohs'][$item->rohs] ?? $item->rohs,
+            'package_id' => $dict('inv_packages', $item->package_id),
+            'mounting_type_id' => $dict('inv_mounting_types', $item->mounting_type_id),
+            'packing_type_id' => $dict('inv_packing_types', $item->packing_type_id),
+            'unit_code' => $item->unit_code,
+            'status' => ItemFields::CHOICES['status'][$item->status] ?? $item->status,
+            'lifecycle' => ItemFields::CHOICES['lifecycle'][$item->lifecycle] ?? $item->lifecycle,
+            'msl' => $item->msl,
+            'is_esd_sensitive' => $item->is_esd_sensitive ? 'Yes' : 'No',
+            'min_stock' => $this->number($item->min_stock),
+            'reorder_qty' => $this->number($item->reorder_qty),
+            'lead_time_days' => $item->lead_time_days,
+            'hs_code' => $item->hs_code,
+            'country_of_origin' => $item->country_of_origin,
+            'weight_g' => $this->number($item->weight_g),
+            'barcode' => $item->barcode,
+            'datasheet_url' => $item->datasheet_url,
+            'is_assembly' => $item->is_assembly ? 'Yes' : 'No',
+            'is_preferred' => $item->is_preferred ? 'Yes' : 'No',
+            'comment' => $item->comment,
+        ];
+
+        $fields = [];
+        foreach (ItemFields::FIELDS as $key => [$label, $type]) {
+            if (in_array($key, $schema['hidden'], true) || in_array($key, ['name', 'comment', 'description'], true)) {
+                continue;
+            }
+            $fields[] = ['key' => $key, 'label' => $label, 'value' => $display[$key] ?? null, 'type' => $type];
+        }
+
+        $stored = $this->values->load((int) $item->id);
+        $attributes = array_map(fn (array $attr) => [
+            'name' => $attr['name'],
+            'value' => $this->values->display($attr, $stored[(int) $attr['id']] ?? null),
+        ], $schema['attributes']);
+
+        $section = DB::table('inv_sections')->where('id', $item->section_id)->first(['name', 'icon_svg']);
+        $image = $item->image_file_id ? DB::table('files')->where('id', $item->image_file_id)->value('uuid') : null;
+
+        $result = [
+            'item' => [
+                'uuid' => $item->uuid,
+                'code' => $item->code,
+                'name' => $item->name,
+                'status' => $item->status,
+                'is_preferred' => (bool) $item->is_preferred,
+                'description' => $item->description,
+                'comment' => $item->comment,
+                'image_large' => $image ? route('inventory.files.show', [$image, 'large']) : null,
+                'updated_at' => $item->updated_at,
+                'version' => $item->version,
+            ],
+            'section' => $section,
+            'categoryPath' => array_map(fn ($c) => $c->name, $schema['ancestors']),
+            'fields' => $fields,
+            'attributes' => $attributes,
+            'substitutes' => DB::table('inv_item_substitutes_resolved as s')
+                ->join('inv_items as i', 'i.id', '=', 's.substitute_id')
+                ->where('s.item_id', $item->id)->whereNull('i.deleted_at')
+                ->orderByDesc('i.is_preferred')->orderBy('i.code_number')
+                ->get(['i.uuid', 'i.code', 'i.name', 'i.status', 'i.is_preferred', 's.direction']),
+            'can' => [
+                'edit' => $user->can('inventory.item.edit'),
+                'delete' => $user->can('inventory.item.delete'),
+                'preferred' => $user->can('inventory.substitute.manage'),
+            ],
+        ];
+
+        if ($user->can('inventory.stock.view')) {
+            $result['stock'] = [
+                'unit' => $item->unit_code,
+                'min_stock' => $this->number($item->min_stock),
+                'total' => $this->number((string) DB::table('inv_stock_levels')->where('item_id', $item->id)->sum('quantity')),
+                'levels' => DB::table('inv_stock_levels as sl')
+                    ->join('inv_warehouses as w', 'w.id', '=', 'sl.warehouse_id')
+                    ->leftJoin('inv_storage_locations as l', 'l.id', '=', 'sl.location_id')
+                    ->where('sl.item_id', $item->id)->where('sl.quantity', '<>', 0)
+                    ->orderBy('w.sort')->orderBy('w.name')
+                    ->get(['w.name as warehouse', 'l.code as location', 'sl.quantity'])
+                    ->map(fn ($r) => ['warehouse' => $r->warehouse, 'location' => $r->location, 'quantity' => $this->number($r->quantity)]),
+            ];
+        }
+
+        if ($user->can('inventory.supplier.view')) {
+            $withPrice = $user->can('inventory.price.view');
+            $result['suppliers'] = DB::table('inv_item_suppliers as isup')
+                ->join('inv_suppliers as s', 's.id', '=', 'isup.supplier_id')
+                ->leftJoin('inv_item_supplier_last_price as lp', 'lp.item_supplier_id', '=', 'isup.id')
+                ->where('isup.item_id', $item->id)
+                ->orderByDesc('isup.is_preferred')->orderBy('s.name')
+                ->get(['s.name', 'isup.supplier_part_number', 'isup.product_url', 'isup.is_preferred', 'lp.price', 'lp.currency_code', 'lp.price_date'])
+                ->map(function ($r) use ($withPrice) {
+                    if (! $withPrice) {
+                        $r->price = $r->currency_code = $r->price_date = null;
+                    }
+
+                    return $r;
+                });
+        }
+
+        return response()->json($result);
+    }
+
+    // ------------------------------------------------------------------ create / edit
+
+    public function create(Request $request): Response
+    {
+        $categoryId = (int) $request->query('category', '0') ?: null;
+
+        return Inertia::render('inventory/items/Edit', $this->formProps(null, $categoryId));
+    }
+
+    public function edit(string $uuid): Response
+    {
+        $item = $this->findItem($uuid);
+
+        return Inertia::render('inventory/items/Edit', $this->formProps($item, (int) $item->category_id));
+    }
+
+    /** Attributes and hidden fields of a category (the form reloads them when the category changes). */
+    public function schema(int $category): JsonResponse
+    {
+        $schema = $this->schemas->for($category);
+
+        return response()->json([
+            'attributes' => $schema['attributes'],
+            'hidden' => $schema['hidden'],
+            'name_template' => $schema['name_template'],
+        ]);
+    }
+
+    /** Name the item would get from the category template. */
+    public function namePreview(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->can('inventory.item.create') || $request->user()->can('inventory.item.edit'), 403);
+        $categoryId = (int) $request->input('category_id');
+        if ($categoryId <= 0) {
+            return response()->json(['name' => null]);
+        }
+
+        $schema = $this->schemas->for($categoryId);
+        try {
+            $rows = $this->values->parse(array_map(fn ($a) => ['is_required' => false] + $a, $schema['attributes']), (array) $request->input('attributes', []));
+        } catch (ValidationException) {
+            return response()->json(['name' => null]); // incomplete input while typing
+        }
+
+        return response()->json([
+            'name' => $this->values->buildName($schema['name_template'], $schema['attributes'], $rows, $request->only([
+                'part_number', 'manufacturer_id', 'package_id', 'mounting_type_id', 'packing_type_id',
+            ])),
+            'template' => $schema['name_template'],
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        [$data, $schema, $rows] = $this->validated($request, null);
+
+        $extra = $request->validate([
+            'initial_quantity' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
+            'initial_warehouse_id' => ['nullable', 'required_with:initial_quantity', 'integer', Rule::exists('inv_warehouses', 'id')->where('is_active', true)],
+        ]);
+        if (! empty($extra['initial_quantity']) && ! $request->user()->can('inventory.stock.move')) {
+            throw ValidationException::withMessages(['initial_quantity' => 'You are not allowed to enter stock.']);
+        }
+
+        $uuid = $this->guardWrite(function () use ($request, $data, $schema, $rows, $extra): string {
+            $userId = (int) $request->user()->id;
+            $data['created_by'] = $data['updated_by'] = $userId;
+            if ($request->hasFile('image')) {
+                $data['image_file_id'] = $this->images->store($request->file('image'), $userId);
+            }
+
+            $id = DB::table('inv_items')->insertGetId($data);
+            $this->values->save($id, $schema['attributes'], $rows);
+
+            if (! empty($extra['initial_quantity'])) {
+                DB::table('inv_stock_movements')->insert([
+                    'item_id' => $id,
+                    'warehouse_id' => $extra['initial_warehouse_id'],
+                    'quantity' => $extra['initial_quantity'],
+                    'movement_type' => 'initial',
+                    'note' => 'Initial quantity entered with the new item',
+                    'user_id' => $userId,
+                ]);
+            }
+
+            return (string) DB::table('inv_items')->where('id', $id)->value('uuid');
+        });
+
+        $code = DB::table('inv_items')->where('uuid', $uuid)->value('code');
+
+        return redirect('/inventory?item=' . $uuid)->with('success', "Item {$code} created.");
+    }
+
+    public function update(Request $request, string $uuid): RedirectResponse
+    {
+        $item = $this->findItem($uuid);
+        [$data, $schema, $rows] = $this->validated($request, $item);
+        $version = (int) $request->validate(['version' => ['required', 'integer']])['version'];
+
+        $this->guardWrite(function () use ($request, $item, $data, $schema, $rows, $version): void {
+            $userId = (int) $request->user()->id;
+            $data['updated_by'] = $userId;
+            if ($request->hasFile('image')) {
+                $data['image_file_id'] = $this->images->store($request->file('image'), $userId);
+            } elseif ($request->boolean('remove_image')) {
+                $data['image_file_id'] = null;
+            }
+
+            $this->updateVersioned('inv_items', (int) $item->id, $version, $data);
+            $this->values->save((int) $item->id, $schema['attributes'], $rows);
+        });
+
+        return redirect('/inventory?item=' . $uuid)->with('success', "Item {$item->code} saved.");
+    }
+
+    /** "Delete" archives the item; its history (stock, prices, audit) stays. */
+    public function destroy(string $uuid): RedirectResponse
+    {
+        $item = $this->findItem($uuid);
+        $this->guardWrite(fn () => DB::table('inv_items')->where('id', $item->id)->update(['deleted_at' => now()]));
+
+        return redirect('/inventory')->with('success', "Item {$item->code} deleted (archived).");
+    }
+
+    public function togglePreferred(string $uuid): JsonResponse
+    {
+        $item = $this->findItem($uuid);
+        $this->guardWrite(fn () => DB::table('inv_items')->where('id', $item->id)->update(['is_preferred' => ! $item->is_preferred]));
+
+        return response()->json(['is_preferred' => ! $item->is_preferred]);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private function findItem(string $uuid): object
+    {
+        abort_unless((bool) preg_match('/^[0-9a-f-]{36}$/', $uuid), 404);
+        $item = DB::table('inv_items')->where('uuid', $uuid)->whereNull('deleted_at')->first();
+        abort_if($item === null, 404);
+
+        return $item;
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: array<int, array<string, mixed>>}
+     */
+    private function validated(Request $request, ?object $item): array
+    {
+        if (is_string($request->input('country_of_origin'))) {
+            $request->merge(['country_of_origin' => strtoupper(trim($request->input('country_of_origin')))]);
+        }
+
+        $data = $request->validate([
+            'category_id' => ['required', 'integer', Rule::exists('inv_categories', 'id')->whereNull('deleted_at')],
+            'name' => ['nullable', 'string', 'max:255'],
+            'name_is_auto' => ['required', 'boolean'],
+            'description' => ['nullable', 'string', 'max:5000'],
+            'manufacturer_id' => ['nullable', 'integer', Rule::exists('inv_manufacturers', 'id')],
+            'part_number' => ['nullable', 'string', 'max:100'],
+            'rohs' => ['required', Rule::in(array_keys(ItemFields::CHOICES['rohs']))],
+            'package_id' => ['nullable', 'integer', Rule::exists('inv_packages', 'id')],
+            'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],
+            'packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
+            'unit_code' => ['required', Rule::exists('inv_units', 'code')],
+            'status' => ['required', Rule::in(array_keys(ItemFields::CHOICES['status']))],
+            'lifecycle' => ['required', Rule::in(array_keys(ItemFields::CHOICES['lifecycle']))],
+            'msl' => ['nullable', Rule::in(array_keys(ItemFields::CHOICES['msl']))],
+            'is_esd_sensitive' => ['required', 'boolean'],
+            'min_stock' => ['required', 'numeric', 'min:0', 'max:999999999'],
+            'reorder_qty' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
+            'lead_time_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
+            'hs_code' => ['nullable', 'regex:/^[0-9.]{4,14}$/'],
+            'country_of_origin' => ['nullable', 'regex:/^[A-Z]{2}$/'],
+            'weight_g' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'barcode' => ['nullable', 'string', 'max:100', Rule::unique('inv_items', 'barcode')->ignore($item?->id)],
+            'datasheet_url' => ['nullable', 'url:http,https', 'max:1000'],
+            'is_assembly' => ['required', 'boolean'],
+            'is_preferred' => ['required', 'boolean'],
+            'comment' => ['nullable', 'string', 'max:5000'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'attributes' => ['nullable', 'array'],
+        ], [
+            'hs_code.regex' => 'HS code: digits and dots only (e.g. 8533.21).',
+            'country_of_origin.regex' => 'Use the 2-letter country code, e.g. IN, CN, DE.',
+        ]);
+
+        $schema = $this->schemas->for((int) $data['category_id']);
+        $rows = $this->values->parse($schema['attributes'], (array) ($data['attributes'] ?? []));
+
+        // fields hidden in this section/category keep their stored values
+        foreach ($schema['hidden'] as $field) {
+            unset($data[$field]);
+        }
+
+        $auto = (bool) $data['name_is_auto'] && $schema['name_template'] !== null;
+        $built = $auto ? $this->values->buildName($schema['name_template'], $schema['attributes'], $rows, $data) : null;
+        $data['name'] = $built ?? trim((string) ($data['name'] ?? ''));
+        if ($data['name'] === '') {
+            throw ValidationException::withMessages(['name' => $auto
+                ? 'The name template gave an empty name. Fill in the attributes or enter the name manually.'
+                : 'Enter a name.']);
+        }
+        $data['name_is_auto'] = $auto;
+
+        foreach (['description', 'part_number', 'hs_code', 'country_of_origin', 'barcode', 'datasheet_url', 'comment'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = ($data[$key] ?? '') === '' ? null : trim((string) $data[$key]);
+            }
+        }
+        unset($data['attributes'], $data['image']);
+
+        return [$data, $schema, $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function formProps(?object $item, ?int $categoryId): array
+    {
+        $schema = $categoryId ? $this->schemas->for($categoryId) : null;
+        $stored = $item ? $this->values->load((int) $item->id) : [];
+
+        $attributeValues = [];
+        foreach ($schema['attributes'] ?? [] as $attr) {
+            $attributeValues[(string) $attr['id']] = $this->values->formValue($attr, $stored[(int) $attr['id']] ?? null);
+        }
+
+        $image = $item?->image_file_id ? DB::table('files')->where('id', $item->image_file_id)->value('uuid') : null;
+        $defaultWarehouse = DB::table('inv_warehouses')->where('is_default', true)->value('id');
+
+        $categories = DB::table('inv_categories')->whereNull('deleted_at')->where('is_active', true)
+            ->orderBy('section_id')->orderBy('path')->get(['id', 'section_id', 'parent_id', 'name', 'sort', 'depth']);
+
+        return [
+            'item' => $item ? [
+                'uuid' => $item->uuid,
+                'code' => $item->code,
+                'version' => $item->version,
+                'image' => $image ? route('inventory.files.show', [$image, 'large']) : null,
+                'values' => collect((array) $item)->only(array_merge(array_keys(ItemFields::FIELDS), ['category_id', 'name_is_auto']))
+                    ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g'], true) ? $this->number($v) : $v),
+            ] : null,
+            'categoryId' => $categoryId,
+            'schema' => $schema ? [
+                'attributes' => $schema['attributes'],
+                'hidden' => $schema['hidden'],
+                'name_template' => $schema['name_template'],
+            ] : null,
+            'attributeValues' => (object) $attributeValues,
+            'sections' => DB::table('inv_sections')->whereNull('deleted_at')->orderBy('sort')->orderBy('name')->get(['id', 'name']),
+            'categories' => $this->orderTree($categories->all()),
+            'manufacturers' => DB::table('inv_manufacturers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'packages' => DB::table('inv_packages')->where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name']),
+            'mountingTypes' => DB::table('inv_mounting_types')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
+            'packingTypes' => DB::table('inv_packing_types')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
+            'units' => DB::table('inv_units')->where('is_active', true)->orderBy('sort')->get(['code', 'name']),
+            'warehouses' => DB::table('inv_warehouses')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
+            'defaultWarehouseId' => $defaultWarehouse,
+            'choices' => ItemFields::CHOICES,
+            'fieldLabels' => collect(ItemFields::FIELDS)->map(fn ($f) => $f[0]),
+        ];
+    }
+
+    /**
+     * Parents before children, siblings by sort/name; adds "level".
+     *
+     * @param list<object> $rows
+     * @return list<object>
+     */
+    private function orderTree(array $rows): array
+    {
+        usort($rows, fn ($a, $b) => [$a->sort, $a->name] <=> [$b->sort, $b->name]);
+        $children = [];
+        foreach ($rows as $row) {
+            $children[$row->parent_id ?? 0][] = $row;
+        }
+        $result = [];
+        $walk = function (int $parent, int $level) use (&$walk, &$result, $children): void {
+            foreach ($children[$parent] ?? [] as $row) {
+                $row->level = $level;
+                $result[] = $row;
+                $walk((int) $row->id, $level + 1);
+            }
+        };
+        $walk(0, 0);
+
+        return $result;
+    }
+
+    /** @return list<string> optional list columns switched on in Inventory Settings */
+    private function extraColumns(): array
+    {
+        $value = DB::table('settings')->where('module_code', 'inventory')->where('key', 'list.extra_columns')->value('value');
+        $columns = $value ? (array) json_decode((string) $value, true) : [];
+
+        return array_values(array_intersect($columns, array_keys(ItemFields::LIST_COLUMNS)));
+    }
+
+    /** @return list<array{id: int, key: string, label: string}> attribute columns of a section */
+    private function attributeColumns(int $sectionId): array
+    {
+        return DB::table('inv_attribute_assignments as a')
+            ->join('inv_attribute_definitions as d', 'd.id', '=', 'a.attribute_id')
+            ->leftJoin('inv_categories as c', 'c.id', '=', 'a.category_id')
+            ->where('a.show_in_list', true)
+            ->where(fn ($q) => $q->where('a.section_id', $sectionId)->orWhere('c.section_id', $sectionId))
+            ->groupBy('d.id', 'd.name')
+            ->orderByRaw('min(a.sort)')
+            ->limit(6)
+            ->get(['d.id', 'd.name'])
+            ->map(fn ($r) => ['id' => (int) $r->id, 'key' => 'a_' . (int) $r->id, 'label' => $r->name])
+            ->all();
+    }
+
+    private function number(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $s = (string) $value;
+
+        return str_contains($s, '.') ? rtrim(rtrim($s, '0'), '.') : $s;
+    }
+}

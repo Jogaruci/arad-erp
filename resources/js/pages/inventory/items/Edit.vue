@@ -1,0 +1,447 @@
+<script setup lang="ts">
+import FlashMessage from '@/components/erp/FlashMessage.vue';
+import { checkboxClass, fieldClass, selectClass } from '@/components/erp/ui';
+import InputError from '@/components/InputError.vue';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { usePermissions } from '@/composables/usePermissions';
+import AppLayout from '@/layouts/AppLayout.vue';
+import { getJson, sendJson } from '@/lib/api';
+import { Head, Link, useForm } from '@inertiajs/vue3';
+import { ImageOff, Wand2 } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+
+interface AttributeDef {
+    id: number;
+    code: string;
+    name: string;
+    data_type: string;
+    unit: string | null;
+    description: string;
+    is_required: boolean;
+    options: { id: number; value: string; is_active: boolean }[];
+}
+interface Schema {
+    attributes: AttributeDef[];
+    hidden: string[];
+    name_template: string | null;
+}
+type Option = { id: number; name: string };
+
+const props = defineProps<{
+    item: { uuid: string; code: string; version: number; image: string | null; values: Record<string, unknown> } | null;
+    categoryId: number | null;
+    schema: Schema | null;
+    attributeValues: Record<string, unknown>;
+    sections: Option[];
+    categories: { id: number; section_id: number; name: string; level: number }[];
+    manufacturers: Option[];
+    packages: Option[];
+    mountingTypes: Option[];
+    packingTypes: Option[];
+    units: { code: string; name: string }[];
+    warehouses: Option[];
+    defaultWarehouseId: number | null;
+    choices: Record<string, Record<string, string>>;
+    fieldLabels: Record<string, string>;
+}>();
+
+const { can } = usePermissions();
+const isNew = !props.item;
+const v = (key: string, fallback: unknown = null) => (props.item?.values?.[key] ?? fallback) as never;
+
+const breadcrumbs = [
+    { title: 'Inventory', href: '/inventory' },
+    { title: isNew ? 'New item' : `${props.item?.code}`, href: '#' },
+];
+
+const form = useForm({
+    category_id: props.categoryId as number | null,
+    name: v('name', ''),
+    name_is_auto: v('name_is_auto', true) as boolean,
+    description: v('description', ''),
+    manufacturer_id: v('manufacturer_id'),
+    part_number: v('part_number', ''),
+    rohs: v('rohs', 'unknown'),
+    package_id: v('package_id'),
+    mounting_type_id: v('mounting_type_id'),
+    packing_type_id: v('packing_type_id'),
+    unit_code: v('unit_code', 'PCS'),
+    status: v('status', 'active'),
+    lifecycle: v('lifecycle', 'unknown'),
+    msl: v('msl'),
+    is_esd_sensitive: v('is_esd_sensitive', false) as boolean,
+    min_stock: v('min_stock', '0'),
+    reorder_qty: v('reorder_qty', ''),
+    lead_time_days: v('lead_time_days', ''),
+    hs_code: v('hs_code', ''),
+    country_of_origin: v('country_of_origin', ''),
+    weight_g: v('weight_g', ''),
+    barcode: v('barcode', ''),
+    datasheet_url: v('datasheet_url', ''),
+    is_assembly: v('is_assembly', false) as boolean,
+    is_preferred: v('is_preferred', false) as boolean,
+    comment: v('comment', ''),
+    attributes: { ...props.attributeValues } as Record<string, unknown>,
+    image: null as File | null,
+    remove_image: false,
+    initial_quantity: '',
+    initial_warehouse_id: props.defaultWarehouseId,
+    version: props.item?.version ?? 0,
+});
+
+// --- category and its schema (attributes, hidden fields, name template) --------
+const schema = ref<Schema | null>(props.schema);
+const sectionId = ref<number | null>(props.categories.find((c) => c.id === props.categoryId)?.section_id ?? props.sections[0]?.id ?? null);
+const sectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
+
+watch(
+    () => form.category_id,
+    async (id, old) => {
+        if (!id || id === old) return;
+        schema.value = await getJson<Schema>(route('inventory.items.schema', id));
+        for (const a of schema.value.attributes) {
+            if (!(String(a.id) in form.attributes)) {
+                form.attributes[String(a.id)] = a.data_type === 'tristate' ? 'unknown' : a.data_type === 'boolean' ? false : '';
+            }
+        }
+    },
+);
+
+const hidden = computed(() => new Set(schema.value?.hidden ?? []));
+const show = (field: string) => !hidden.value.has(field);
+const errorFor = (key: string) => (form.errors as Record<string, string | undefined>)[key];
+
+// --- automatic name preview -----------------------------------------------------
+const preview = ref<string | null>(null);
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+    () => [form.category_id, form.attributes, form.part_number, form.manufacturer_id, form.package_id, form.mounting_type_id, form.packing_type_id],
+    () => {
+        clearTimeout(previewTimer);
+        if (!schema.value?.name_template) {
+            preview.value = null;
+            return;
+        }
+        previewTimer = setTimeout(async () => {
+            try {
+                const result = await sendJson<{ name: string | null }>('POST', route('inventory.items.name-preview'), {
+                    category_id: form.category_id,
+                    attributes: form.attributes,
+                    part_number: form.part_number,
+                    manufacturer_id: form.manufacturer_id,
+                    package_id: form.package_id,
+                    mounting_type_id: form.mounting_type_id,
+                    packing_type_id: form.packing_type_id,
+                });
+                preview.value = result.name;
+            } catch {
+                preview.value = null;
+            }
+        }, 300);
+    },
+    { deep: true, immediate: true },
+);
+const autoName = computed(() => form.name_is_auto && !!schema.value?.name_template);
+
+// --- image -----------------------------------------------------------------------
+const imagePreview = ref<string | null>(props.item?.image ?? null);
+function onImage(e: Event) {
+    const file = (e.target as HTMLInputElement).files?.[0] ?? null;
+    form.image = file;
+    form.remove_image = false;
+    imagePreview.value = file ? URL.createObjectURL(file) : (props.item?.image ?? null);
+}
+function removeImage() {
+    form.image = null;
+    form.remove_image = true;
+    imagePreview.value = null;
+}
+
+function submit() {
+    const options = { preserveScroll: true, forceFormData: true };
+    if (isNew) {
+        form.post(route('inventory.items.store'), options);
+    } else {
+        // multipart forms must be sent as POST with _method=PUT
+        form.transform((data) => ({ ...data, _method: 'put' })).post(route('inventory.items.update', props.item?.uuid), options);
+    }
+}
+
+const rawErrors = computed(() => Object.entries(form.errors as Record<string, string>).filter(([k]) => k.startsWith('attributes.')).length);
+</script>
+
+<template>
+    <AppLayout :breadcrumbs="breadcrumbs">
+        <Head :title="isNew ? 'New item' : item?.code" />
+
+        <form class="max-w-6xl space-y-8 px-4 py-6" @submit.prevent="submit">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                    <h2 class="text-xl font-semibold">{{ isNew ? 'New item' : `Edit ${item?.code}` }}</h2>
+                    <p class="text-sm text-muted-foreground">
+                        {{ isNew ? 'The code (ARAD-…) is assigned automatically when saving.' : 'Everything except the code can be changed.' }}
+                    </p>
+                </div>
+                <div class="flex gap-2">
+                    <Button type="submit" :disabled="form.processing">{{ isNew ? 'Create item' : 'Save' }}</Button>
+                    <Button variant="ghost" as-child>
+                        <Link :href="isNew ? '/inventory' : `/inventory?item=${item?.uuid}`">Cancel</Link>
+                    </Button>
+                </div>
+            </div>
+
+            <FlashMessage />
+            <p v-if="rawErrors" class="text-sm text-red-600">Some technical attributes are not valid – see below.</p>
+
+            <!-- category -->
+            <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div class="grid gap-2">
+                    <Label for="section">Section</Label>
+                    <select id="section" v-model="sectionId" :class="selectClass" @change="form.category_id = null">
+                        <option v-for="s in sections" :key="s.id" :value="s.id">{{ s.name }}</option>
+                    </select>
+                </div>
+                <div class="grid gap-2">
+                    <Label for="category">Category</Label>
+                    <select id="category" v-model="form.category_id" :class="selectClass" required>
+                        <option :value="null" disabled>Choose a category…</option>
+                        <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '   '.repeat(c.level) }}{{ c.name }}</option>
+                    </select>
+                    <InputError :message="form.errors.category_id" />
+                </div>
+            </section>
+
+            <template v-if="form.category_id && schema">
+                <!-- name -->
+                <section class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <Label for="name">Name</Label>
+                        <label v-if="schema.name_template" class="flex items-center gap-2 text-sm">
+                            <input v-model="form.name_is_auto" type="checkbox" :class="checkboxClass" /> <Wand2 class="size-4" /> Build the name from attributes
+                        </label>
+                    </div>
+                    <div v-if="autoName" class="flex h-10 items-center rounded-md border border-dashed bg-muted px-3 text-sm">
+                        <span v-if="preview" class="font-medium">{{ preview }}</span>
+                        <span v-else class="text-muted-foreground">Fill in the attributes below…</span>
+                        <span class="ml-auto font-mono text-xs text-muted-foreground">{{ schema.name_template }}</span>
+                    </div>
+                    <Input v-else id="name" v-model="form.name" required />
+                    <InputError :message="form.errors.name" />
+                </section>
+
+                <!-- technical attributes -->
+                <section v-if="schema.attributes.length" class="space-y-3">
+                    <h3 class="text-lg font-medium">Technical attributes</h3>
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div v-for="a in schema.attributes" :key="a.id" class="grid content-start gap-2">
+                            <Label :for="`attr${a.id}`">
+                                {{ a.name }}<span v-if="a.unit" class="text-muted-foreground"> [{{ a.unit }}]</span>
+                                <span v-if="a.is_required" class="text-red-600">*</span>
+                            </Label>
+                            <select v-if="a.data_type === 'option'" :id="`attr${a.id}`" v-model="form.attributes[a.id]" :class="selectClass">
+                                <option value="">—</option>
+                                <option
+                                    v-for="o in a.options.filter((o) => o.is_active || String(o.id) === String(form.attributes[a.id]))"
+                                    :key="o.id"
+                                    :value="String(o.id)"
+                                >
+                                    {{ o.value }}
+                                </option>
+                            </select>
+                            <select v-else-if="a.data_type === 'tristate'" :id="`attr${a.id}`" v-model="form.attributes[a.id]" :class="selectClass">
+                                <option value="unknown">No info</option>
+                                <option value="1">Yes</option>
+                                <option value="0">No</option>
+                            </select>
+                            <label v-else-if="a.data_type === 'boolean'" class="flex h-10 items-center gap-2 text-sm">
+                                <input v-model="form.attributes[a.id]" type="checkbox" :class="checkboxClass" /> Yes
+                            </label>
+                            <Input v-else-if="a.data_type === 'date'" :id="`attr${a.id}`" v-model="form.attributes[a.id]" type="date" />
+                            <Input
+                                v-else
+                                :id="`attr${a.id}`"
+                                v-model="form.attributes[a.id]"
+                                :placeholder="a.data_type === 'quantity' ? 'e.g. 10k, 4k7, 100n' : ''"
+                                :type="a.data_type === 'url' ? 'url' : 'text'"
+                            />
+                            <p v-if="a.description" class="text-xs text-muted-foreground">{{ a.description }}</p>
+                            <InputError :message="errorFor(`attributes.${a.id}`)" />
+                        </div>
+                    </div>
+                </section>
+
+                <!-- main fields -->
+                <section class="space-y-3">
+                    <h3 class="text-lg font-medium">Item</h3>
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div v-if="show('manufacturer_id')" class="grid gap-2">
+                            <Label>Manufacturer</Label>
+                            <select v-model="form.manufacturer_id" :class="selectClass">
+                                <option :value="null">—</option>
+                                <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
+                            </select>
+                            <InputError :message="form.errors.manufacturer_id" />
+                        </div>
+                        <div v-if="show('part_number')" class="grid gap-2">
+                            <Label>Part Number</Label>
+                            <Input v-model="form.part_number" />
+                            <InputError :message="form.errors.part_number" />
+                        </div>
+                        <div v-if="show('package_id')" class="grid gap-2">
+                            <Label>Package</Label>
+                            <select v-model="form.package_id" :class="selectClass">
+                                <option :value="null">—</option>
+                                <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('mounting_type_id')" class="grid gap-2">
+                            <Label>Mounting</Label>
+                            <select v-model="form.mounting_type_id" :class="selectClass">
+                                <option :value="null">—</option>
+                                <option v-for="m in mountingTypes" :key="m.id" :value="m.id">{{ m.name }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('packing_type_id')" class="grid gap-2">
+                            <Label>Packing</Label>
+                            <select v-model="form.packing_type_id" :class="selectClass">
+                                <option :value="null">—</option>
+                                <option v-for="p in packingTypes" :key="p.id" :value="p.id">{{ p.name }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('rohs')" class="grid gap-2">
+                            <Label>RoHS</Label>
+                            <select v-model="form.rohs" :class="selectClass">
+                                <option v-for="(label, key) in choices.rohs" :key="key" :value="key">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div class="grid gap-2">
+                            <Label>Status</Label>
+                            <select v-model="form.status" :class="selectClass">
+                                <option v-for="(label, key) in choices.status" :key="key" :value="key">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('unit_code')" class="grid gap-2">
+                            <Label>Unit</Label>
+                            <select v-model="form.unit_code" :class="selectClass">
+                                <option v-for="u in units" :key="u.code" :value="u.code">{{ u.code }} – {{ u.name }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('min_stock')" class="grid gap-2">
+                            <Label>Minimum stock</Label>
+                            <Input v-model="form.min_stock" type="number" min="0" step="any" />
+                            <InputError :message="form.errors.min_stock" />
+                        </div>
+                        <div v-if="show('reorder_qty')" class="grid gap-2">
+                            <Label>Reorder quantity</Label>
+                            <Input v-model="form.reorder_qty" type="number" min="0" step="any" />
+                            <InputError :message="form.errors.reorder_qty" />
+                        </div>
+                        <div v-if="show('lead_time_days')" class="grid gap-2">
+                            <Label>Lead time (days)</Label>
+                            <Input v-model="form.lead_time_days" type="number" min="0" />
+                            <InputError :message="form.errors.lead_time_days" />
+                        </div>
+                        <div v-if="show('lifecycle')" class="grid gap-2">
+                            <Label>Lifecycle</Label>
+                            <select v-model="form.lifecycle" :class="selectClass">
+                                <option v-for="(label, key) in choices.lifecycle" :key="key" :value="key">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('msl')" class="grid gap-2">
+                            <Label>MSL</Label>
+                            <select v-model="form.msl" :class="selectClass">
+                                <option :value="null">—</option>
+                                <option v-for="(label, key) in choices.msl" :key="key" :value="key">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div v-if="show('hs_code')" class="grid gap-2">
+                            <Label>HS code</Label>
+                            <Input v-model="form.hs_code" placeholder="8533.21" />
+                            <InputError :message="form.errors.hs_code" />
+                        </div>
+                        <div v-if="show('country_of_origin')" class="grid gap-2">
+                            <Label>Country of origin</Label>
+                            <Input v-model="form.country_of_origin" maxlength="2" placeholder="IN" class="uppercase" />
+                            <InputError :message="form.errors.country_of_origin" />
+                        </div>
+                        <div v-if="show('weight_g')" class="grid gap-2">
+                            <Label>Weight (g)</Label>
+                            <Input v-model="form.weight_g" type="number" min="0" step="any" />
+                            <InputError :message="form.errors.weight_g" />
+                        </div>
+                        <div v-if="show('barcode')" class="grid gap-2">
+                            <Label>Barcode</Label>
+                            <Input v-model="form.barcode" />
+                            <InputError :message="form.errors.barcode" />
+                        </div>
+                        <div v-if="show('datasheet_url')" class="grid gap-2 sm:col-span-2">
+                            <Label>Datasheet URL</Label>
+                            <Input v-model="form.datasheet_url" type="url" placeholder="https://…" />
+                            <InputError :message="form.errors.datasheet_url" />
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-6 text-sm">
+                        <label v-if="show('is_esd_sensitive')" class="flex items-center gap-2"><input v-model="form.is_esd_sensitive" type="checkbox" :class="checkboxClass" /> ESD sensitive</label>
+                        <label v-if="show('is_assembly')" class="flex items-center gap-2"><input v-model="form.is_assembly" type="checkbox" :class="checkboxClass" /> Enable Assembly (BOM)</label>
+                        <label v-if="show('is_preferred')" class="flex items-center gap-2"><input v-model="form.is_preferred" type="checkbox" :class="checkboxClass" /> Preferred</label>
+                    </div>
+                </section>
+
+                <!-- texts and image -->
+                <section class="grid gap-6 lg:grid-cols-[1fr_220px]">
+                    <div class="space-y-4">
+                        <div v-if="show('description')" class="grid gap-2">
+                            <Label>Description</Label>
+                            <textarea v-model="form.description" rows="3" :class="fieldClass"></textarea>
+                        </div>
+                        <div v-if="show('comment')" class="grid gap-2">
+                            <Label>Comment</Label>
+                            <textarea v-model="form.comment" rows="4" :class="fieldClass"></textarea>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <Label>Photo (square)</Label>
+                        <div class="flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted">
+                            <img v-if="imagePreview" :src="imagePreview" alt="" class="size-full object-cover" />
+                            <ImageOff v-else class="size-8 text-muted-foreground" />
+                        </div>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" class="text-xs" @change="onImage" />
+                        <button v-if="imagePreview" type="button" class="text-xs text-red-600 underline" @click="removeImage">Remove photo</button>
+                        <p class="text-xs text-muted-foreground">JPEG/PNG/WebP up to 10 MB; cropped to a square automatically.</p>
+                        <InputError :message="form.errors.image" />
+                    </div>
+                </section>
+
+                <!-- initial stock (new items only) -->
+                <section v-if="isNew && can('inventory.stock.move')" class="space-y-3">
+                    <h3 class="text-lg font-medium">Initial stock</h3>
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div class="grid gap-2">
+                            <Label>Quantity ({{ form.unit_code }})</Label>
+                            <Input v-model="form.initial_quantity" type="number" min="0" step="any" placeholder="0" />
+                            <InputError :message="form.errors.initial_quantity" />
+                        </div>
+                        <div class="grid gap-2">
+                            <Label>Warehouse</Label>
+                            <select v-model="form.initial_warehouse_id" :class="selectClass">
+                                <option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option>
+                            </select>
+                            <InputError :message="form.errors.initial_warehouse_id" />
+                        </div>
+                    </div>
+                    <p class="text-xs text-muted-foreground">Saved as an "initial" stock movement. Later changes go through stock movements.</p>
+                </section>
+
+                <InputError :message="form.errors.general" />
+                <div class="flex gap-2">
+                    <Button type="submit" :disabled="form.processing">{{ isNew ? 'Create item' : 'Save' }}</Button>
+                    <Button variant="ghost" as-child>
+                        <Link :href="isNew ? '/inventory' : `/inventory?item=${item?.uuid}`">Cancel</Link>
+                    </Button>
+                </div>
+            </template>
+        </form>
+    </AppLayout>
+</template>
