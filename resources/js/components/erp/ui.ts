@@ -7,5 +7,5 @@ export const selectClass = `${fieldClass} h-10`;
 export const checkboxClass = 'size-4 rounded border-input text-primary accent-[hsl(var(--primary))] focus:ring-ring';
 
 export const tableClass = 'w-full text-left text-sm';
-export const thClass = 'border-b px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground';
+export const thClass = 'border-b bg-muted px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 export const tdClass = 'border-b px-3 py-2 align-middle';

@@ -230,63 +230,57 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
         <div class="flex h-[calc(100vh-4rem)] flex-col gap-3 px-4 py-4">
             <FlashMessage />
 
-            <!-- row 1: section tabs -->
-            <div class="flex items-center gap-2 border-b">
-                <nav class="flex flex-1 flex-wrap gap-1">
+            <!-- one toolbar row: section tabs, search, filters, actions -->
+            <div class="flex items-center gap-2 overflow-x-auto rounded-xl border bg-muted/60 p-2">
+                <nav class="flex shrink-0 gap-1 rounded-lg bg-background p-1 shadow-sm">
                     <button
                         v-for="s in sections"
                         :key="s.id"
                         type="button"
                         :class="[
-                            '-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium [&>span>svg]:size-4',
-                            s.id === sectionId ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                            'flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors [&>span>svg]:size-4',
+                            s.id === sectionId ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
                         ]"
                         @click="selectSection(s.id)"
                     >
                         <span v-html="s.icon_svg"></span>
                         {{ s.name }}
-                        <span v-if="filters.q && sectionCounts[s.id] !== undefined" class="rounded-full bg-muted px-1.5 text-xs">
+                        <span
+                            v-if="filters.q && sectionCounts[s.id] !== undefined"
+                            :class="['rounded-full px-1.5 text-xs', s.id === sectionId ? 'bg-secondary text-secondary-foreground' : 'bg-muted']"
+                        >
                             {{ sectionCounts[s.id] }}
                         </span>
                     </button>
                 </nav>
-                <Button v-if="can('inventory.settings.manage')" variant="ghost" size="icon" as-child title="Inventory Settings">
-                    <Link href="/inventory/settings"><Settings2 /></Link>
-                </Button>
-                <Button v-if="can('inventory.item.create')" size="sm" as-child>
-                    <Link :href="route('inventory.items.create', filters.category ? { category: filters.category } : {})"><Plus /> New item</Link>
-                </Button>
-            </div>
 
-            <!-- row 2: search and filters -->
-            <div class="flex flex-wrap items-center gap-2">
-                <div class="relative min-w-64 flex-1">
+                <div class="relative min-w-56 flex-1">
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input
                         v-model="filters.q"
                         type="search"
-                        placeholder="Search code, name, part number, value (e.g. 10k 0402)…"
-                        class="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        placeholder="Search code, name, part no., value (10k 0402)…"
+                        class="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         autofocus
                     />
                 </div>
-                <select v-model="filters.manufacturer" :class="[selectClass, 'w-44']" title="Manufacturer">
-                    <option :value="null">All manufacturers</option>
+                <select v-model="filters.manufacturer" :class="[selectClass, 'h-9 w-40 shrink-0 py-1']" title="Manufacturer">
+                    <option :value="null">Manufacturer</option>
                     <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
                 </select>
-                <select v-model="filters.category" :class="[selectClass, 'w-48']" title="Category">
-                    <option :value="null">All categories</option>
-                    <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '  '.repeat(c.level) }}{{ c.name }}</option>
+                <select v-model="filters.category" :class="[selectClass, 'h-9 w-44 shrink-0 py-1']" title="Category">
+                    <option :value="null">Category</option>
+                    <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '\u00a0\u00a0'.repeat(c.level) }}{{ c.name }}</option>
                 </select>
-                <select v-model="filters.package" :class="[selectClass, 'w-36']" title="Package">
-                    <option :value="null">All packages</option>
+                <select v-model="filters.package" :class="[selectClass, 'h-9 w-32 shrink-0 py-1']" title="Package">
+                    <option :value="null">Package</option>
                     <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
                 </select>
-                <select v-model="filters.sort" :class="[selectClass, 'w-40']" title="Order">
-                    <option value="code">Order: as added</option>
-                    <option value="name">Order: A–Z</option>
+                <select v-model="filters.sort" :class="[selectClass, 'h-9 w-32 shrink-0 py-1']" title="Order">
+                    <option value="code">As added</option>
+                    <option value="name">A–Z</option>
                 </select>
-                <label class="flex cursor-pointer select-none items-center gap-2 text-sm" title="Display also not active products">
+                <label class="flex shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-sm" title="Display also not active products">
                     <button
                         type="button"
                         role="switch"
@@ -296,9 +290,17 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     >
                         <span :class="['absolute top-0.5 size-4 rounded-full bg-background shadow transition-all', filters.inactive ? 'left-[18px]' : 'left-0.5']"></span>
                     </button>
-                    Show inactive
+                    Inactive
                 </label>
-                <Button variant="outline" size="sm" :disabled="!activeFilterCount" @click="reset"><RotateCcw /> Reset</Button>
+                <Button variant="outline" size="sm" class="shrink-0" :disabled="!activeFilterCount" title="Reset search and filters" @click="reset">
+                    <RotateCcw /> Reset
+                </Button>
+                <Button v-if="can('inventory.settings.manage')" variant="ghost" size="icon" class="shrink-0" as-child title="Inventory Settings">
+                    <Link href="/inventory/settings"><Settings2 /></Link>
+                </Button>
+                <Button v-if="can('inventory.item.create')" variant="secondary" size="sm" class="shrink-0" as-child>
+                    <Link :href="route('inventory.items.create', filters.category ? { category: filters.category } : {})"><Plus /> New item</Link>
+                </Button>
             </div>
 
             <!-- list + attribute window -->
@@ -314,8 +316,8 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     <div v-if="error" class="p-3 text-sm text-red-600">{{ error }}</div>
                     <div class="flex-1 overflow-auto">
                         <table class="w-full text-left text-sm">
-                            <thead class="sticky top-0 z-10 bg-background">
-                                <tr class="border-b text-xs uppercase tracking-wide text-muted-foreground">
+                            <thead class="sticky top-0 z-10 bg-muted">
+                                <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                     <th class="px-3 py-2 font-medium">Code</th>
                                     <th class="w-8 px-1 py-2"></th>
                                     <th class="px-3 py-2 font-medium">Name</th>
