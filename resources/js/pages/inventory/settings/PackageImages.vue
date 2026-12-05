@@ -67,7 +67,10 @@ function submit() {
 }
 
 function apply(r: Row) {
-    if (confirm(`Apply to all: ${r.items_own} items of package ${r.package} in ${r.category} will drop their own photo and show this default photo. Continue?`)) {
+    const text = r.items_own
+        ? `Apply to all: ${r.items_own} items of package ${r.package} in ${r.category} have their own photo. They will drop it and show this default photo. Continue?`
+        : `All ${r.items_total} items of package ${r.package} in ${r.category} have no own photo, so they already show this default photo. Check again anyway?`;
+    if (confirm(text)) {
         router.post(route('inventory.settings.package-images.apply', r.id), {}, { preserveScroll: true });
     }
 }
@@ -132,6 +135,7 @@ function remove(r: Row) {
                             <th :class="thClass">Package</th>
                             <th :class="thClass">Category</th>
                             <th :class="[thClass, 'text-right']">Items</th>
+                            <th :class="[thClass, 'text-right']">Show this photo</th>
                             <th :class="[thClass, 'text-right']">With own photo</th>
                             <th :class="thClass"></th>
                         </tr>
@@ -144,16 +148,17 @@ function remove(r: Row) {
                             <td :class="[tdClass, 'font-medium']">{{ r.package }}</td>
                             <td :class="tdClass">{{ r.section }} › {{ r.category }}</td>
                             <td :class="[tdClass, 'text-right']">{{ r.items_total }}</td>
+                            <td :class="[tdClass, 'text-right']">{{ r.items_total - r.items_own }}</td>
                             <td :class="[tdClass, 'text-right']">{{ r.items_own }}</td>
                             <td :class="[tdClass, 'whitespace-nowrap text-right']">
-                                <Button size="sm" variant="outline" :disabled="!r.items_own" title="Items drop their own photo and show this one" @click="apply(r)">
+                                <Button size="sm" variant="outline" title="All items of this package and category show this photo" @click="apply(r)">
                                     <Wand2 /> Apply to all
                                 </Button>
                                 <Button size="icon" variant="ghost" title="Remove" @click="remove(r)"><Trash2 /></Button>
                             </td>
                         </tr>
                         <tr v-if="!rows.length">
-                            <td :class="[tdClass, 'text-muted-foreground']" colspan="6">No default photos yet.</td>
+                            <td :class="[tdClass, 'text-muted-foreground']" colspan="7">No default photos yet.</td>
                         </tr>
                     </tbody>
                 </table>

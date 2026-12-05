@@ -17,6 +17,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Inventory\Import\CategoryMapper;
 use Modules\Inventory\Import\ImportRunner;
+use Modules\Inventory\Import\ManufacturerNames;
 use Throwable;
 
 /**
@@ -48,6 +49,26 @@ final class ImportController extends Controller
             'isLive' => ImportRunner::isLive(),
             'itemsCount' => DB::table('inv_items')->whereNull('deleted_at')->count(),
         ]);
+    }
+
+    /** Manufacturer names list of the old system (ID -> Name). Can be loaded again any time. */
+    public function manufacturers(Request $request, ManufacturerNames $names): RedirectResponse
+    {
+        $request->validate(['names' => ['required', 'file', 'max:5120']]);
+        $file = $request->file('names');
+        if (! in_array(strtolower($file->getClientOriginalExtension()), ['xls', 'html', 'htm', 'csv', 'txt', 'xlsx'], true)) {
+            throw ValidationException::withMessages(['names' => 'Use the manufacturers export (.xls), CSV or XLSX with the columns ID and Name.']);
+        }
+
+        try {
+            $rows = ManufacturerNames::read($file->getRealPath(), $file->getClientOriginalName());
+        } catch (Throwable $e) {
+            throw ValidationException::withMessages(['names' => $e->getMessage()]);
+        }
+        $s = $this->guardWrite(fn () => $names->apply($rows));
+
+        return back()->with('success', "Manufacturer names: {$s['rows']} rows – {$s['renamed']} renamed, {$s['merged']} merged into an existing name"
+            . " ({$s['items_moved']} items moved), {$s['created']} added, {$s['unchanged']} already OK.");
     }
 
     public function store(Request $request): RedirectResponse

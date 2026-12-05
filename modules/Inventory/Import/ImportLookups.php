@@ -25,7 +25,7 @@ final class ImportLookups
     /** @var array<string, object|null> */
     private array $attributes = [];
 
-    /** Old system has manufacturer numbers only: "Manufacturer 78" until renamed in Settings. */
+    /** Old system has manufacturer numbers only: "Manufacturer 78" until the names list is loaded (Import > Manufacturer names). */
     public function manufacturer(?string $legacyId): ?int
     {
         if ($legacyId === null || $legacyId === '') {
@@ -33,20 +33,19 @@ final class ImportLookups
         }
 
         return $this->cache['m'][$legacyId] ??= (function () use ($legacyId): int {
-            $id = DB::table('inv_manufacturers')->where('legacy_id', $legacyId)->value('id');
+            $id = DB::table('inv_manufacturer_legacy_ids')->where('legacy_id', $legacyId)->value('manufacturer_id');
             if ($id !== null) {
                 return (int) $id;
             }
             $name = "Manufacturer {$legacyId}";
             $id = DB::table('inv_manufacturers')->whereRaw('lower(name) = lower(?)', [$name])->value('id');
-            if ($id !== null) {
-                DB::table('inv_manufacturers')->where('id', $id)->update(['legacy_id' => $legacyId]);
-
-                return (int) $id;
+            if ($id === null) {
+                $this->created['manufacturers'][] = $name;
+                $id = DB::table('inv_manufacturers')->insertGetId(['name' => $name]);
             }
-            $this->created['manufacturers'][] = $name;
+            DB::table('inv_manufacturer_legacy_ids')->insert(['legacy_id' => $legacyId, 'manufacturer_id' => $id]);
 
-            return (int) DB::table('inv_manufacturers')->insertGetId(['name' => $name, 'legacy_id' => $legacyId]);
+            return (int) $id;
         })();
     }
 

@@ -39,6 +39,7 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
     Route::prefix('import')->name('import.')->middleware('can:inventory.item.import')->group(function (): void {
         Route::get('/', [ImportController::class, 'index'])->name('index');
         Route::post('/', [ImportController::class, 'store'])->name('store');
+        Route::post('manufacturers', [ImportController::class, 'manufacturers'])->name('manufacturers');
         Route::get('{batch}', [ImportController::class, 'show'])->name('show')->whereNumber('batch');
         Route::put('{batch}', [ImportController::class, 'update'])->name('update')->whereNumber('batch');
         Route::post('{batch}/run', [ImportController::class, 'run'])->name('run')->whereNumber('batch');

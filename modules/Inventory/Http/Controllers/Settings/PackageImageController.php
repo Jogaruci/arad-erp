@@ -98,7 +98,16 @@ final class PackageImageController extends Controller
             [request()->user()->id, $row->package_id, $row->path]
         ));
 
-        return back()->with('success', "{$count} items now show the default photo.");
+        if ($count === 0) {
+            $total = DB::table('inv_items as i')->join('inv_categories as ic', 'ic.id', '=', 'i.category_id')
+                ->whereNull('i.deleted_at')->where('i.package_id', $row->package_id)->whereRaw('ic.path <@ ?::ltree', [$row->path])->count();
+
+            return back()->with('success', $total
+                ? "All {$total} items of this package already show the default photo (none had its own photo)."
+                : 'No items with this package in this category yet. New ones will show the default photo automatically.');
+        }
+
+        return back()->with('success', "{$count} items dropped their own photo and now show the default photo.");
     }
 
     /** From the item form: "use this photo as the default for its package". */

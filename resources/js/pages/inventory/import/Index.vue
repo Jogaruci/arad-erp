@@ -30,6 +30,10 @@ const form = useForm({ kind: 'initial' as 'initial' | 'correction', products: nu
 const pick = (key: 'products' | 'stock', e: Event) => (form[key] = (e.target as HTMLInputElement).files?.[0] ?? null);
 const submit = () => form.post(route('inventory.import.store'), { forceFormData: true });
 
+const namesForm = useForm({ names: null as File | null });
+const submitNames = () =>
+    namesForm.post(route('inventory.import.manufacturers'), { forceFormData: true, preserveScroll: true, onSuccess: () => namesForm.reset() });
+
 const statusClass = (s: string) =>
     ({ done: 'bg-green-100 text-green-800', failed: 'bg-red-100 text-red-800', running: 'bg-amber-100 text-amber-800' })[s] ?? 'bg-muted';
 const date = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB') : '');
@@ -85,6 +89,23 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB') : ''
                 <InputError :message="form.errors.general" />
                 <Button type="submit" :disabled="form.processing"><FileUp /> Upload and check</Button>
                 <p class="text-xs text-muted-foreground">Nothing is imported yet: the next screen shows what was found and lets you set the categories.</p>
+            </form>
+
+            <form class="space-y-3 rounded-lg border p-4" @submit.prevent="submitNames">
+                <div>
+                    <div class="font-medium">Manufacturer names</div>
+                    <p class="text-xs text-muted-foreground">
+                        The old system exports manufacturer numbers only ("Manufacturer 76"). Load the manufacturers list (the .xls export, or CSV / XLSX
+                        with the columns ID and Name) to give them their real names. Duplicate names are merged. Can be loaded again any time, also
+                        after a new initial import.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <input type="file" accept=".xls,.csv,.xlsx,.html" class="text-sm" required @change="namesForm.names = ($event.target as HTMLInputElement).files?.[0] ?? null" />
+                    <Button type="submit" :disabled="namesForm.processing || !namesForm.names"><FileUp /> Load names</Button>
+                </div>
+                <InputError :message="namesForm.errors.names" />
+                <InputError :message="namesForm.errors.general" />
             </form>
 
             <div v-if="batches.length" class="overflow-x-auto rounded-lg border">
