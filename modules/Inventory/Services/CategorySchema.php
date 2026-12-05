@@ -15,7 +15,7 @@ use Modules\Inventory\Support\ItemFields;
  */
 final class CategorySchema
 {
-    /** @return array{category: object, ancestors: list<object>, attributes: list<array<string, mixed>>, hidden: list<string>, name_template: ?string, label_template_id: ?int} */
+    /** @return array{category: object, ancestors: list<object>, attributes: list<array<string, mixed>>, hidden: list<string>, name_template: ?string, label_template_id: ?int, smd_packing_type_id: ?int} */
     public function for(int $categoryId): array
     {
         $category = DB::table('inv_categories')->where('id', $categoryId)->first();
@@ -24,7 +24,7 @@ final class CategorySchema
         $ancestors = DB::table('inv_categories')
             ->whereRaw('path @> ?::ltree', [$category->path])
             ->orderBy('depth')
-            ->get(['id', 'name', 'name_template', 'label_template_id', 'depth'])
+            ->get(['id', 'name', 'name_template', 'label_template_id', 'smd_packing_type_id', 'depth'])
             ->all();
 
         $categoryIds = array_map(fn ($c) => $c->id, $ancestors);
@@ -78,9 +78,11 @@ final class CategorySchema
 
         $nameTemplate = null;
         $labelTemplate = null;
+        $smdPacking = null;
         foreach (array_reverse($ancestors) as $c) {
             $nameTemplate ??= $c->name_template;
             $labelTemplate ??= $c->label_template_id;
+            $smdPacking ??= $c->smd_packing_type_id;
         }
 
         return [
@@ -90,6 +92,7 @@ final class CategorySchema
             'hidden' => $hidden,
             'name_template' => $nameTemplate,
             'label_template_id' => $labelTemplate,
+            'smd_packing_type_id' => $smdPacking,
         ];
     }
 }

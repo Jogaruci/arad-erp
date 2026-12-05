@@ -24,6 +24,7 @@ interface Category {
     sort: number;
     name_template: string | null;
     label_template_id: number | null;
+    smd_packing_type_id: number | null;
     is_active: boolean;
     version: number;
     items_count: number;
@@ -58,6 +59,7 @@ const props = defineProps<{
     assignments: Assignment[];
     attributes: Attribute[];
     labelTemplates: { id: number; name: string; is_default: boolean }[];
+    packingTypes: { id: number; name: string }[];
     templateFields: string[];
 }>();
 
@@ -79,6 +81,7 @@ const form = useForm({
     sort: 10,
     name_template: '',
     label_template_id: null as number | null,
+    smd_packing_type_id: null as number | null,
     is_active: true,
     version: 0,
 });
@@ -90,6 +93,7 @@ function fill(c: Category) {
     form.sort = c.sort;
     form.name_template = c.name_template ?? '';
     form.label_template_id = c.label_template_id;
+    form.smd_packing_type_id = c.smd_packing_type_id;
     form.is_active = c.is_active;
     form.version = c.version;
 }
@@ -321,6 +325,14 @@ function removeAssignment(a: Assignment) {
                                     <option v-for="t in labelTemplates" :key="t.id" :value="t.id">{{ t.name }}{{ t.is_default ? ' (default)' : '' }}</option>
                                 </select>
                                 <InputError :message="form.errors.label_template_id" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="smdpacking">Default packing for SMD</Label>
+                                <select id="smdpacking" v-model="form.smd_packing_type_id" :class="selectClass">
+                                    <option :value="null">— inherit / none —</option>
+                                    <option v-for="p in packingTypes" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                </select>
+                                <p class="text-xs text-muted-foreground">Filled in automatically when Mounting = SMD (can be changed per item).</p>
                             </div>
                         </div>
 

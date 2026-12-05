@@ -41,7 +41,7 @@ final class CategoryController extends Controller
                 ->orderBy('c.sort')->orderBy('c.name')
                 ->get([
                     'c.id', 'c.parent_id', 'c.name', 'c.depth', 'c.sort', 'c.name_template',
-                    'c.label_template_id', 'c.is_active', 'c.version',
+                    'c.label_template_id', 'c.smd_packing_type_id', 'c.is_active', 'c.version',
                     DB::raw('(SELECT count(*) FROM inv_items i WHERE i.category_id = c.id AND i.deleted_at IS NULL) AS items_count'),
                 ]);
             $categories = $this->flattenTree($rows->all());
@@ -65,6 +65,7 @@ final class CategoryController extends Controller
             'attributes' => DB::table('inv_attribute_definitions')->where('is_active', true)->orderBy('name')
                 ->get(['id', 'code', 'name', 'data_type', 'unit']),
             'labelTemplates' => DB::table('inv_label_templates')->orderBy('name')->get(['id', 'name', 'is_default']),
+            'packingTypes' => DB::table('inv_packing_types')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
             'templateFields' => self::TEMPLATE_FIELDS,
         ]);
     }
@@ -124,6 +125,7 @@ final class CategoryController extends Controller
             'sort' => ['required', 'integer', 'min:0', 'max:100000'],
             'name_template' => ['nullable', 'string', 'max:300'],
             'label_template_id' => ['nullable', 'integer', Rule::exists('inv_label_templates', 'id')],
+            'smd_packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
             'is_active' => ['required', 'boolean'],
         ], [
             'parent_id.exists' => 'The parent category must belong to the same section.',

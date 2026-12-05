@@ -25,9 +25,12 @@ final class CoreServiceProvider extends ServiceProvider
         $this->app->singleton(ModuleRegistry::class);
         $this->app->scoped(PermissionService::class);
 
+        // Core registers itself like any other module.
         $this->app->make(ModuleRegistry::class)->register(require __DIR__ . '/module.php', __DIR__);
 
-        // Owner connection (DDL). With cached configuration env() is empty: keep the cached one.
+        // Owner connection (DDL) = app connection with other credentials.
+        // When the configuration is cached (php artisan optimize), env() returns null,
+        // but the cache already contains this connection: never overwrite it then.
         if (! $this->app->configurationIsCached() || ! config('database.connections.pgsql_owner.password')) {
             $base = config('database.connections.pgsql', []);
             config(['database.connections.pgsql_owner' => array_merge($base, [
@@ -43,17 +46,19 @@ final class CoreServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
+        // Permission codes look like "module.resource.action".
+        // Usage: $user->can('inventory.item.edit'), @can(...), ->middleware('can:inventory.item.view')
         Gate::before(function ($user, string $ability) {
             $permissions = $this->app->make(PermissionService::class);
 
             if (($user->is_super_admin ?? false) && $permissions->allows($user, $ability)) {
-                return true;
+                return true; // active Super Admin: everything
             }
             if (preg_match('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/', $ability)) {
                 return $permissions->allows($user, $ability);
             }
 
-            return null;
+            return null; // other abilities: normal policies
         });
 
         $this->loadRoutesFrom(__DIR__ . '/routes/web.php');
@@ -66,7 +71,10 @@ final class CoreServiceProvider extends ServiceProvider
         $this->app->make(HttpKernel::class)->prependMiddleware(BlockPublicRegistration::class);
 
         if ($this->app->runningInConsole()) {
-            $this->commands([SyncModulesCommand::class, CreateSuperAdminCommand::class]);
+            $this->commands([
+                SyncModulesCommand::class,
+                CreateSuperAdminCommand::class,
+            ]);
         }
     }
 }
