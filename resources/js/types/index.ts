@@ -2,6 +2,17 @@ import type { LucideIcon } from 'lucide-vue-next';
 
 export interface Auth {
     user: User;
+    /** Permission codes of the logged-in user (the server checks every action again). */
+    permissions: string[];
+}
+
+export interface ModuleNavItem {
+    title: string;
+    href: string;
+    icon: string;
+    permission: string | null;
+    group: string;
+    module: string;
 }
 
 export interface BreadcrumbItem {
@@ -18,8 +29,10 @@ export interface NavItem {
 
 export interface SharedData {
     name: string;
-    quote: { message: string; author: string };
     auth: Auth;
+    navigation: ModuleNavItem[];
+    flash: { success: string | null; error: string | null };
+    errors: Record<string, string>;
     ziggy: {
         location: string;
         url: string;
@@ -34,6 +47,7 @@ export interface User {
     name: string;
     email: string;
     avatar?: string;
+    is_super_admin?: boolean;
     email_verified_at: string | null;
     created_at: string;
     updated_at: string;

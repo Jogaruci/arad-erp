@@ -1,33 +1,31 @@
 <script setup lang="ts">
-import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
-import { type NavItem } from '@/types';
-import { Link } from '@inertiajs/vue3';
-import { BookOpen, Folder, LayoutGrid } from 'lucide-vue-next';
+import { type NavItem, type SharedData } from '@/types';
+import { Link, usePage } from '@inertiajs/vue3';
+import { Boxes, Circle, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet } from 'lucide-vue-next';
+import { computed, type Component } from 'vue';
 import AppLogo from './AppLogo.vue';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: '/dashboard',
-        icon: LayoutGrid,
-    },
-];
+/** Icons that module manifests may use (module.php -> navigation -> icon). */
+const icons: Record<string, Component> = { Boxes, Circle, Factory, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet };
 
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Github Repo',
-        href: 'https://github.com/laravel/vue-starter-kit',
-        icon: Folder,
-    },
-    {
-        title: 'Documentation',
-        href: 'https://laravel.com/docs/starter-kits',
-        icon: BookOpen,
-    },
-];
+const page = usePage<SharedData>();
+
+/** Sidebar entries from the server, already filtered by the user's permissions, grouped by "group". */
+const groups = computed(() => {
+    const result: { label: string; items: NavItem[] }[] = [];
+    for (const item of page.props.navigation ?? []) {
+        let group = result.find((g) => g.label === item.group);
+        if (!group) {
+            group = { label: item.group, items: [] };
+            result.push(group);
+        }
+        group.items.push({ title: item.title, href: item.href, icon: (icons[item.icon] ?? Circle) as NavItem['icon'] });
+    }
+    return result;
+});
 </script>
 
 <template>
@@ -36,7 +34,7 @@ const footerNavItems: NavItem[] = [
             <SidebarMenu>
                 <SidebarMenuItem>
                     <SidebarMenuButton size="lg" as-child>
-                        <Link :href="route('dashboard')">
+                        <Link href="/inventory">
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>
@@ -45,11 +43,10 @@ const footerNavItems: NavItem[] = [
         </SidebarHeader>
 
         <SidebarContent>
-            <NavMain :items="mainNavItems" />
+            <NavMain v-for="group in groups" :key="group.label" :items="group.items" :label="group.label" />
         </SidebarContent>
 
         <SidebarFooter>
-            <NavFooter :items="footerNavItems" />
             <NavUser />
         </SidebarFooter>
     </Sidebar>

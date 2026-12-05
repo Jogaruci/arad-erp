@@ -10,7 +10,7 @@ return [
     'code' => 'core',
     'name' => 'Core',
     'icon' => 'settings',
-    'sort' => 0,
+    'sort' => 1000, // administration entries after the business modules
     'version' => '1.0.0',
 
     'permissions' => [
@@ -22,6 +22,12 @@ return [
         'core.role.manage' => ['Create and edit roles, assign permissions', true],
         'core.audit.view' => ['View the audit log'],
         'core.settings.manage' => ['Change global settings', true],
+    ],
+
+    // Sidebar entries (shown only with the permission). Icons: lucide-vue-next names.
+    'navigation' => [
+        ['title' => 'Users', 'href' => '/admin/users', 'icon' => 'Users', 'permission' => 'core.user.view', 'group' => 'Administration'],
+        ['title' => 'Roles & Permissions', 'href' => '/admin/roles', 'icon' => 'ShieldCheck', 'permission' => 'core.role.view', 'group' => 'Administration'],
     ],
 
     'roles' => [

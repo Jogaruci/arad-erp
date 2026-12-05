@@ -50,6 +50,23 @@ final class PermissionService
         return false;
     }
 
+    /**
+     * Permission codes of a user as a list (for the front-end).
+     *
+     * @return list<string>
+     */
+    public function codesFor(?Authenticatable $user): array
+    {
+        if ($user === null || ! ($user->is_active ?? true)) {
+            return [];
+        }
+        if ($user->is_super_admin ?? false) {
+            return array_keys(app(\App\Core\Modules\ModuleRegistry::class)->permissions());
+        }
+
+        return array_keys($this->permissionsOf((int) $user->getAuthIdentifier()));
+    }
+
     /** @return array<string, true> */
     public function permissionsOf(int $userId): array
     {

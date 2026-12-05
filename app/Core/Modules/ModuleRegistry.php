@@ -72,6 +72,30 @@ final class ModuleRegistry
     }
 
     /**
+     * Sidebar entries of all modules, in module order.
+     *
+     * @return list<array{title: string, href: string, icon: string, permission: ?string, group: string, module: string}>
+     */
+    public function navigation(): array
+    {
+        $items = [];
+        foreach ($this->all() as $code => $module) {
+            foreach ($module['navigation'] ?? [] as $item) {
+                $items[] = [
+                    'title' => (string) $item['title'],
+                    'href' => (string) $item['href'],
+                    'icon' => (string) ($item['icon'] ?? 'Circle'),
+                    'permission' => $item['permission'] ?? null,
+                    'group' => (string) ($item['group'] ?? 'Modules'),
+                    'module' => $code,
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
      * Default roles merged from all manifests. A role may be defined by several
      * modules (e.g. 'production' gets inventory.* view rights from Inventory and
      * work-order rights from Manufacturing).

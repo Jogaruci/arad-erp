@@ -10,8 +10,11 @@ use App\Core\Http\Middleware\BlockPublicRegistration;
 use App\Core\Http\Middleware\SetDatabaseActor;
 use App\Core\Modules\ModuleRegistry;
 use App\Core\Permissions\PermissionService;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -52,6 +55,12 @@ final class CoreServiceProvider extends ServiceProvider
             }
 
             return null; // other abilities: normal policies
+        });
+
+        $this->loadRoutesFrom(__DIR__ . '/routes/web.php');
+
+        Event::listen(Login::class, function (Login $event): void {
+            DB::table('users')->where('id', $event->user->getAuthIdentifier())->update(['last_login_at' => now()]);
         });
 
         $router->pushMiddlewareToGroup('web', SetDatabaseActor::class);

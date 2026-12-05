@@ -2,49 +2,65 @@
 
 namespace App\Http\Middleware;
 
-use Illuminate\Foundation\Inspiring;
+use App\Core\Modules\ModuleRegistry;
+use App\Core\Permissions\PermissionService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
-    /**
-     * The root template that's loaded on the first page visit.
-     *
-     * @see https://inertiajs.com/server-side-setup#root-template
-     *
-     * @var string
-     */
     protected $rootView = 'app';
 
-    /**
-     * Determines the current asset version.
-     *
-     * @see https://inertiajs.com/asset-versioning
-     */
     public function version(Request $request): ?string
     {
         return parent::version($request);
     }
 
     /**
-     * Define the props that are shared by default.
-     *
-     * @see https://inertiajs.com/shared-data
+     * Data shared with every page:
+     *  - auth.user          the logged-in user (safe fields only)
+     *  - auth.permissions   permission codes, used by the UI to hide buttons
+     *                       (the server checks every action again)
+     *  - navigation         sidebar entries the user may see
+     *  - flash              success / error message after an action
      *
      * @return array<string, mixed>
      */
     public function share(Request $request): array
     {
-        [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
+        $user = $request->user();
+        $permissions = $user ? app(PermissionService::class)->codesFor($user) : [];
+        $allowed = array_flip($permissions);
 
-        return array_merge(parent::share($request), [
+        $navigation = [];
+        if ($user) {
+            foreach (app(ModuleRegistry::class)->navigation() as $item) {
+                if ($item['permission'] === null || isset($allowed[$item['permission']])) {
+                    $navigation[] = $item;
+                }
+            }
+        }
+
+        return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'email_verified_at' => $user->email_verified_at,
+                    'is_super_admin' => (bool) $user->is_super_admin,
+                    'created_at' => $user->created_at,
+                    'updated_at' => $user->updated_at,
+                ] : null,
+                'permissions' => $permissions,
             ],
-        ]);
+            'navigation' => $navigation,
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+            ],
+        ];
     }
 }

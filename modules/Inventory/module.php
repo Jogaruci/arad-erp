@@ -33,6 +33,11 @@ return [
         'inventory.settings.manage' => ['Inventory settings: sections, categories, attributes, dictionaries, label templates', true],
     ],
 
+    'navigation' => [
+        ['title' => 'Inventory', 'href' => '/inventory', 'icon' => 'Boxes', 'permission' => 'inventory.item.view', 'group' => 'Modules'],
+        ['title' => 'Inventory Settings', 'href' => '/inventory/settings', 'icon' => 'SlidersHorizontal', 'permission' => 'inventory.settings.manage', 'group' => 'Modules'],
+    ],
+
     'roles' => [
         'inventory_manager' => [
             'name' => 'Inventory Manager',
