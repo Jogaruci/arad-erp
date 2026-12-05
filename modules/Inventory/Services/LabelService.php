@@ -31,6 +31,8 @@ final class LabelService
         'description' => 'Description',
     ];
 
+    public const MAX_PER_LINE = 5;
+
     /** used when no category up the tree has its own layout */
     public const DEFAULT_LINES = [
         [['t' => 'field', 'k' => 'name']],
@@ -96,7 +98,7 @@ final class LabelService
         $result = [];
         for ($i = 0; $i < 3; $i++) {
             $line = [];
-            foreach (array_slice((array) ($lines[$i] ?? []), 0, 10) as $token) {
+            foreach (array_slice((array) ($lines[$i] ?? []), 0, self::MAX_PER_LINE) as $token) {
                 $t = (string) ($token['t'] ?? '');
                 if ($t === 'text') {
                     $v = mb_substr(trim((string) ($token['v'] ?? '')), 0, 60);
@@ -186,6 +188,9 @@ final class LabelService
         $e = fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
         $out = '<svg xmlns="http://www.w3.org/2000/svg" class="erp-label" width="' . self::W . 'mm" height="' . self::H . 'mm" viewBox="0 0 ' . self::W . ' ' . self::H . '">';
         $out .= '<rect width="' . self::W . '" height="' . self::H . '" fill="#fff"/>';
+        // text never runs into the QR code
+        $clip = 'lc' . ($matrix ? 'q' : 'n');
+        $out .= '<clipPath id="' . $clip . '"><rect x="0" y="0" width="' . ($textEnd + 0.3) . '" height="' . self::H . '"/></clipPath><g clip-path="url(#' . $clip . ')">';
         foreach (self::LINES as $i => $geo) {
             if (($texts[$i] ?? '') === '') {
                 continue;
@@ -195,6 +200,7 @@ final class LabelService
                 self::X, $geo['y'], $geo['size'], round($textEnd - self::X, 2), $e($texts[$i])
             );
         }
+        $out .= '</g>';
         if ($matrix) {
             $n = count($matrix);
             $scale = round(self::QR_SIZE / $n, 5);
@@ -202,6 +208,21 @@ final class LabelService
         }
 
         return $out . '</svg>';
+    }
+
+    /** Tokens that have no value for this item ("t:k"), shown greyed in the editor. @return list<string> */
+    public static function missing(array $lines, array $values): array
+    {
+        $result = [];
+        foreach ($lines as $line) {
+            foreach ($line as $token) {
+                if ($token['t'] !== 'text' && trim((string) ($values[$token['t']][$token['k']] ?? '')) === '') {
+                    $result[] = $token['t'] . ':' . $token['k'];
+                }
+            }
+        }
+
+        return $result;
     }
 
     public function svgForItem(int $itemId): string

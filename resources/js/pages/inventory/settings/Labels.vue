@@ -44,10 +44,11 @@ const layout = ref<Layout | null>(null);
 const lines = ref<Token[][]>([[], [], []]);
 const sample = ref<string | null>(null);
 const svg = ref('');
+const missing = ref<string[]>([]);
+const MAX_PER_LINE = 5;
 const dirty = ref(false);
 const saving = ref(false);
 const message = ref<{ ok: boolean; text: string } | null>(null);
-const addChoice = ref<string[]>(['', '', '']);
 const addText = ref<string[]>(['', '', '']);
 const previewBox = ref<HTMLElement | null>(null);
 
@@ -76,11 +77,12 @@ async function open(c: Category) {
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 async function preview() {
     if (!selectedId.value) return;
-    const r = await sendJson<{ svg: string }>('POST', route('inventory.settings.labels.preview', selectedId.value), {
+    const r = await sendJson<{ svg: string; missing: string[] }>('POST', route('inventory.settings.labels.preview', selectedId.value), {
         lines: lines.value,
         item_uuid: sample.value,
     });
     svg.value = r.svg;
+    missing.value = r.missing;
     await nextTick();
     if (document.fonts) await document.fonts.ready;
     if (previewBox.value) fitLabels(previewBox.value);
@@ -111,16 +113,20 @@ function fitLabels(root: HTMLElement) {
     });
 }
 
-function addToken(i: number) {
-    const [t, k] = addChoice.value[i].split(':');
-    if (!k) return;
+function addToken(i: number, event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const [t, k] = select.value.split(':');
+    select.value = '';
+    if (!k || lines.value[i].length >= MAX_PER_LINE) return;
     lines.value[i].push({ t: t as 'field' | 'attr', k });
-    addChoice.value[i] = '';
     changed();
+}
+function isMissing(t: Token): boolean {
+    return t.t !== 'text' && missing.value.includes(`${t.t}:${t.k}`);
 }
 function addFixedText(i: number) {
     const v = addText.value[i].trim();
-    if (!v) return;
+    if (!v || lines.value[i].length >= MAX_PER_LINE) return;
     lines.value[i].push({ t: 'text', v });
     addText.value[i] = '';
     changed();
@@ -231,7 +237,9 @@ onMounted(() => {
                                     'inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 text-sm',
                                     t.t === 'text' ? 'border-dashed' : 'bg-accent',
                                     t.t === 'field' && t.k === 'part_number' ? 'border-primary' : '',
+                                    isMissing(t) ? 'opacity-50' : '',
                                 ]"
+                                :title="isMissing(t) ? 'No value for the preview item – nothing printed' : undefined"
                             >
                                 <button type="button" class="text-muted-foreground hover:text-foreground" title="Move left" @click="move(i, j, -1)">
                                     <ChevronLeft class="size-3.5" />
@@ -245,10 +253,11 @@ onMounted(() => {
                                 </button>
                             </span>
                             <span v-if="!line.length" class="text-xs text-muted-foreground">empty</span>
+                            <span class="ml-auto text-xs text-muted-foreground">{{ line.length }}/{{ MAX_PER_LINE }}</span>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <select v-model="addChoice[i]" :class="[toolbarSelectClass, 'w-56']" @change="addToken(i)">
-                                <option value="">+ Add field or attribute…</option>
+                            <select :class="[toolbarSelectClass, 'w-56']" :disabled="line.length >= MAX_PER_LINE" @change="addToken(i, $event)">
+                                <option value="">{{ line.length >= MAX_PER_LINE ? `max ${MAX_PER_LINE} per line` : '+ Add field or attribute…' }}</option>
                                 <optgroup label="Fields">
                                     <option v-for="c in layout.catalog.filter((x) => x.t === 'field')" :key="c.k" :value="`field:${c.k}`">{{ c.label }}</option>
                                 </optgroup>
@@ -264,7 +273,7 @@ onMounted(() => {
                                 class="h-9 w-36 rounded-md border border-input bg-background px-2 text-sm"
                                 @keydown.enter.prevent="addFixedText(i)"
                             />
-                            <Button type="button" size="sm" variant="outline" :disabled="!addText[i].trim()" @click="addFixedText(i)"><Plus /> Text</Button>
+                            <Button type="button" size="sm" variant="outline" :disabled="!addText[i].trim() || line.length >= MAX_PER_LINE" @click="addFixedText(i)"><Plus /> Text</Button>
                         </div>
                     </div>
 

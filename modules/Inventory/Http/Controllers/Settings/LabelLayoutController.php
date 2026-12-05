@@ -75,7 +75,7 @@ final class LabelLayoutController extends Controller
             }
         }
 
-        return response()->json(['svg' => $this->labels->svg($lines, $values)]);
+        return response()->json(['svg' => $this->labels->svg($lines, $values), 'missing' => LabelService::missing($lines, $values)]);
     }
 
     public function update(Request $request, int $category): JsonResponse
