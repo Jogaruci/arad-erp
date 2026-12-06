@@ -53,7 +53,8 @@ final class DeficitController extends Controller
         $query = DB::table('pur_deficit as d')
             ->join('inv_items as i', 'i.id', '=', 'd.item_id')
             ->join('inv_categories as c', 'c.id', '=', 'i.category_id')
-            ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id');
+            ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id');
 
         $words = preg_split('/\s+/u', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         if ($words !== []) {
@@ -85,8 +86,11 @@ final class DeficitController extends Controller
                 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'c.name as category', 'm.name as manufacturer',
                 'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests',
                 DB::raw("({$openRfq}) AS rfq_vendors"),
+                DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
             ])
             ->map(function ($r) {
+                $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;
+                unset($r->image_uuid);
                 foreach (['required', 'stock', 'on_order', 'shortage'] as $k) {
                     $r->{$k} = Num::plain($r->{$k});
                 }

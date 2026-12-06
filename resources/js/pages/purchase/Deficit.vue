@@ -7,7 +7,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
 import { Head } from '@inertiajs/vue3';
-import { CheckCircle2, FileQuestion, LoaderCircle, RotateCcw, Search } from 'lucide-vue-next';
+import { CheckCircle2, FileQuestion, ImageOff, LoaderCircle, RotateCcw, Search } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -24,6 +24,7 @@ interface Row {
     shortage: string;
     requests: number;
     rfq_vendors: number;
+    thumb: string | null;
 }
 
 defineProps<{
@@ -165,6 +166,7 @@ const num = (v: string) => Number(v);
                         <table class="w-full text-left text-sm">
                             <thead class="sticky top-0 z-10 bg-muted">
                                 <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                    <th class="w-12 px-2 py-2"></th>
                                     <th class="px-3 py-2">Part No.</th>
                                     <th class="px-3 py-2">Name</th>
                                     <th class="px-3 py-2 text-right">Required</th>
@@ -187,6 +189,10 @@ const num = (v: string) => Number(v);
                                     ]"
                                     @click="openUuid = r.uuid"
                                 >
+                                    <td class="px-2 py-1">
+                                        <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                        <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
+                                    </td>
                                     <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}</td>
                                     <td class="px-3 py-1.5 font-medium">
                                         {{ r.name }}
@@ -219,7 +225,7 @@ const num = (v: string) => Number(v);
                                     </td>
                                 </tr>
                                 <tr v-if="!loading && !rows.length">
-                                    <td colspan="9" class="px-3 py-8 text-center text-muted-foreground">
+                                    <td colspan="10" class="px-3 py-8 text-center text-muted-foreground">
                                         Nothing to buy.
                                         <span v-if="activeFilterCount"><button type="button" class="underline" @click="reset">Reset filters</button></span>
                                         <span v-else>Add a purchase request or set a minimum stock on items.</span>
