@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
@@ -206,7 +207,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                             <td class="whitespace-nowrap px-3 py-1.5">{{ date(r.created_at) }}</td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ r.name }}</div>
-                                <div class="text-xs text-muted-foreground">{{ r.code }} · {{ r.part_number }}</div>
+                                <div class="text-xs text-muted-foreground">{{ r.code }} · {{ r.part_number }}<CopyText :text="r.part_number" /></div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.quantity }} {{ r.unit_code }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ date(r.needed_by) }}</td>

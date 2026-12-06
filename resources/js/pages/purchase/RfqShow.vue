@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
@@ -176,7 +177,7 @@ const statusClass: Record<string, string> = {
                                 <div v-else class="size-9 rounded border bg-muted"></div>
                             </td>
                             <td class="px-3 py-1.5">
-                                <div class="font-medium">{{ l.part_number || l.name }}</div>
+                                <div class="font-medium">{{ l.part_number || l.name }}<CopyText :text="l.part_number" /></div>
                                 <div class="text-xs text-muted-foreground">
                                     {{ l.part_number ? l.name : '' }} · <span class="font-mono">{{ l.code }}</span>
                                     <span v-if="l.supplier_part_number"> · vendor no. {{ l.supplier_part_number }}</span>

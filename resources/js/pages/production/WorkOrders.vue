@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
@@ -162,7 +163,7 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                             </td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ r.name }}</div>
-                                <div class="text-xs text-muted-foreground">{{ r.part_number }} · rev {{ r.revision }}</div>
+                                <div class="text-xs text-muted-foreground">{{ r.part_number }}<CopyText :text="r.part_number" /> · rev {{ r.revision }}</div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">
                                 {{ r.quantity }}

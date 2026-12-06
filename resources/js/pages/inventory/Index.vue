@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import AttributeWindow from '@/components/inventory/AttributeWindow.vue';
@@ -358,7 +359,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                         {{ row.name }}
                                         <Star v-if="row.is_preferred" class="ml-1 inline size-3.5 fill-amber-400 text-amber-500" />
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5">{{ row.part_number }}</td>
+                                    <td class="whitespace-nowrap px-3 py-1.5">{{ row.part_number }}<CopyText :text="row.part_number" /></td>
                                     <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ row.category }}</td>
                                     <td v-for="col in attributeColumns" :key="col.key" class="whitespace-nowrap px-3 py-1.5">{{ row[col.key] ?? '' }}</td>
                                     <td v-for="col in extraColumns" :key="col" class="whitespace-nowrap px-3 py-1.5">{{ cell(row, col) }}</td>

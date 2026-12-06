@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
 import { Link, router } from '@inertiajs/vue3';
@@ -387,7 +388,7 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                             <a v-if="isUrl(f.value)" :href="f.value ?? undefined" target="_blank" rel="noopener" class="inline-flex items-center gap-1 underline">
                                 open <ExternalLink class="size-3" />
                             </a>
-                            <span v-else>{{ f.value ?? '' }}</span>
+                            <span v-else>{{ f.value ?? '' }}<CopyText v-if="f.key === 'part_number'" :text="f.value" /></span>
                         </dd>
                     </div>
                 </dl>

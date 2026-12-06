@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
@@ -215,7 +216,7 @@ const eventText: Record<string, string> = {
                     </h2>
                     <div class="text-lg">
                         <Link :href="route('production.boms.show', product.uuid)" class="hover:underline">{{ product.name }}</Link>
-                        <span class="text-sm text-muted-foreground"> · {{ product.part_number }} · BOM rev {{ wo.revision }}</span>
+                        <span class="text-sm text-muted-foreground"> · {{ product.part_number }}<CopyText :text="product.part_number" /> · BOM rev {{ wo.revision }}</span>
                         <span v-if="!wo.revision_is_current" class="ml-1 text-xs text-amber-700">(not the current revision)</span>
                     </div>
                     <div class="text-sm text-muted-foreground">
@@ -373,9 +374,10 @@ const eventText: Record<string, string> = {
                                 </select>
                                 <div v-else class="font-medium">
                                     <Star v-if="chosen(l)?.is_preferred" class="inline size-3.5 fill-amber-400 text-amber-500" />
-                                    {{ l.part_number || l.code }} · {{ l.name }}
+                                    {{ l.part_number || l.code }}<CopyText :text="l.part_number" /> · {{ l.name }}
                                 </div>
                                 <div class="text-[11px] text-muted-foreground">
+                                    <template v-if="l.candidates.length > 1 && chosen(l)?.part_number">Part No. {{ chosen(l)?.part_number }}<CopyText :text="chosen(l)?.part_number" /> · </template>
                                     <template v-if="lineState(l.id).item_id !== l.bom_item_id">substitute for {{ l.bom_part_number || l.bom_code }} · </template>
                                     <template v-if="l.candidates.length > 1">{{ l.candidates.length - 1 }} substitute(s) · </template>
                                     {{ l.category }}

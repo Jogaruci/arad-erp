@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import DeficitPanel from '@/components/purchase/DeficitPanel.vue';
@@ -215,7 +216,7 @@ const num = (v: string) => Number(v);
                                         <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                         <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}</td>
+                                    <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}<CopyText :text="r.part_number" /></td>
                                     <td class="px-3 py-1.5 font-medium">
                                         {{ r.name }}
                                         <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">SUPER URGENT</span>

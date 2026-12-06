@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
@@ -92,7 +93,7 @@ watch(filters, () => {
                                 <div v-else class="flex size-10 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{{ r.code }}</td>
-                            <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}</td>
+                            <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}<CopyText :text="r.part_number" /></td>
                             <td class="px-3 py-1.5 font-medium">
                                 {{ r.name }}
                                 <span v-if="r.is_eol" class="ml-1 rounded bg-muted-foreground px-1 text-[10px] font-semibold text-white">EOL</span>

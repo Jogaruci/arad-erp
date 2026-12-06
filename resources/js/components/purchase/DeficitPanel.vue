@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
 import { Link } from '@inertiajs/vue3';
@@ -181,7 +182,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 <div class="min-w-0">
                     <div class="font-mono text-xs text-muted-foreground">{{ data.item.code }} · {{ data.item.category }}</div>
                     <h3 class="text-base font-semibold">{{ data.item.name }}</h3>
-                    <div class="text-muted-foreground">{{ data.item.part_number || '—' }} · {{ data.item.manufacturer || 'no manufacturer' }}</div>
+                    <div class="text-muted-foreground">{{ data.item.part_number || '—' }}<CopyText :text="data.item.part_number" /> · {{ data.item.manufacturer || 'no manufacturer' }}</div>
                 </div>
             </div>
 

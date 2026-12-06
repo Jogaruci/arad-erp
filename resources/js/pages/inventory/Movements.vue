@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -105,7 +106,7 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
                             </td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ r.name }}</div>
-                                <div class="text-xs text-muted-foreground"><span class="font-mono">{{ r.code }}</span> · {{ r.part_number }}</div>
+                                <div class="text-xs text-muted-foreground"><span class="font-mono">{{ r.code }}</span> · {{ r.part_number }}<CopyText :text="r.part_number" /></div>
                             </td>
                             <td :class="['whitespace-nowrap px-3 py-1.5 text-right font-semibold', Number(r.quantity) > 0 ? 'text-primary' : 'text-red-600']">
                                 {{ Number(r.quantity) > 0 ? '+' : '' }}{{ r.quantity }} <span class="text-xs font-normal text-muted-foreground">{{ r.unit_code }}</span>

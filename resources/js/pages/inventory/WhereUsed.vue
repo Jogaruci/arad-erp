@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -135,7 +136,7 @@ const below = (r: Row) => Number(r.min_stock) > 0 && Number(r.stock) < Number(r.
                                 <div class="font-medium">{{ r.name }}</div>
                                 <div class="text-xs text-muted-foreground"><span class="font-mono">{{ r.code }}</span> · {{ r.manufacturer }}</div>
                             </td>
-                            <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}</td>
+                            <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}<CopyText :text="r.part_number" /></td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ r.category }}</td>
                             <td class="px-3 py-1.5">
                                 <ul v-if="r.used_in.length" class="space-y-0.5">

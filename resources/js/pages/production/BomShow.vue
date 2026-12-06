@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
@@ -149,7 +150,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         {{ product.name }}
                         <span v-if="bom?.is_eol" class="ml-1 rounded bg-muted-foreground px-1.5 text-xs font-semibold text-white">EOL</span>
                     </h2>
-                    <div class="text-sm text-muted-foreground"><span class="font-mono">{{ product.code }}</span> · {{ product.part_number || 'no part number' }} · {{ product.category }}</div>
+                    <div class="text-sm text-muted-foreground"><span class="font-mono">{{ product.code }}</span> · {{ product.part_number || 'no part number' }}<CopyText :text="product.part_number" /> · {{ product.category }}</div>
                     <div v-if="revisions.length" class="flex flex-wrap items-center gap-1 pt-2 text-sm">
                         <span class="text-muted-foreground">Revision:</span>
                         <button
@@ -228,7 +229,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                     <img v-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                     <div v-else class="size-9 rounded border bg-muted"></div>
                                 </td>
-                                <td class="whitespace-nowrap px-3 py-1">{{ l.part_number || '—' }}</td>
+                                <td class="whitespace-nowrap px-3 py-1">{{ l.part_number || '—' }}<CopyText :text="l.part_number" /></td>
                                 <td class="px-3 py-1">
                                     <span :class="l.status === 'inactive' ? 'line-through' : ''">{{ l.name }}</span>
                                     <div class="font-mono text-[11px] text-muted-foreground">{{ l.code }}</div>
