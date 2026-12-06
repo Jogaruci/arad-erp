@@ -36,6 +36,7 @@ return [
 
     'navigation' => [
         ['title' => 'Inventory', 'href' => '/inventory', 'icon' => 'Boxes', 'permission' => 'inventory.item.view', 'group' => 'Modules'],
+        ['title' => 'Min. stock & Where used', 'href' => '/inventory/where-used', 'icon' => 'ListTree', 'permission' => 'inventory.item.view', 'group' => 'Modules'],
         ['title' => 'Stock movements', 'href' => '/inventory/movements', 'icon' => 'ArrowLeftRight', 'permission' => 'inventory.stock.view', 'group' => 'Modules'],
         ['title' => 'Inventory Settings', 'href' => '/inventory/settings', 'icon' => 'SlidersHorizontal', 'permission' => 'inventory.settings.manage', 'group' => 'Modules'],
     ],

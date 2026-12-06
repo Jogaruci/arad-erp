@@ -7,6 +7,7 @@ use Modules\Inventory\Http\Controllers\StockCountController;
 use Modules\Inventory\Http\Controllers\SubstituteController;
 use Modules\Inventory\Http\Controllers\LabelController;
 use Modules\Inventory\Http\Controllers\MovementController;
+use Modules\Inventory\Http\Controllers\WhereUsedController;
 use Modules\Inventory\Http\Controllers\Settings\LabelLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
 use Modules\Inventory\Http\Controllers\ItemController;
@@ -53,6 +54,8 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::put('substitutes/{link}', [SubstituteController::class, 'update'])->name('substitutes.update')->whereNumber('link');
         Route::delete('substitutes/{link}', [SubstituteController::class, 'destroy'])->name('substitutes.destroy')->whereNumber('link');
     });
+    Route::get('where-used', [WhereUsedController::class, 'index'])->name('where-used.index')->middleware('can:inventory.item.view');
+    Route::put('items/{uuid}/min-stock', [WhereUsedController::class, 'minStock'])->name('items.min-stock')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::get('movements', [MovementController::class, 'index'])->name('movements.index')->middleware('can:inventory.stock.view');
 
     Route::get('items/{uuid}/label', [LabelController::class, 'show'])->name('items.label')
