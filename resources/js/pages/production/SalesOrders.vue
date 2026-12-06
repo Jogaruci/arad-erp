@@ -33,6 +33,7 @@ interface Row {
     wo_status: string | null;
     stock: string;
     has_bom: boolean;
+    bom_revision: string | null;
     thumb: string | null;
 }
 
@@ -129,7 +130,10 @@ const statusClass: Record<string, string> = {
                             <td class="px-3 py-1.5">
                                 <Link :href="route('production.boms.show', r.item_uuid)" class="font-medium hover:underline">{{ r.name }}</Link>
                                 <div class="text-xs text-muted-foreground">{{ r.part_number }}<CopyText :text="r.part_number" /></div>
-                                <div v-if="!r.has_bom" class="inline-flex items-center gap-1 text-xs text-red-600"><TriangleAlert class="size-3" /> no BOM yet</div>
+                                <div v-if="!r.has_bom" class="inline-flex items-center gap-1 text-xs text-red-600">
+                                    <TriangleAlert class="size-3" />
+                                    {{ r.bom_revision ? `BOM rev ${r.bom_revision} has no parts yet` : 'no BOM yet' }}
+                                </div>
                                 <p v-if="r.production_note" class="mt-1 whitespace-pre-line rounded bg-muted/60 px-2 py-1 text-xs">{{ r.production_note }}</p>
                             </td>
                             <td class="px-3 py-1.5">{{ r.customer }}</td>

@@ -53,6 +53,8 @@ final class SalesOrderController extends Controller
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
                 DB::raw("EXISTS (SELECT 1 FROM prd_boms b JOIN prd_bom_revisions r ON r.bom_id = b.id AND r.is_current
                           JOIN prd_bom_lines l ON l.revision_id = r.id WHERE b.item_id = i.id) AS has_bom"),
+                // BOM exists but its current revision has no parts (e.g. created, lines not saved yet)
+                DB::raw('(SELECT r.revision FROM prd_boms b JOIN prd_bom_revisions r ON r.bom_id = b.id AND r.is_current WHERE b.item_id = i.id LIMIT 1) AS bom_revision'),
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid')])
             ->map(function ($r) {
                 foreach (['quantity', 'production_quantity', 'stock'] as $k) {
