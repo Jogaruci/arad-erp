@@ -134,13 +134,30 @@ function submit() {
     }
 }
 
+/** Empty category: deleted at once. With items / subcategories: warning, items go to "Unsorted". */
 function remove(c: Category) {
-    if (confirm(`Delete category "${c.name}"?`)) {
-        router.delete(route('inventory.settings.categories.destroy', c.id), {
-            preserveScroll: true,
-            onSuccess: () => startNew(null),
-        });
+    const ids = new Set<number>([c.id]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const x of props.categories) {
+            if (x.parent_id && ids.has(x.parent_id) && !ids.has(x.id)) {
+                ids.add(x.id);
+                changed = true;
+            }
+        }
     }
+    const items = props.categories.filter((x) => ids.has(x.id)).reduce((n, x) => n + Number(x.items_count ?? 0), 0);
+    const subs = ids.size - 1;
+    if (items > 0 || subs > 0) {
+        const parts = [items ? `${items} item(s)` : '', subs ? `${subs} subcategory(ies)` : ''].filter(Boolean).join(' and ');
+        if (!confirm(`"${c.name}" contains ${parts}.\n\nDelete it anyway? The subcategories are deleted too and all their items are moved to "Unsorted".`)) return;
+    }
+    router.delete(route('inventory.settings.categories.destroy', c.id), {
+        data: { move: true },
+        preserveScroll: true,
+        onSuccess: () => startNew(null),
+    });
 }
 
 /** Parents allowed for the edited category: not itself and not its descendants. */

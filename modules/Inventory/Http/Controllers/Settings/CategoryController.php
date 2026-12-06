@@ -93,18 +93,41 @@ final class CategoryController extends Controller
         return back()->with('success', 'Category saved.');
     }
 
-    public function destroy(int $category): RedirectResponse
+    /**
+     * Delete a category with its subcategories. Items in them (also deleted ones, which still
+     * point to the category) are moved to "Unsorted" of the same section - after a confirmation.
+     */
+    public function destroy(Request $request, int $category): RedirectResponse
     {
-        if (DB::table('inv_categories')->where('parent_id', $category)->whereNull('deleted_at')->exists()) {
-            throw ValidationException::withMessages(['general' => 'The category has subcategories. Delete or move them first.']);
+        $cat = DB::table('inv_categories')->where('id', $category)->whereNull('deleted_at')->first(['id', 'name', 'path', 'section_id', 'parent_id']);
+        abort_if($cat === null, 404);
+        $subtree = DB::table('inv_categories')->whereRaw('path <@ ?::ltree', [$cat->path])->pluck('id')->all();
+        $items = DB::table('inv_items')->whereIn('category_id', $subtree)->count();
+        $active = DB::table('inv_items')->whereIn('category_id', $subtree)->whereNull('deleted_at')->count();
+        $subs = count($subtree) - 1;
+
+        if (($items > 0 || $subs > 0) && ! $request->boolean('move')) {
+            throw ValidationException::withMessages(['general' => "\"{$cat->name}\" contains {$active} items" . ($subs ? " and {$subs} subcategories" : '')
+                . '. Confirm to move the items to "Unsorted".']);
         }
-        if (DB::table('inv_items')->where('category_id', $category)->exists()) {
-            throw ValidationException::withMessages(['general' => 'The category contains items. Move them to another category first.']);
+        if ($cat->parent_id === null && strcasecmp($cat->name, 'Unsorted') === 0 && $items > 0) {
+            throw ValidationException::withMessages(['general' => '"Unsorted" still contains items. Move them to their categories first.']);
         }
 
-        $this->guardWrite(fn () => DB::table('inv_categories')->where('id', $category)->update(['deleted_at' => now()]));
+        $moved = $this->guardWrite(function () use ($cat, $subtree, $items): int {
+            if ($items > 0) {
+                $unsorted = DB::table('inv_categories')->where('section_id', $cat->section_id)->whereNull('parent_id')
+                    ->whereNull('deleted_at')->whereRaw('lower(name) = ?', ['unsorted'])->value('id')
+                    ?? DB::table('inv_categories')->insertGetId(['section_id' => $cat->section_id, 'name' => 'Unsorted', 'sort' => 9999]);
+                DB::table('inv_items')->whereIn('category_id', $subtree)->update(['category_id' => $unsorted, 'updated_at' => now()]);
+            }
+            // children first is not needed: soft delete keeps the tree
+            DB::table('inv_categories')->whereIn('id', $subtree)->update(['deleted_at' => now(), 'updated_at' => now()]);
 
-        return back()->with('success', 'Category deleted.');
+            return $items;
+        });
+
+        return back()->with('success', "Category \"{$cat->name}\" deleted" . ($moved ? ", {$moved} items moved to \"Unsorted\"." : '.'));
     }
 
     // ------------------------------------------------------------------
