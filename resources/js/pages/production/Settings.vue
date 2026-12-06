@@ -43,7 +43,7 @@ const saveStages = () => stagesForm.put(route('production.settings.stages'), { p
                     <h3 class="font-semibold">BOM tabs</h3>
                     <p class="text-sm text-muted-foreground">
                         Categories with their own tab in the BOM list (e.g. Final Products and Boards of the section Finished Products), each with its
-                        subcategories. Every other product with "Enable Assembly" is in "Others". Nothing ticked = the top categories of Finished Products.
+                        subcategories. Every other product with "Enable Assembly" is in "Others". Nothing ticked = the categories of Finished Products (if it has only one top category, its subcategories, e.g. Products and Boards).
                     </p>
                     <div class="max-h-72 overflow-y-auto rounded-md border p-2">
                         <template v-for="(c, i) in categories" :key="c.id">

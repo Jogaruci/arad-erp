@@ -40,8 +40,25 @@ final class BomController extends Controller
         if ($chosen === []) {
             $section = DB::table('inv_sections')->whereNull('deleted_at')
                 ->where(fn ($w) => $w->whereRaw("name ~* 'finish|final'")->orWhereRaw("code ~* 'finish|final'"))->orderBy('sort')->value('id');
-            $chosen = $section ? DB::table('inv_categories')->where('section_id', $section)->whereNull('parent_id')->whereNull('deleted_at')
-                ->orderBy('sort')->orderBy('name')->pluck('id')->map(fn ($v) => (int) $v)->all() : [];
+            $chosen = [];
+            if ($section) {
+                // top categories of the section; while there is only one (e.g. "Finished products"), use its subcategories
+                $parent = null;
+                for ($level = 0; $level < 4; $level++) {
+                    $ids = DB::table('inv_categories')->where('section_id', $section)->whereNull('deleted_at')
+                        ->when($parent, fn ($q) => $q->where('parent_id', $parent), fn ($q) => $q->whereNull('parent_id'))
+                        ->orderBy('sort')->orderBy('name')->pluck('id')->map(fn ($v) => (int) $v)->all();
+                    if ($ids === []) {
+                        $chosen = $parent ? [$parent] : [];
+                        break;
+                    }
+                    $chosen = $ids;
+                    if (count($ids) > 1) {
+                        break;
+                    }
+                    $parent = $ids[0];
+                }
+            }
         }
 
         $tabs = [];
