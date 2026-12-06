@@ -1,0 +1,48 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use Modules\Production\Http\Controllers\BomController;
+use Modules\Production\Http\Controllers\SettingsController;
+use Modules\Production\Http\Controllers\WorkOrderController;
+
+Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->group(function (): void {
+    Route::middleware('can:production.bom.view')->group(function (): void {
+        Route::get('/', [BomController::class, 'index'])->name('boms.index');
+        Route::get('boms/{uuid}', [BomController::class, 'show'])->name('boms.show')->whereUuid('uuid');
+        Route::get('items/lookup', [BomController::class, 'lookup'])->name('items.lookup');
+        Route::get('files/{file}', [WorkOrderController::class, 'file'])->name('files.show')->whereUuid('file');
+    });
+
+    Route::middleware('can:production.bom.edit')->group(function (): void {
+        Route::post('boms/{uuid}', [BomController::class, 'store'])->name('boms.store')->whereUuid('uuid');
+        Route::put('boms/{uuid}', [BomController::class, 'update'])->name('boms.update')->whereUuid('uuid');
+        Route::put('boms/{uuid}/revisions/{revision}', [BomController::class, 'saveLines'])->name('boms.lines')->whereUuid('uuid')->whereNumber('revision');
+        Route::post('boms/{uuid}/revisions/{revision}/copy', [BomController::class, 'newRevision'])->name('boms.revision')->whereUuid('uuid')->whereNumber('revision');
+        Route::post('boms/{uuid}/revisions/{revision}/current', [BomController::class, 'setCurrent'])->name('boms.current')->whereUuid('uuid')->whereNumber('revision');
+        Route::post('boms/{uuid}/files', [BomController::class, 'upload'])->name('boms.files.store')->whereUuid('uuid');
+        Route::delete('boms/{uuid}/files/{file}', [BomController::class, 'detach'])->name('boms.files.destroy')->whereUuid('uuid')->whereUuid('file');
+    });
+
+    Route::middleware('can:production.wo.view')->group(function (): void {
+        Route::get('work-orders', [WorkOrderController::class, 'index'])->name('wos.index');
+        Route::get('work-orders/{uuid}', [WorkOrderController::class, 'show'])->name('wos.show')->whereUuid('uuid');
+        Route::put('work-orders/{uuid}', [WorkOrderController::class, 'update'])->name('wos.update')->whereUuid('uuid'); // checks create / execute
+        Route::delete('work-orders/{uuid}', [WorkOrderController::class, 'destroy'])->name('wos.destroy')->whereUuid('uuid');      // Super Admin
+    });
+
+    Route::middleware('can:production.wo.create')->group(function (): void {
+        Route::post('work-orders', [WorkOrderController::class, 'store'])->name('wos.store');
+        Route::post('work-orders/{uuid}/order-parts', [WorkOrderController::class, 'orderParts'])->name('wos.order')->whereUuid('uuid');
+        Route::post('work-orders/{uuid}/draft', [WorkOrderController::class, 'backToDraft'])->name('wos.draft')->whereUuid('uuid');
+        Route::post('work-orders/{uuid}/files', [WorkOrderController::class, 'upload'])->name('wos.files.store')->whereUuid('uuid');
+        Route::delete('work-orders/{uuid}/files/{file}', [WorkOrderController::class, 'detach'])->name('wos.files.destroy')->whereUuid('uuid')->whereUuid('file');
+    });
+
+    Route::post('work-orders/{uuid}/cancel', [WorkOrderController::class, 'cancel'])->name('wos.cancel')->whereUuid('uuid')->middleware('can:production.wo.cancel');
+
+    Route::middleware('can:production.settings.manage')->group(function (): void {
+        Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('settings', [SettingsController::class, 'tabs'])->name('settings.update');
+        Route::put('settings/stages', [SettingsController::class, 'stages'])->name('settings.stages');
+    });
+});

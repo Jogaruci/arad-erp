@@ -1,0 +1,79 @@
+<script setup lang="ts">
+import FlashMessage from '@/components/erp/FlashMessage.vue';
+import InputError from '@/components/InputError.vue';
+import { Button } from '@/components/ui/button';
+import AppLayout from '@/layouts/AppLayout.vue';
+import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
+import { Head, useForm } from '@inertiajs/vue3';
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-vue-next';
+
+const props = defineProps<{
+    sections: { id: number; name: string }[];
+    tabSections: number[];
+    stages: { id: number; name: string; sort: number; is_active: boolean; version: number }[];
+    multiWarehouse: boolean;
+}>();
+
+const breadcrumbs = [
+    { title: 'Production', href: '/production' },
+    { title: 'Settings', href: '/production/settings' },
+];
+
+const tabsForm = useForm({ sections: [...props.tabSections], multi_warehouse: props.multiWarehouse });
+const saveTabs = () => tabsForm.put(route('production.settings.update'), { preserveScroll: true });
+
+const stagesForm = useForm({ stages: props.stages.map((s) => ({ id: s.id as number | null, name: s.name, is_active: s.is_active })) });
+function move(i: number, d: -1 | 1) {
+    const j = i + d;
+    if (j < 0 || j >= stagesForm.stages.length) return;
+    [stagesForm.stages[i], stagesForm.stages[j]] = [stagesForm.stages[j], stagesForm.stages[i]];
+}
+const saveStages = () => stagesForm.put(route('production.settings.stages'), { preserveScroll: true });
+</script>
+
+<template>
+    <AppLayout :breadcrumbs="breadcrumbs">
+        <Head title="Production settings" />
+        <div class="space-y-3 px-4 py-4">
+            <FlashMessage />
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><ProductionTabs /></div>
+
+            <div class="grid gap-4 lg:grid-cols-2">
+                <section class="space-y-3 rounded-xl border p-4">
+                    <h3 class="font-semibold">BOM tabs</h3>
+                    <p class="text-sm text-muted-foreground">
+                        Inventory sections with their own tab in the BOM list (e.g. Finished Products, PCBA). All other sections are in "Others".
+                    </p>
+                    <label v-for="s in sections" :key="s.id" class="flex items-center gap-2 text-sm">
+                        <input v-model="tabsForm.sections" type="checkbox" :value="s.id" class="size-4" /> {{ s.name }}
+                    </label>
+                    <hr />
+                    <label class="flex items-center gap-2 text-sm">
+                        <input v-model="tabsForm.multi_warehouse" type="checkbox" class="size-4" />
+                        Several warehouses in production (show the warehouse choice in work orders; off = always the main warehouse)
+                    </label>
+                    <Button :disabled="tabsForm.processing" @click="saveTabs">Save</Button>
+                </section>
+
+                <section class="space-y-3 rounded-xl border p-4">
+                    <h3 class="font-semibold">Production stages</h3>
+                    <p class="text-sm text-muted-foreground">Optional steps a worker can mark in a work order. Start and Done are always there.</p>
+                    <div v-for="(s, i) in stagesForm.stages" :key="i" class="flex items-center gap-2">
+                        <input v-model="s.name" class="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm" required />
+                        <label class="flex items-center gap-1 text-xs"><input v-model="s.is_active" type="checkbox" class="size-4" /> active</label>
+                        <button type="button" class="text-muted-foreground hover:text-foreground" @click="move(i, -1)"><ArrowUp class="size-4" /></button>
+                        <button type="button" class="text-muted-foreground hover:text-foreground" @click="move(i, 1)"><ArrowDown class="size-4" /></button>
+                        <button type="button" class="text-muted-foreground hover:text-red-600" title="Remove (used stages are only deactivated)" @click="stagesForm.stages.splice(i, 1)">
+                            <X class="size-4" />
+                        </button>
+                    </div>
+                    <InputError :message="Object.values(stagesForm.errors)[0]" />
+                    <div class="flex gap-2">
+                        <Button variant="outline" @click="stagesForm.stages.push({ id: null, name: '', is_active: true })"><Plus /> Stage</Button>
+                        <Button :disabled="stagesForm.processing" @click="saveStages">Save stages</Button>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </AppLayout>
+</template>

@@ -25,6 +25,7 @@ interface Row {
     requests: number;
     rfq_vendors: number;
     thumb: string | null;
+    priority: number;
 }
 
 defineProps<{
@@ -166,7 +167,7 @@ const num = (v: string) => Number(v);
                         <table class="w-full text-left text-sm">
                             <thead class="sticky top-0 z-10 bg-muted">
                                 <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                    <th class="w-12 px-2 py-2"></th>
+                                    <th class="w-12 px-2 py-2">Photo</th>
                                     <th class="px-3 py-2">Part No.</th>
                                     <th class="px-3 py-2">Name</th>
                                     <th class="px-3 py-2 text-right">Required</th>
@@ -196,6 +197,8 @@ const num = (v: string) => Number(v);
                                     <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}</td>
                                     <td class="px-3 py-1.5 font-medium">
                                         {{ r.name }}
+                                        <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">SUPER URGENT</span>
+                                        <span v-else-if="r.priority === 1" class="ml-1 rounded bg-amber-500 px-1 text-[10px] font-semibold text-white">URGENT</span>
                                         <div class="font-mono text-[11px] font-normal text-muted-foreground">{{ r.code }}</div>
                                     </td>
                                     <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.required }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span></td>

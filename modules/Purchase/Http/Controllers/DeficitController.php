@@ -80,11 +80,11 @@ final class DeficitController extends Controller
 
         $total = (clone $query)->count();
         $rows = $query
-            ->orderByRaw('d.shortage > 0 DESC')->orderBy('c.path')->orderBy('i.name')
+            ->orderByRaw('d.shortage > 0 DESC')->orderByDesc('d.priority')->orderBy('c.path')->orderBy('i.name')
             ->offset((int) ($f['offset'] ?? 0))->limit(self::PAGE)
             ->get([
                 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'c.name as category', 'm.name as manufacturer',
-                'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests',
+                'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests', 'd.priority',
                 DB::raw("({$openRfq}) AS rfq_vendors"),
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
             ])
@@ -119,7 +119,7 @@ final class DeficitController extends Controller
         if ($item->required === null) { // not in deficit (any more): compute the numbers anyway
             $item->stock = DB::table('inv_stock_levels')->where('item_id', $item->id)->sum('quantity');
             $item->on_order = DB::table('pur_on_order')->where('item_id', $item->id)->value('quantity') ?? 0;
-            $item->demand = DB::table('pur_requests')->where('item_id', $item->id)->where('status', 'open')->sum('quantity');
+            $item->demand = DB::table('pur_demand')->where('item_id', $item->id)->sum('quantity');
             $item->required = (float) $item->demand + (float) $item->min_stock;
             $item->shortage = max(0, $item->required - (float) $item->stock - (float) $item->on_order);
         }
@@ -163,9 +163,10 @@ final class DeficitController extends Controller
                 'demand' => Num::plain($item->demand), 'min_stock' => Num::plain($item->min_stock), 'stock' => Num::plain($item->stock),
                 'on_order' => Num::plain($item->on_order), 'required' => Num::plain($item->required), 'shortage' => Num::plain($item->shortage),
             ],
-            'requests' => DB::table('pur_requests as r')->leftJoin('users as u', 'u.id', '=', 'r.requested_by')
-                ->where('r.item_id', $item->id)->where('r.status', 'open')->orderBy('r.needed_by')->orderBy('r.id')
-                ->get(['r.uuid', 'r.number', 'r.quantity', 'r.needed_by', 'r.note', 'r.source', 'r.source_ref', 'u.name as requested_by'])
+            // open purchase requests and work orders with "Order parts"
+            'requests' => DB::table('pur_demand as r')->leftJoin('users as u', 'u.id', '=', 'r.user_id')
+                ->where('r.item_id', $item->id)->orderByDesc('r.priority')->orderByRaw('r.needed_by NULLS LAST')->orderBy('r.number')
+                ->get(['r.uuid', 'r.kind', 'r.number', 'r.product', 'r.quantity', 'r.needed_by', 'r.priority', 'r.note', 'u.name as requested_by'])
                 ->map(fn ($r) => tap($r, fn () => $r->quantity = Num::plain($r->quantity))),
             'orders' => DB::table('pur_po_lines as l')->join('pur_pos as p', 'p.id', '=', 'l.po_id')->join('inv_suppliers as s', 's.id', '=', 'p.supplier_id')
                 ->where('l.item_id', $item->id)->whereNotIn('p.status', ['cancelled', 'closed'])

@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Production\Http\Controllers;
+
+use App\Core\Http\Concerns\HandlesDatabaseWrites;
+use App\Core\Support\Attachments;
+use App\Core\Support\Settings;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Modules\Production\Services\WoService;
+
+/** Bills of material of assembly products ("Enable Assembly" in Inventory), with revisions. */
+final class BomController extends Controller
+{
+    use HandlesDatabaseWrites;
+
+    public function __construct(private readonly WoService $wo)
+    {
+    }
+
+    /** @return list<array{key: string, name: string, sections: list<int>}> two (or more) sections of Inventory + "Others" */
+    public static function tabs(): array
+    {
+        $sections = DB::table('inv_sections')->whereNull('deleted_at')->orderBy('sort')->get(['id', 'code', 'name']);
+        $chosen = array_map('intval', (array) Settings::get('production', 'bom.tab_sections', []));
+        if ($chosen === []) { // default: finished products and boards / PCBA
+            $chosen = $sections->filter(fn ($s) => preg_match('/finish|final|product|pcb|board/i', $s->code . ' ' . $s->name))
+                ->pluck('id')->map(fn ($v) => (int) $v)->all();
+        }
+        $tabs = [];
+        foreach ($sections as $s) {
+            if (in_array((int) $s->id, $chosen, true)) {
+                $tabs[] = ['key' => (string) $s->id, 'name' => $s->name, 'sections' => [(int) $s->id]];
+            }
+        }
+        $others = $sections->pluck('id')->map(fn ($v) => (int) $v)->diff($chosen)->values()->all();
+        $tabs[] = ['key' => 'others', 'name' => 'Others', 'sections' => $others];
+
+        return $tabs;
+    }
+
+    public function index(Request $request): Response
+    {
+        $f = $request->validate(['tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'boolean']]);
+        $tabs = self::tabs();
+        $tab = collect($tabs)->firstWhere('key', $f['tab'] ?? '') ?? $tabs[0];
+
+        $query = DB::table('inv_items as i')
+            ->leftJoin('prd_boms as b', 'b.item_id', '=', 'i.id')
+            ->leftJoin('prd_bom_revisions as r', fn ($j) => $j->on('r.bom_id', '=', 'b.id')->where('r.is_current', true))
+            ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
+            ->whereNull('i.deleted_at')->where('i.is_assembly', true)
+            ->whereIn('i.section_id', $tab['sections'] ?: [0]);
+        if (! ($f['eol'] ?? false)) {
+            $query->where(fn ($w) => $w->whereNull('b.is_eol')->orWhere('b.is_eol', false));
+        }
+        $words = preg_split('/\s+/u', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($words !== []) {
+            $query->whereIn('i.id', function ($sub) use ($words): void {
+                $sub->select('item_id')->from('inv_item_search');
+                foreach (array_slice($words, 0, 6) as $word) {
+                    $sub->whereRaw('search_text LIKE erp_search_normalize(?)', ['%' . addcslashes(mb_strtolower($word), '%_\\') . '%']);
+                }
+            });
+        }
+
+        $rows = $query->orderBy('i.name')->limit(1000)->get([
+            'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'c.name as category', 'b.is_eol', 'r.revision',
+            DB::raw('(SELECT count(*) FROM prd_bom_lines bl WHERE bl.revision_id = r.id) AS lines'),
+            DB::raw("(SELECT count(*) FROM prd_work_orders w WHERE w.item_id = i.id AND w.status IN ('draft', 'parts_ordered', 'in_production')) AS open_wos"),
+            DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
+        ])->map(function ($r) {
+            $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;
+            unset($r->image_uuid);
+
+            return $r;
+        });
+
+        return Inertia::render('production/Boms', [
+            'tabs' => array_map(fn ($t) => ['key' => $t['key'], 'name' => $t['name']], $tabs),
+            'filters' => ['tab' => $tab['key'], 'q' => $f['q'] ?? '', 'eol' => (bool) ($f['eol'] ?? false)],
+            'rows' => $rows,
+        ]);
+    }
+
+    public function show(Request $request, string $uuid): Response
+    {
+        $product = $this->product($uuid);
+        $bom = DB::table('prd_boms')->where('item_id', $product->id)->first();
+        $revisions = $bom ? DB::table('prd_bom_revisions as r')->leftJoin('users as u', 'u.id', '=', 'r.created_by')
+            ->where('r.bom_id', $bom->id)->orderBy('r.id')
+            ->get(['r.id', 'r.revision', 'r.is_current', 'r.note', 'r.version', 'r.created_at', 'u.name as created_by']) : collect();
+        $revisionId = (int) ($request->query('revision') ?: ($revisions->firstWhere('is_current', true)->id ?? 0));
+        $withPrice = $request->user()->can('inventory.price.view');
+
+        return Inertia::render('production/BomShow', [
+            'product' => [
+                'uuid' => $product->uuid, 'code' => $product->code, 'name' => $product->name, 'part_number' => $product->part_number,
+                'category' => $product->category, 'status' => $product->status,
+                'image' => $product->image_uuid ? route('inventory.files.show', [$product->image_uuid, 'large']) : null,
+            ],
+            'bom' => $bom ? ['uuid' => $bom->uuid, 'is_eol' => $bom->is_eol, 'instructions' => $bom->instructions, 'version' => $bom->version] : null,
+            'revisions' => $revisions,
+            'revisionId' => $revisionId,
+            'lines' => $revisionId ? $this->lines($revisionId, $withPrice) : [],
+            'files' => $bom ? Attachments::list('prd_bom_files', 'bom_id', (int) $bom->id) : [],
+            'workOrders' => DB::table('prd_work_orders as w')->join('prd_bom_revisions as r', 'r.id', '=', 'w.bom_revision_id')
+                ->where('w.item_id', $product->id)->orderByDesc('w.id')->limit(20)
+                ->get(['w.uuid', 'w.number', 'w.status', 'w.quantity', 'w.completed_quantity', 'w.created_at', 'r.revision']),
+            'can' => [
+                'edit' => $request->user()->can('production.bom.edit'),
+                'price' => $withPrice,
+                'createWo' => $request->user()->can('production.wo.create'),
+            ],
+        ]);
+    }
+
+    /** First revision ("A") of a product without a BOM. */
+    public function store(Request $request, string $uuid): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $data = $request->validate(['revision' => ['required', 'string', 'regex:/^[A-Za-z0-9._-]{1,20}$/']]);
+        $this->guardWrite(function () use ($product, $data, $request): void {
+            $bomId = DB::table('prd_boms')->insertGetId(['item_id' => $product->id, 'created_by' => $request->user()->id]);
+            DB::table('prd_bom_revisions')->insert(['bom_id' => $bomId, 'revision' => $data['revision'], 'created_by' => $request->user()->id]);
+        });
+
+        return back()->with('success', 'BOM created – add the parts.');
+    }
+
+    /** Save the lines of a revision (replace). Work orders not started yet follow the change. */
+    public function saveLines(Request $request, string $uuid, int $revision): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $rev = $this->revision($product, $revision);
+        $data = $request->validate([
+            'version' => ['required', 'integer'],
+            'lines' => ['present', 'array', 'max:2000'],
+            'lines.*.id' => ['nullable', 'integer'],
+            'lines.*.item_uuid' => ['required', 'uuid'],
+            'lines.*.designators' => ['nullable', 'string', 'max:2000'],
+            'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
+            'lines.*.is_optional' => ['required', 'boolean'],
+            'lines.*.note' => ['nullable', 'string', 'max:300'],
+        ], ['lines.*.quantity.gt' => 'Every line needs a quantity above 0.']);
+
+        $itemIds = DB::table('inv_items')->whereIn('uuid', collect($data['lines'])->pluck('item_uuid')->all() ?: ['00000000-0000-0000-0000-000000000000'])
+            ->whereNull('deleted_at')->pluck('id', 'uuid');
+
+        $this->guardWrite(function () use ($rev, $data, $itemIds): void {
+            $this->updateVersioned('prd_bom_revisions', (int) $rev->id, (int) $data['version'], ['updated_at' => now()]);
+            $keep = [];
+            foreach ($data['lines'] as $i => $line) {
+                $itemId = $itemIds[$line['item_uuid']] ?? null;
+                if ($itemId === null) {
+                    throw ValidationException::withMessages(["lines.{$i}.item_uuid" => 'Unknown item in line ' . ($i + 1) . '.']);
+                }
+                $row = [
+                    'item_id' => $itemId,
+                    'designators' => isset($line['designators']) ? trim($line['designators']) : null,
+                    'quantity' => $line['quantity'],
+                    'is_optional' => $line['is_optional'],
+                    'note' => $line['note'] ?? null,
+                    'sort' => ($i + 1) * 10,
+                    'updated_at' => now(),
+                ];
+                $existing = ! empty($line['id']) && DB::table('prd_bom_lines')->where('id', $line['id'])->where('revision_id', $rev->id)->exists();
+                if ($existing) {
+                    DB::table('prd_bom_lines')->where('id', $line['id'])->update($row);
+                    $keep[] = (int) $line['id'];
+                } else {
+                    $keep[] = (int) DB::table('prd_bom_lines')->insertGetId($row + ['revision_id' => $rev->id]);
+                }
+            }
+            DB::table('prd_bom_lines')->where('revision_id', $rev->id)->whereNotIn('id', $keep ?: [0])->delete();
+            $this->wo->syncRevision((int) $rev->id);
+        });
+
+        return back()->with('success', "BOM revision {$rev->revision} saved.");
+    }
+
+    /** New revision: copy of the shown one, becomes the current revision. */
+    public function newRevision(Request $request, string $uuid, int $revision): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $rev = $this->revision($product, $revision);
+        $data = $request->validate([
+            'revision' => ['required', 'string', 'regex:/^[A-Za-z0-9._-]{1,20}$/'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $newId = $this->guardWrite(function () use ($rev, $data, $request): int {
+            DB::table('prd_bom_revisions')->where('bom_id', $rev->bom_id)->where('is_current', true)->update(['is_current' => false, 'updated_at' => now()]);
+            $id = (int) DB::table('prd_bom_revisions')->insertGetId([
+                'bom_id' => $rev->bom_id, 'revision' => $data['revision'], 'note' => $data['note'] ?? null, 'created_by' => $request->user()->id,
+            ]);
+            DB::statement('INSERT INTO prd_bom_lines (revision_id, item_id, designators, quantity, is_optional, note, sort)
+                           SELECT ?, item_id, designators, quantity, is_optional, note, sort FROM prd_bom_lines WHERE revision_id = ?', [$id, $rev->id]);
+
+            return $id;
+        });
+
+        return redirect()->route('production.boms.show', [$uuid, 'revision' => $newId])
+            ->with('success', "Revision {$data['revision']} created and set as current. New work orders use it.");
+    }
+
+    public function setCurrent(string $uuid, int $revision): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $rev = $this->revision($product, $revision);
+        $this->guardWrite(function () use ($rev): void {
+            DB::table('prd_bom_revisions')->where('bom_id', $rev->bom_id)->where('is_current', true)->update(['is_current' => false, 'updated_at' => now()]);
+            DB::table('prd_bom_revisions')->where('id', $rev->id)->update(['is_current' => true, 'updated_at' => now()]);
+        });
+
+        return back()->with('success', "Revision {$rev->revision} is the current one now.");
+    }
+
+    public function update(Request $request, string $uuid): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $bom = DB::table('prd_boms')->where('item_id', $product->id)->first();
+        abort_if($bom === null, 404);
+        $data = $request->validate([
+            'version' => ['required', 'integer'],
+            'is_eol' => ['required', 'boolean'],
+            'instructions' => ['nullable', 'string', 'max:20000'],
+        ]);
+        $this->guardWrite(fn () => $this->updateVersioned('prd_boms', (int) $bom->id, (int) $data['version'], [
+            'is_eol' => $data['is_eol'], 'instructions' => $data['instructions'] ?? null, 'updated_at' => now(),
+        ]));
+
+        return back()->with('success', 'Saved.');
+    }
+
+    public function upload(Request $request, string $uuid): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $bomId = DB::table('prd_boms')->where('item_id', $product->id)->value('id');
+        abort_if($bomId === null, 404);
+        $request->validate(['file' => ['required', 'file', 'max:' . Attachments::MAX_KB]]);
+        $this->guardWrite(function () use ($request, $bomId): void {
+            $fileId = Attachments::store($request->file('file'), 'production/bom', (int) $request->user()->id);
+            DB::table('prd_bom_files')->insert(['bom_id' => $bomId, 'file_id' => $fileId, 'sort' => (int) DB::table('prd_bom_files')->where('bom_id', $bomId)->max('sort') + 1]);
+        });
+
+        return back()->with('success', 'File attached.');
+    }
+
+    public function detach(string $uuid, string $file): RedirectResponse
+    {
+        $product = $this->product($uuid);
+        $bomId = DB::table('prd_boms')->where('item_id', $product->id)->value('id');
+        $this->guardWrite(fn () => DB::table('prd_bom_files')->where('bom_id', $bomId)
+            ->where('file_id', DB::table('files')->where('uuid', $file)->value('id'))->delete());
+
+        return back()->with('success', 'File removed.');
+    }
+
+    /** Item picker for BOM lines and work orders. */
+    public function lookup(Request $request): JsonResponse
+    {
+        $words = preg_split('/\s+/u', trim((string) $request->query('q', '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($words === []) {
+            return response()->json(['rows' => []]);
+        }
+        $query = DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
+            ->whereNull('i.deleted_at')
+            ->whereIn('i.id', function ($sub) use ($words): void {
+                $sub->select('item_id')->from('inv_item_search');
+                foreach (array_slice($words, 0, 6) as $word) {
+                    $sub->whereRaw('search_text LIKE erp_search_normalize(?)', ['%' . addcslashes(mb_strtolower($word), '%_\\') . '%']);
+                }
+            });
+        if ($request->boolean('assembly')) {
+            $query->where('i.is_assembly', true);
+        }
+
+        return response()->json(['rows' => $query->orderByRaw("i.status = 'active' DESC")->orderBy('i.code_number')->limit(20)
+            ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.status', 'm.name as manufacturer', 'c.name as category'])]);
+    }
+
+    // ------------------------------------------------------------------
+
+    private function product(string $uuid): object
+    {
+        $p = DB::table('inv_items as i')->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
+            ->where('i.uuid', $uuid)->whereNull('i.deleted_at')
+            ->first(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.is_assembly', 'c.name as category',
+                DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid')]);
+        abort_if($p === null, 404);
+
+        return $p;
+    }
+
+    private function revision(object $product, int $revisionId): object
+    {
+        $rev = DB::table('prd_bom_revisions as r')->join('prd_boms as b', 'b.id', '=', 'r.bom_id')
+            ->where('r.id', $revisionId)->where('b.item_id', $product->id)->first(['r.id', 'r.bom_id', 'r.revision', 'r.version']);
+        abort_if($rev === null, 404);
+
+        return $rev;
+    }
+
+    private function lines(int $revisionId, bool $withPrice): array
+    {
+        return DB::table('prd_bom_lines as l')
+            ->join('inv_items as i', 'i.id', '=', 'l.item_id')
+            ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
+            ->where('l.revision_id', $revisionId)
+            ->orderBy('l.sort')->orderBy('l.id')
+            ->get([
+                'l.id', 'l.designators', 'l.quantity', 'l.is_optional', 'l.note',
+                'i.uuid as item_uuid', 'i.code', 'i.part_number', 'i.name', 'i.unit_code', 'i.status', 'i.cost_price', 'i.cost_currency',
+                'm.name as manufacturer', 'c.name as category',
+                DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
+                DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
+            ])
+            ->map(function ($l) use ($withPrice) {
+                $l->thumb = $l->image_uuid ? route('inventory.files.show', [$l->image_uuid, 'thumb']) : null;
+                $l->quantity = WoService::plain($l->quantity);
+                $l->stock = WoService::plain($l->stock);
+                $l->cost_price = $withPrice ? WoService::plain($l->cost_price) : null;
+                $l->cost_currency = $withPrice ? $l->cost_currency : null;
+                unset($l->image_uuid);
+
+                return $l;
+            })->all();
+    }
+}

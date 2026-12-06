@@ -34,7 +34,17 @@ interface Details {
         production_moq: string | null;
     };
     numbers: { demand: string; min_stock: string; stock: string; on_order: string; required: string; shortage: string };
-    requests: { uuid: string; number: string; quantity: string; needed_by: string | null; note: string | null; source: string; source_ref: string | null; requested_by: string | null }[];
+    requests: {
+        uuid: string;
+        kind: 'request' | 'work_order';
+        number: string;
+        product: string | null;
+        quantity: string;
+        needed_by: string | null;
+        priority: number;
+        note: string | null;
+        requested_by: string | null;
+    }[];
     orders: { uuid: string; number: string; status: string; vendor: string; quantity: string; received_quantity: string }[];
     vendors: Vendor[];
     can: { rfq: boolean; vendor: boolean; price: boolean };
@@ -195,7 +205,13 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 <ul v-if="data.requests.length" class="divide-y rounded-lg border">
                     <li v-for="r in data.requests" :key="r.uuid" class="px-3 py-1.5">
                         <div class="flex justify-between">
-                            <span class="font-medium">{{ r.source === 'work_order' ? r.source_ref : r.number }}</span>
+                            <span class="font-medium">
+                                <Link v-if="r.kind === 'work_order'" :href="route('production.wos.show', r.uuid)" class="text-primary hover:underline">{{ r.number }}</Link>
+                                <template v-else>{{ r.number }}</template>
+                                <span v-if="r.product" class="font-normal text-muted-foreground"> · {{ r.product }}</span>
+                                <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] text-white">SUPER URGENT</span>
+                                <span v-else-if="r.priority === 1" class="ml-1 rounded bg-amber-500 px-1 text-[10px] text-white">URGENT</span>
+                            </span>
                             <span>{{ r.quantity }} {{ data.item.unit }}</span>
                         </div>
                         <div class="text-xs text-muted-foreground">
@@ -207,7 +223,6 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                     Minimum stock {{ data.numbers.min_stock }} {{ data.item.unit }}
                 </p>
                 <p v-if="!data.requests.length && !(n(data.numbers.min_stock) > 0)" class="text-xs text-muted-foreground">No open requests.</p>
-                <p class="mt-1 text-xs text-muted-foreground">Work orders from Production will be listed here too.</p>
             </section>
 
             <!-- quantity -->
