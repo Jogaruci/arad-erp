@@ -242,32 +242,36 @@ const eventText: Record<string, string> = {
             <div v-if="can.start || can.stage || can.complete" class="grid gap-4 rounded-xl border border-primary/40 p-4 lg:grid-cols-3">
                 <div v-if="can.start && startCheck" class="space-y-2">
                     <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Start production</h4>
-                    <p class="text-sm">
-                        Still to start: <b>{{ startCheck.remaining }}</b> · parts in stock for <b>{{ startCheck.max }}</b>
-                    </p>
-                    <ul v-if="startCheck.missing.length" class="space-y-0.5 rounded-md bg-red-50 p-2 text-xs text-red-700 dark:bg-red-950/30">
-                        <li v-for="m in startCheck.missing" :key="m.code">
-                            {{ m.part_number || m.code }} · {{ m.name }}: missing <b>{{ m.missing }}</b> {{ m.unit }} (stock {{ m.stock }} of {{ m.needed }})
-                        </li>
-                    </ul>
-                    <Button v-if="startCheck.max >= Number(startCheck.remaining)" @click="start(startCheck.remaining, false)"><Play /> Start production</Button>
-                    <div class="flex items-center gap-2">
-                        <input
-                            v-model="partialQty"
-                            type="number"
-                            min="0"
-                            :max="startCheck.max"
-                            step="any"
-                            :placeholder="`max ${startCheck.max}`"
-                            class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm"
-                        />
-                        <Button variant="outline" :disabled="!(Number(partialQty) > 0) || Number(partialQty) > startCheck.max" @click="start(partialQty, true)">
-                            Start partial
-                        </Button>
-                    </div>
-                    <p v-if="startCheck.missing.length && startCheck.max <= 0" class="text-xs text-muted-foreground">
-                        Buy the missing parts or untick optional ones; a missing required part can be made optional in the BOM.
-                    </p>
+                    <template v-if="!startCheck.missing.length">
+                        <p class="text-sm text-primary">All parts in stock for {{ startCheck.remaining }} units.</p>
+                        <Button @click="start(startCheck.remaining, false)"><Play /> Start production of {{ startCheck.remaining }}</Button>
+                    </template>
+                    <template v-else>
+                        <p class="text-sm text-red-600">
+                            Missing parts for {{ startCheck.remaining }} units of this WO – {{ startCheck.missing.length }} part(s), marked red in the table below.
+                        </p>
+                        <template v-if="startCheck.max > 0">
+                            <p class="text-sm">You can produce <b>{{ startCheck.max }}</b> units now with the parts in stock.</p>
+                            <Button @click="start(String(startCheck.max), true)"><Play /> Start {{ startCheck.max }} units</Button>
+                            <div class="flex items-center gap-2">
+                                <input
+                                    v-model="partialQty"
+                                    type="number"
+                                    min="1"
+                                    :max="startCheck.max"
+                                    step="any"
+                                    :placeholder="`fewer, max ${startCheck.max}`"
+                                    class="h-9 w-32 rounded-md border border-input bg-background px-2 text-sm"
+                                />
+                                <Button variant="outline" :disabled="!(Number(partialQty) > 0) || Number(partialQty) > startCheck.max" @click="start(partialQty, true)">
+                                    Start fewer
+                                </Button>
+                            </div>
+                        </template>
+                        <p v-else class="text-sm text-muted-foreground">
+                            Not enough parts for even one unit. Buy the missing parts, choose a substitute with stock, or untick optional parts.
+                        </p>
+                    </template>
                 </div>
 
                 <div v-if="can.stage" class="space-y-2">
