@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Purchase\Http\Controllers\DeficitController;
 use Modules\Purchase\Http\Controllers\MinStockController;
+use Modules\Purchase\Http\Controllers\PoController;
 use Modules\Purchase\Http\Controllers\RequestController;
 use Modules\Purchase\Http\Controllers\RfqController;
 use Modules\Purchase\Http\Controllers\VendorController;
@@ -19,6 +20,26 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::get('rfqs/{uuid}', [RfqController::class, 'show'])->name('rfqs.show')->whereUuid('uuid');
         Route::get('rfqs/{uuid}/print', [RfqController::class, 'print'])->name('rfqs.print')->whereUuid('uuid');
         Route::get('vendors', [VendorController::class, 'index'])->name('vendors.index');
+        Route::get('pos', [PoController::class, 'index'])->name('pos.index');
+        Route::get('pos/{uuid}', [PoController::class, 'show'])->name('pos.show')->whereUuid('uuid');
+        Route::get('pos/{uuid}/print', [PoController::class, 'print'])->name('pos.print')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:purchase.po.create')->group(function (): void {
+        Route::post('pos', [PoController::class, 'store'])->name('pos.store');
+        Route::get('pos/items/lookup', [RequestController::class, 'lookup'])->name('pos.lookup');
+        Route::post('rfqs/{uuid}/to-po', [PoController::class, 'fromRfq'])->name('rfqs.to-po')->whereUuid('uuid');
+        Route::put('pos/{uuid}', [PoController::class, 'update'])->name('pos.update')->whereUuid('uuid');
+        Route::post('pos/{uuid}/submit', [PoController::class, 'submit'])->name('pos.submit')->whereUuid('uuid');
+        Route::post('pos/{uuid}/send', [PoController::class, 'send'])->name('pos.send')->whereUuid('uuid');
+        Route::post('pos/{uuid}/draft', [PoController::class, 'backToDraft'])->name('pos.draft')->whereUuid('uuid');
+        Route::post('pos/{uuid}/cancel', [PoController::class, 'cancel'])->name('pos.cancel')->whereUuid('uuid');
+        Route::delete('pos/{uuid}', [PoController::class, 'destroy'])->name('pos.destroy')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:purchase.po.approve')->group(function (): void {
+        Route::post('pos/{uuid}/approve', [PoController::class, 'approve'])->name('pos.approve')->whereUuid('uuid');
+        Route::post('pos/{uuid}/reject', [PoController::class, 'reject'])->name('pos.reject')->whereUuid('uuid');
     });
 
     Route::middleware('can:purchase.rfq.manage')->group(function (): void {

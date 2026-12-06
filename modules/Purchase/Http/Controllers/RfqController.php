@@ -86,7 +86,12 @@ final class RfqController extends Controller
             'lines' => $this->lines((int) $rfq->id),
             'statuses' => self::STATUSES,
             'currencies' => DB::table('currencies')->where('is_active', true)->orderBy('sort')->pluck('code'),
-            'can' => ['edit' => $request->user()->can('purchase.rfq.manage') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true)],
+            'can' => [
+                'edit' => $request->user()->can('purchase.rfq.manage') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
+                'toPo' => $request->user()->can('purchase.po.create') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
+            ],
+            'po' => DB::table('pur_po_lines as pl')->join('pur_rfq_lines as rl', 'rl.id', '=', 'pl.rfq_line_id')->join('pur_pos as p', 'p.id', '=', 'pl.po_id')
+                ->where('rl.rfq_id', $rfq->id)->select('p.uuid', 'p.number')->distinct()->get(),
         ]);
     }
 

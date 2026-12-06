@@ -69,6 +69,7 @@ final class DocumentHtml
         $terms = '<h3>' . $e($doc['terms_title']) . '</h3><div class="txt">' . (trim((string) $doc['terms']) !== '' ? $nl($doc['terms']) : '-') . '</div>';
         $footer = $c['document_footer'] !== '' ? '<div class="footer">' . $nl($c['document_footer']) . '</div>' : '';
         $title = $e($doc['title']);
+        $watermark = ! empty($doc['watermark']) ? '<div class="wm">' . $e($doc['watermark']) . '</div>' : '';
         $docName = $e(($doc['meta'][array_key_first($doc['meta'])] ?? '') . ' ' . $v->name);
 
         return <<<HTML
@@ -113,9 +114,12 @@ table.total .sum { background: #000; color: #fff; font-weight: bold; padding: 2m
 h3 { margin: 6mm 0 1mm; font-size: 11pt; }
 .txt { white-space: normal; }
 .footer { margin-top: 8mm; font-size: 8.5pt; color: #333; }
+.wm { position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-30deg); font-size: 64pt; font-weight: bold;
+      color: rgba(200, 0, 0, .15); pointer-events: none; z-index: 10; }
 </style></head>
 <body>
 <div class="bar"><button type="button" onclick="window.print()">Print / Save as PDF</button><span>Choose "Save as PDF" as printer to get a PDF file.</span></div>
+{$watermark}
 <div class="head"><div>{$logo}</div><h1>{$title}</h1></div>
 <div class="top">
   <div class="company"><b>{$e($c['name'])}</b><div style="margin-top:3mm">{$nl($c['address'])}</div>{$ids}</div>

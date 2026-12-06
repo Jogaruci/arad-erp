@@ -44,7 +44,8 @@ const props = defineProps<{
     lines: Line[];
     statuses: Record<string, string>;
     currencies: string[];
-    can: { edit: boolean };
+    can: { edit: boolean; toPo: boolean };
+    po: { uuid: string; number: string }[];
 }>();
 
 const breadcrumbs = [
@@ -90,6 +91,18 @@ function status(s: string, question: string) {
     if (form.isDirty && !confirm('There are unsaved changes. Continue without saving them?')) return;
     if (confirm(question)) router.post(route('purchase.rfqs.status', props.rfq.uuid), { status: s, version: props.rfq.version }, { preserveScroll: true });
 }
+function toPo() {
+    if (form.isDirty) {
+        alert('Save the RFQ first (prices and selection).');
+        return;
+    }
+    if (missingPrice.value) {
+        alert(`${missingPrice.value} selected line(s) have no price. Enter the quoted prices or untick them.`);
+        return;
+    }
+    if (confirm(`Add ${selectedCount.value} selected line(s) to a purchase order for ${props.rfq.vendor.name}? An open draft PO of this vendor in ${props.rfq.currency_code} gets them, otherwise a new PO is made.`))
+        router.post(route('purchase.rfqs.to-po', props.rfq.uuid), { version: props.rfq.version });
+}
 function destroy() {
     if (confirm(`Delete the draft ${props.rfq.number}?`)) router.delete(route('purchase.rfqs.destroy', props.rfq.uuid));
 }
@@ -123,6 +136,12 @@ const statusClass: Record<string, string> = {
                     <div class="text-sm text-muted-foreground">
                         {{ rfq.vendor.email }} {{ rfq.vendor.phone }} · created {{ date(rfq.created_at) }}<span v-if="rfq.sent_at"> · sent {{ date(rfq.sent_at) }}</span>
                     </div>
+                    <div v-if="po.length" class="text-sm">
+                        In
+                        <template v-for="(p, i) in po" :key="p.uuid"
+                            ><span v-if="i">, </span><Link :href="route('purchase.pos.show', p.uuid)" class="text-primary hover:underline">{{ p.number }}</Link></template
+                        >
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <Button variant="outline" as-child>
@@ -131,7 +150,7 @@ const statusClass: Record<string, string> = {
                     <template v-if="can.edit">
                         <Button v-if="rfq.status === 'draft'" variant="outline" @click="status('sent', 'Mark this RFQ as sent to the vendor?')"><Send /> Mark as sent</Button>
                         <Button v-else variant="ghost" @click="status('draft', 'Back to draft?')">Back to draft</Button>
-                        <Button variant="secondary" disabled title="Purchase orders come in the next package"><FileText /> Add this RFQ to PO</Button>
+                        <Button v-if="can.toPo" variant="secondary" :disabled="!selectedCount" @click="toPo"><FileText /> Add this RFQ to PO</Button>
                         <Button v-if="rfq.status === 'draft'" variant="ghost" size="icon" title="Delete draft" @click="destroy"><Trash2 /></Button>
                         <Button v-else variant="ghost" @click="status('cancelled', 'Cancel this RFQ?')">Cancel RFQ</Button>
                     </template>

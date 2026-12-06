@@ -9,7 +9,7 @@ const tabs = [
     { title: 'Minimum Stock', href: '/purchase/min-stock', icon: PackageMinus },
     { title: 'Requests', href: '/purchase/requests', icon: ClipboardList },
     { title: 'RFQ List', href: '/purchase/rfqs', icon: FileQuestion },
-    { title: 'PO List', href: null, icon: FileText },
+    { title: 'PO List', href: '/purchase/pos', icon: FileText },
     { title: 'Receipt Notes', href: null, icon: PackageCheck },
     { title: 'Returns', href: null, icon: Undo2 },
     { title: 'Invoices', href: null, icon: ReceiptText },
