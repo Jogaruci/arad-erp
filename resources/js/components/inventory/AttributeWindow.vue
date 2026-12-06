@@ -238,8 +238,12 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                         data.item.status === 'inactive' ? 'grayscale' : '',
                     ]"
                 >
-                    <img v-if="data.item.image_large" :src="data.item.image_large" :alt="data.item.name" class="size-full object-cover" />
-                    <span v-if="data.item.image_is_default" class="absolute bottom-1 left-1 rounded bg-background/90 px-1 text-[10px] text-muted-foreground">default photo</span>
+                    <template v-if="data.item.image_large">
+                        <img :src="data.item.image_large" :alt="data.item.name" class="size-full object-cover" />
+                        <span v-if="data.item.image_is_default" class="absolute bottom-1 left-1 rounded bg-background/90 px-1 text-[10px] text-muted-foreground"
+                            >default photo</span
+                        >
+                    </template>
                     <ImageOff v-else class="size-8 text-muted-foreground" />
                 </div>
                 <div class="min-w-0 space-y-1">
