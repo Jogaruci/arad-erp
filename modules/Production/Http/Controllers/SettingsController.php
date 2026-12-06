@@ -23,8 +23,9 @@ final class SettingsController extends Controller
         $tabs = BomController::tabs();
 
         return Inertia::render('production/Settings', [
-            'sections' => DB::table('inv_sections')->whereNull('deleted_at')->orderBy('sort')->get(['id', 'name']),
-            'tabSections' => collect($tabs)->filter(fn ($t) => $t['key'] !== 'others')->map(fn ($t) => (int) $t['key'])->values(),
+            'categories' => DB::table('inv_categories as c')->join('inv_sections as s', 's.id', '=', 'c.section_id')
+                ->whereNull('c.deleted_at')->orderBy('s.sort')->orderBy('c.path')->get(['c.id', 'c.name', 'c.depth', 's.name as section']),
+            'tabCategories' => collect($tabs)->filter(fn ($t) => $t['key'] !== 'others')->map(fn ($t) => (int) $t['key'])->values(),
             'stages' => DB::table('prd_stages')->orderBy('sort')->orderBy('id')->get(['id', 'name', 'sort', 'is_active', 'version']),
             'multiWarehouse' => WorkOrderController::multiWarehouse(),
         ]);
@@ -32,9 +33,9 @@ final class SettingsController extends Controller
 
     public function tabs(Request $request): RedirectResponse
     {
-        $data = $request->validate(['sections' => ['array', 'max:5'], 'sections.*' => ['integer'], 'multi_warehouse' => ['required', 'boolean']]);
+        $data = $request->validate(['categories' => ['array', 'max:6'], 'categories.*' => ['integer'], 'multi_warehouse' => ['required', 'boolean']]);
         $this->guardWrite(function () use ($data, $request): void {
-            Settings::put('production', 'bom.tab_sections', array_values(array_map('intval', $data['sections'] ?? [])), (int) $request->user()->id);
+            Settings::put('production', 'bom.tab_categories', array_values(array_map('intval', $data['categories'] ?? [])), (int) $request->user()->id);
             Settings::put('production', 'multi_warehouse', (bool) $data['multi_warehouse'], (int) $request->user()->id);
         });
 

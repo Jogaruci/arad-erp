@@ -112,7 +112,9 @@ const running = ref(false);
 function run() {
     const what =
         props.batch.kind === 'initial'
-            ? `${preview.value?.counts.records ?? 0} items will be created.` + (form.replace ? `\n\nALL ${props.itemsCount} existing items and their stock will be DELETED first.` : '')
+            ? (form.replace
+                  ? `${preview.value?.counts.records ?? 0} items will be created.\n\nALL ${props.itemsCount} existing items and their stock will be DELETED first.`
+                  : `Items of the file that are not in Inventory yet (by part number) will be added. The ${props.itemsCount} existing items stay as they are.`)
             : 'Quantities will be corrected (nothing else changes).';
     if (!confirm(`Run the import?\n\n${what}`)) return;
     save(() => {
@@ -188,6 +190,10 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                         </tbody>
                     </table>
                 </details>
+                <div v-for="r in batch.report.filter((x) => x.type === 'skipped_existing')" :key="'skip'" class="rounded-lg border p-3 text-sm">
+                    <b>{{ r.count }}</b> items were already in Inventory and were skipped:
+                    <span class="text-muted-foreground">{{ names(r).slice(0, 40).join(', ') }}<span v-if="names(r).length > 40"> …</span></span>
+                </div>
                 <div v-for="r in batch.report.filter((x) => String(x.type).startsWith('created_'))" :key="String(r.type)" class="rounded-lg border p-3 text-sm">
                     <b>{{ r.count }}</b> new {{ String(r.type).replace('created_', '') }}: <span class="text-muted-foreground">{{ names(r).slice(0, 40).join(', ') }}<span v-if="names(r).length > 40"> …</span></span>
                     <p v-if="r.type === 'created_manufacturers'" class="mt-1 text-xs">

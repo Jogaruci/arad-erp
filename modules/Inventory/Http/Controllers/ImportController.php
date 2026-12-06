@@ -112,7 +112,7 @@ final class ImportController extends Controller
             'mapping' => json_encode($mapping, JSON_UNESCAPED_UNICODE),
             'options' => json_encode([
                 'warehouse_id' => DB::table('inv_warehouses')->where('is_default', true)->value('id'),
-                'replace' => $data['kind'] === 'initial' && ! ImportRunner::isLive(),
+                'replace' => false, // default: add only new items; replacing must be ticked on purpose
             ]),
             'stats' => json_encode(['preview' => $preview], JSON_UNESCAPED_UNICODE),
             'created_by' => $request->user()->id,

@@ -93,14 +93,38 @@ final class ImportRunner
         $records = $data['records'];
         $total = count($records);
         $report = [];
-        $stats = ['total' => $total, 'created' => 0, 'with_stock' => 0, 'attributes' => 0, 'negative' => 0, 'unparsed_values' => 0];
+        $stats = ['total' => $total, 'created' => 0, 'skipped_existing' => 0, 'with_stock' => 0, 'attributes' => 0, 'negative' => 0, 'unparsed_values' => 0];
 
-        DB::transaction(function () use ($batch, $records, $mapping, $warehouseId, $total, &$report, &$stats): void {
+        // Without "replace" the import only ADDS items that are not in Inventory yet
+        // (same part number, or same name when there is no part number); existing items stay untouched.
+        $existingPn = [];
+        $existingName = [];
+        foreach (DB::table('inv_items')->whereNull('deleted_at')->get(['part_number', 'name']) as $it) {
+            if ($it->part_number !== null && trim($it->part_number) !== '') {
+                $existingPn[mb_strtolower(trim($it->part_number))] = true;
+            } else {
+                $existingName[mb_strtolower(trim($it->name))] = true;
+            }
+        }
+
+        DB::transaction(function () use ($batch, $records, $mapping, $warehouseId, $total, &$report, &$stats, &$existingPn, &$existingName): void {
             $categoryIds = CategoryMapper::resolve($mapping);
             $lookups = new ImportLookups();
             $userId = $batch->created_by;
+            $skipped = [];
 
             foreach ($records as $i => $r) {
+                $pnKey = mb_strtolower(trim((string) $r['part_number']));
+                $exists = $pnKey !== '' ? isset($existingPn[$pnKey]) : isset($existingName[mb_strtolower(trim($r['name']))]);
+                if ($exists) {
+                    $stats['skipped_existing']++;
+                    if (count($skipped) < 200) {
+                        $skipped[] = ($r['part_number'] ?: $r['name']);
+                    }
+                    continue;
+                }
+                $pnKey !== '' ? $existingPn[$pnKey] = true : $existingName[mb_strtolower(trim($r['name']))] = true;
+
                 $legacy = $r['legacy_category'] ?? CategoryMapper::NONE;
                 $categoryId = $categoryIds[$legacy] ?? $categoryIds[CategoryMapper::NONE] ?? null;
                 if ($categoryId === null) {
@@ -173,6 +197,9 @@ final class ImportRunner
                 }
             }
 
+            if ($skipped !== []) {
+                $report[] = ['type' => 'skipped_existing', 'count' => $stats['skipped_existing'], 'names' => $skipped];
+            }
             foreach ($lookups->created() as $kind => $names) {
                 if ($names !== []) {
                     $report[] = ['type' => 'created_' . $kind, 'count' => count($names), 'names' => array_slice($names, 0, 200)];

@@ -43,7 +43,7 @@ return [
     ],
 
     'settings' => [
-        'bom.tab_sections' => [],   // inventory section ids shown as own BOM tabs; the rest is "Others"
+        'bom.tab_categories' => [], // inventory categories shown as own BOM tabs; the rest is "Others"
         'multi_warehouse' => false, // show the warehouse choice in work orders
     ],
 ];

@@ -27,30 +27,39 @@ final class BomController extends Controller
     {
     }
 
-    /** @return list<array{key: string, name: string, sections: list<int>}> two (or more) sections of Inventory + "Others" */
+    /**
+     * BOM tabs: chosen categories (default: the top categories of the "Finished Products" section,
+     * e.g. Final Products and Boards), each with its subcategories, and "Others" = every other assembly item.
+     *
+     * @return list<array{key: string, name: string, categories: list<int>, exclude: list<int>}>
+     */
     public static function tabs(): array
     {
-        $sections = DB::table('inv_sections')->whereNull('deleted_at')->orderBy('sort')->get(['id', 'code', 'name']);
-        $chosen = array_map('intval', (array) Settings::get('production', 'bom.tab_sections', []));
-        if ($chosen === []) { // default: finished products and boards / PCBA
-            $chosen = $sections->filter(fn ($s) => preg_match('/finish|final|product|pcb|board/i', $s->code . ' ' . $s->name))
-                ->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $chosen = array_map('intval', (array) Settings::get('production', 'bom.tab_categories', []));
+        $chosen = DB::table('inv_categories')->whereIn('id', $chosen ?: [0])->whereNull('deleted_at')->pluck('id')->map(fn ($v) => (int) $v)->all();
+        if ($chosen === []) {
+            $section = DB::table('inv_sections')->whereNull('deleted_at')
+                ->where(fn ($w) => $w->whereRaw("name ~* 'finish|final'")->orWhereRaw("code ~* 'finish|final'"))->orderBy('sort')->value('id');
+            $chosen = $section ? DB::table('inv_categories')->where('section_id', $section)->whereNull('parent_id')->whereNull('deleted_at')
+                ->orderBy('sort')->orderBy('name')->pluck('id')->map(fn ($v) => (int) $v)->all() : [];
         }
+
         $tabs = [];
-        foreach ($sections as $s) {
-            if (in_array((int) $s->id, $chosen, true)) {
-                $tabs[] = ['key' => (string) $s->id, 'name' => $s->name, 'sections' => [(int) $s->id]];
-            }
+        $all = [];
+        foreach (DB::table('inv_categories')->whereIn('id', $chosen ?: [0])->orderBy('sort')->orderBy('name')->get(['id', 'name', 'path']) as $c) {
+            $ids = DB::table('inv_categories')->whereRaw('path <@ ?::ltree', [$c->path])->pluck('id')->map(fn ($v) => (int) $v)->all();
+            $tabs[] = ['key' => (string) $c->id, 'name' => $c->name, 'categories' => $ids, 'exclude' => []];
+            $all = array_merge($all, $ids);
         }
-        $others = $sections->pluck('id')->map(fn ($v) => (int) $v)->diff($chosen)->values()->all();
-        $tabs[] = ['key' => 'others', 'name' => 'Others', 'sections' => $others];
+        $tabs[] = ['key' => 'others', 'name' => 'Others', 'categories' => [], 'exclude' => $all];
 
         return $tabs;
     }
 
     public function index(Request $request): Response
     {
-        $f = $request->validate(['tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'boolean']]);
+        $f = $request->validate(['tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'string', 'max:5']]);
+        $f['eol'] = $request->boolean('eol');
         $tabs = self::tabs();
         $tab = collect($tabs)->firstWhere('key', $f['tab'] ?? '') ?? $tabs[0];
 
@@ -59,8 +68,10 @@ final class BomController extends Controller
             ->leftJoin('prd_bom_revisions as r', fn ($j) => $j->on('r.bom_id', '=', 'b.id')->where('r.is_current', true))
             ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
-            ->whereNull('i.deleted_at')->where('i.is_assembly', true)
-            ->whereIn('i.section_id', $tab['sections'] ?: [0]);
+            ->whereNull('i.deleted_at')->where('i.is_assembly', true);
+        $tab['key'] === 'others'
+            ? $query->whereNotIn('i.category_id', $tab['exclude'] ?: [0])
+            : $query->whereIn('i.category_id', $tab['categories'] ?: [0]);
         if (! ($f['eol'] ?? false)) {
             $query->where(fn ($w) => $w->whereNull('b.is_eol')->orWhere('b.is_eol', false));
         }

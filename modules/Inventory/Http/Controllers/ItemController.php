@@ -485,7 +485,17 @@ final class ItemController extends Controller
             'name_is_auto' => ['required', 'boolean'],
             'description' => ['nullable', 'string', 'max:5000'],
             'manufacturer_id' => ['nullable', 'integer', Rule::exists('inv_manufacturers', 'id')],
-            'part_number' => ['nullable', 'string', 'max:100'],
+            'part_number' => ['nullable', 'string', 'max:100', function (string $attr, mixed $value, \Closure $fail) use ($item): void {
+                $pn = trim((string) $value);
+                if ($pn === '') {
+                    return;
+                }
+                $other = DB::table('inv_items')->whereNull('deleted_at')->whereRaw('lower(trim(part_number)) = lower(?)', [$pn])
+                    ->when($item, fn ($q) => $q->where('id', '<>', $item->id))->first(['code', 'name']);
+                if ($other) {
+                    $fail("This part number is already used by {$other->code} {$other->name}.");
+                }
+            }],
             'rohs' => ['required', Rule::in(array_keys(ItemFields::CHOICES['rohs']))],
             'package_id' => ['nullable', 'integer', Rule::exists('inv_packages', 'id')],
             'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],

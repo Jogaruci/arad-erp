@@ -35,6 +35,7 @@ interface Line {
     uom: string;
     is_optional: boolean;
     item: Matched | null;
+    hint: { deleted: string | null; similar: Matched[] } | null;
     substitutes: Sub[];
     skip: boolean;
 }
@@ -194,7 +195,22 @@ function save() {
                                         </button>
                                     </div>
                                     <div v-else-if="!l.skip" class="space-y-1">
-                                        <div class="flex items-center gap-1 text-xs text-red-600"><CircleAlert class="size-3.5" /> not found</div>
+                                        <div class="flex items-center gap-1 text-xs text-red-600">
+                                            <CircleAlert class="size-3.5" /> not found
+                                            <span v-if="l.hint?.deleted" class="text-muted-foreground">(item {{ l.hint.deleted }} with this part number was deleted)</span>
+                                        </div>
+                                        <div v-if="l.hint?.similar.length" class="space-y-0.5">
+                                            <div class="text-[11px] text-muted-foreground">Similar part numbers:</div>
+                                            <button
+                                                v-for="s in l.hint.similar"
+                                                :key="s.uuid"
+                                                type="button"
+                                                class="block w-full rounded border border-dashed px-2 py-0.5 text-left text-xs hover:bg-muted"
+                                                @click="l.item = s"
+                                            >
+                                                use <b>{{ s.part_number }}</b> · {{ s.name }}
+                                            </button>
+                                        </div>
                                         <ItemPicker :placeholder="`Find item for ${l.part_number}…`" @pick="(it: PickedItem) => pick(l, it)" />
                                     </div>
                                 </td>

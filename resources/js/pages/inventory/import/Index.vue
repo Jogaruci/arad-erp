@@ -47,19 +47,19 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB') : ''
                 <h3 class="text-lg font-medium">Import from the old system</h3>
                 <p class="text-sm text-muted-foreground">
                     {{ itemsCount }} items in the system.
-                    <span v-if="isLive" class="font-medium text-amber-700">The system is live: only correction imports (quantities) are possible.</span>
+                    <span v-if="isLive" class="font-medium text-amber-700">The system is live: the item import only adds new items, it cannot replace.</span>
                 </p>
             </div>
 
             <form class="space-y-4 rounded-lg border p-4" @submit.prevent="submit">
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <label :class="['flex cursor-pointer gap-3 rounded-lg border p-3', form.kind === 'initial' ? 'border-primary bg-accent/50' : '', isLive ? 'opacity-50' : '']">
-                        <input v-model="form.kind" type="radio" value="initial" :disabled="isLive" class="mt-1" />
+                    <label :class="['flex cursor-pointer gap-3 rounded-lg border p-3', form.kind === 'initial' ? 'border-primary bg-accent/50' : '']">
+                        <input v-model="form.kind" type="radio" value="initial" class="mt-1" />
                         <span>
-                            <span class="block font-medium">Initial import</span>
+                            <span class="block font-medium">Item import</span>
                             <span class="block text-xs text-muted-foreground">
-                                Products (CSV) + Stock Summary (XLSX): items, categories, attributes from names, stock, cost price. Can replace the previous
-                                import until go-live.
+                                Products (CSV) + Stock Summary (XLSX): items, categories, attributes from names, stock, cost price. Adds only items that are not
+                                in Inventory yet (same part number) – existing items stay untouched. Until go-live it can also replace everything.
                             </span>
                         </span>
                     </label>

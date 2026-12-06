@@ -63,6 +63,7 @@ final class BomImportController extends Controller
 
         $preview = array_map(fn ($l) => $l + [
             'item' => $item($l['part_number']),
+            'hint' => $item($l['part_number']) ? null : self::hint($l['part_number']),
             'substitutes' => array_map(fn ($s) => $s + ['item' => $item($s['part_number'])], $l['substitutes']),
         ], $lines);
 
@@ -234,6 +235,34 @@ final class BomImportController extends Controller
         abort_if($p === null, 404);
 
         return $p;
+    }
+
+    /**
+     * Why a part number was not found: deleted item, or similar part numbers
+     * (spaces, dashes, a letter more or less: "0805B104K500C" vs "0805B104K500CT").
+     *
+     * @return array{deleted: ?string, similar: list<array{uuid: string, code: string, name: string, part_number: ?string, status: string, manufacturer: ?string, unit_code: string}>}
+     */
+    private static function hint(string $pn): array
+    {
+        $key = preg_replace('/[^a-z0-9]/', '', mb_strtolower($pn)) ?? '';
+        $deleted = DB::table('inv_items')->whereNotNull('deleted_at')->whereRaw('lower(trim(part_number)) = lower(trim(?))', [$pn])->value('code');
+        $similar = [];
+        if (strlen($key) >= 4) {
+            $similar = DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+                ->whereNull('i.deleted_at')->whereNotNull('i.part_number')
+                ->where(function ($w) use ($key): void {
+                    $norm = "regexp_replace(lower(i.part_number), '[^a-z0-9]', '', 'g')";
+                    $w->whereRaw("{$norm} = ?", [$key])
+                        ->orWhereRaw("{$norm} LIKE ?", [$key . '%'])
+                        ->orWhereRaw("? LIKE {$norm} || '%' AND length({$norm}) >= ?", [$key, max(4, strlen($key) - 2)]);
+                })
+                ->orderBy('i.code_number')->limit(3)
+                ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'm.name as manufacturer', 'i.unit_code'])
+                ->map(fn ($r) => (array) $r)->all();
+        }
+
+        return ['deleted' => $deleted, 'similar' => $similar];
     }
 
     private static function fileName(string $s): string

@@ -8,8 +8,8 @@ import { Head, useForm } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-vue-next';
 
 const props = defineProps<{
-    sections: { id: number; name: string }[];
-    tabSections: number[];
+    categories: { id: number; name: string; depth: number; section: string }[];
+    tabCategories: number[];
     stages: { id: number; name: string; sort: number; is_active: boolean; version: number }[];
     multiWarehouse: boolean;
 }>();
@@ -19,7 +19,7 @@ const breadcrumbs = [
     { title: 'Settings', href: '/production/settings' },
 ];
 
-const tabsForm = useForm({ sections: [...props.tabSections], multi_warehouse: props.multiWarehouse });
+const tabsForm = useForm({ categories: [...props.tabCategories], multi_warehouse: props.multiWarehouse });
 const saveTabs = () => tabsForm.put(route('production.settings.update'), { preserveScroll: true });
 
 const stagesForm = useForm({ stages: props.stages.map((s) => ({ id: s.id as number | null, name: s.name, is_active: s.is_active })) });
@@ -42,11 +42,17 @@ const saveStages = () => stagesForm.put(route('production.settings.stages'), { p
                 <section class="space-y-3 rounded-xl border p-4">
                     <h3 class="font-semibold">BOM tabs</h3>
                     <p class="text-sm text-muted-foreground">
-                        Inventory sections with their own tab in the BOM list (e.g. Finished Products, PCBA). All other sections are in "Others".
+                        Categories with their own tab in the BOM list (e.g. Final Products and Boards of the section Finished Products), each with its
+                        subcategories. Every other product with "Enable Assembly" is in "Others". Nothing ticked = the top categories of Finished Products.
                     </p>
-                    <label v-for="s in sections" :key="s.id" class="flex items-center gap-2 text-sm">
-                        <input v-model="tabsForm.sections" type="checkbox" :value="s.id" class="size-4" /> {{ s.name }}
-                    </label>
+                    <div class="max-h-72 overflow-y-auto rounded-md border p-2">
+                        <template v-for="(c, i) in categories" :key="c.id">
+                            <div v-if="i === 0 || categories[i - 1].section !== c.section" class="pt-1 text-xs font-semibold uppercase text-muted-foreground">{{ c.section }}</div>
+                            <label class="flex items-center gap-2 text-sm" :style="{ paddingLeft: `${(c.depth - 1) * 14}px` }">
+                                <input v-model="tabsForm.categories" type="checkbox" :value="c.id" class="size-4" /> {{ c.name }}
+                            </label>
+                        </template>
+                    </div>
                     <hr />
                     <label class="flex items-center gap-2 text-sm">
                         <input v-model="tabsForm.multi_warehouse" type="checkbox" class="size-4" />

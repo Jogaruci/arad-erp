@@ -23,7 +23,8 @@ final class VendorController extends Controller
 
     public function index(Request $request): Response
     {
-        $f = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'inactive' => ['nullable', 'boolean']]);
+        $f = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'inactive' => ['nullable', 'string', 'max:5']]);
+        $f['inactive'] = $request->boolean('inactive');
         $query = DB::table('inv_suppliers as s')->whereNull('s.deleted_at');
         if (! ($f['inactive'] ?? false)) {
             $query->where('s.is_active', true);
