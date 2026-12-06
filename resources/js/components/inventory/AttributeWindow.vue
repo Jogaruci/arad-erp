@@ -84,7 +84,15 @@ async function togglePreferred() {
 function remove() {
     if (!data.value) return;
     if (confirm(`Delete item ${data.value.item.code} "${data.value.item.name}"?\n\nThe item is archived: its history (stock, prices, changes) is kept.`)) {
-        router.delete(route('inventory.items.destroy', props.uuid));
+        // the list is loaded by the page itself: close the window and reload the list after deleting
+        router.delete(route('inventory.items.destroy', props.uuid), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                emit('changed');
+                emit('close');
+            },
+        });
     }
 }
 
