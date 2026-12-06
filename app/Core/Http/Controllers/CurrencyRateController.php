@@ -18,9 +18,13 @@ final class CurrencyRateController extends Controller
 {
     use HandlesDatabaseWrites;
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $finance = $request->routeIs('finance.*');
+
         return Inertia::render('core/CurrencyRates', [
+            'finance' => $finance,
+            'storeUrl' => route($finance ? 'finance.rates.store' : 'admin.currency-rates.store'),
             'currencies' => DB::table('currencies as c')->leftJoin('currency_rates_current as r', 'r.currency_code', '=', 'c.code')
                 ->where('c.is_active', true)->where('c.code', '<>', 'INR')->orderBy('c.sort')->orderBy('c.code')
                 ->get(['c.code', 'c.name', 'c.symbol', 'r.rate', 'r.valid_from']),

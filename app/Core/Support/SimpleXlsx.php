@@ -11,11 +11,11 @@ use ZipArchive;
  * Small XLSX writer (one sheet, a few styles) for formatted exports that open in
  * Excel, LibreOffice / OpenOffice and Google Sheets. No external package.
  *
- * Styles: 'title', 'label', 'value', 'head', 'cell', 'num', 'muted'.
+ * Styles: 'title', 'label', 'value', 'head', 'cell', 'num', 'muted', 'money', 'money_grey', 'money_total', 'cell_grey', 'label_total'.
  */
 final class SimpleXlsx
 {
-    private const STYLE = ['default' => 0, 'title' => 1, 'label' => 2, 'value' => 3, 'head' => 4, 'cell' => 5, 'num' => 6, 'muted' => 7];
+    private const STYLE = ['default' => 0, 'title' => 1, 'label' => 2, 'value' => 3, 'head' => 4, 'cell' => 5, 'num' => 6, 'muted' => 7, 'money' => 8, 'money_grey' => 9, 'money_total' => 10, 'cell_grey' => 11, 'label_total' => 12];
 
     /** @var list<array{cells: list<array{0: mixed, 1: string}>, height: ?float}> */
     private array $rows = [];
@@ -91,13 +91,14 @@ final class SimpleXlsx
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.####"/></numFmts>'
-            . '<fonts count="5">'
+            . '<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.####"/><numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>'
+            . '<fonts count="6">'
             . '<font><sz val="10"/><name val="Arial"/></font>'
             . '<font><b/><sz val="16"/><name val="Arial"/></font>'
             . '<font><b/><sz val="10"/><name val="Arial"/></font>'
             . '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>'
             . '<font><sz val="9"/><color rgb="FF666666"/><name val="Arial"/></font>'
+            . '<font><sz val="10"/><color rgb="FF999999"/><name val="Arial"/></font>'
             . '</fonts>'
             . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF107F80"/><bgColor indexed="64"/></patternFill></fill></fills>'
@@ -105,7 +106,7 @@ final class SimpleXlsx
             . '<border><left style="thin"><color rgb="FF999999"/></left><right style="thin"><color rgb="FF999999"/></right>'
             . '<top style="thin"><color rgb="FF999999"/></top><bottom style="thin"><color rgb="FF999999"/></bottom><diagonal/></border></borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="8">'
+            . '<cellXfs count="13">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'                                                                       // default
             . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                      // title
             . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                      // label
@@ -116,6 +117,11 @@ final class SimpleXlsx
             . '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1">'
             . '<alignment horizontal="right" vertical="top"/></xf>'                                                                                  // num
             . '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                      // muted
+            . '<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'                         // money
+            . '<xf numFmtId="165" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>'          // money_grey
+            . '<xf numFmtId="165" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>'          // money_total
+            . '<xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' // cell_grey
+            . '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>'                                  // label_total
             . '</cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';

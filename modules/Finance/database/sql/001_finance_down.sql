@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS fin_calculations, fin_costings;
+DROP FUNCTION IF EXISTS fin_rate(char);
+DROP TRIGGER IF EXISTS inv_supplier_prices_to_cost ON inv_supplier_prices;
+DROP FUNCTION IF EXISTS fin_purchase_price();
+DROP TRIGGER IF EXISTS inv_items_price_log ON inv_items;
+DROP FUNCTION IF EXISTS fin_log_price();
+DROP TABLE IF EXISTS fin_price_log;
+DROP TRIGGER IF EXISTS inv_items_cost_status ON inv_items;
+DROP TRIGGER IF EXISTS inv_items_cost_status_ins ON inv_items;
+DROP FUNCTION IF EXISTS fin_cost_status();
+ALTER TABLE inv_items DROP COLUMN IF EXISTS cost_status, DROP COLUMN IF EXISTS cost_approved_by, DROP COLUMN IF EXISTS cost_approved_at, DROP COLUMN IF EXISTS cost_note;

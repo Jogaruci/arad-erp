@@ -296,6 +296,7 @@ final class ItemController extends Controller
                 'price' => $this->number($item->cost_price),
                 'currency' => $item->cost_currency,
                 'updated_at' => $item->cost_updated_at,
+                'status' => $item->cost_status ?? null,   // 'unverified' = not approved yet (grey)
             ];
         }
         $result['lastCount'] = DB::table('inv_stock_counts as sc')->leftJoin('users as u', 'u.id', '=', 'sc.user_id')
@@ -550,7 +551,7 @@ final class ItemController extends Controller
             $oldCost = $item?->cost_price !== null ? (float) $item->cost_price : null;
             $data['cost_price'] = $newCost;
             if ($newCost !== $oldCost) {
-                $data['cost_currency'] = $newCost !== null ? 'INR' : null;
+                $data['cost_currency'] = $newCost !== null ? ($item?->cost_currency ?: 'INR') : null;   // keeps USD / EUR (set in Finance)
                 $data['cost_updated_at'] = $newCost !== null ? now() : null;
             }
         } else {
@@ -588,6 +589,7 @@ final class ItemController extends Controller
         return [
             'item' => $item ? [
                 'cost_price' => request()->user()->can('inventory.price.view') ? $this->number($item->cost_price) : null,
+                'cost_currency' => $item->cost_currency ?? null,
                 'uuid' => $item->uuid,
                 'code' => $item->code,
                 'version' => $item->version,

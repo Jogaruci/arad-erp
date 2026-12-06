@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
+import FinanceTabs from '@/layouts/finance/FinanceTabs.vue';
 import { Head, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 
 interface Currency {
     code: string;
@@ -19,12 +21,44 @@ interface Currency {
 const props = defineProps<{
     currencies: Currency[];
     history: { currency_code: string; rate: string; valid_from: string; created_at: string; user: string | null }[];
+    finance?: boolean;
+    storeUrl?: string;
 }>();
 
-const breadcrumbs = [{ title: 'Currency rates', href: '/admin/currency-rates' }];
+const breadcrumbs = props.finance
+    ? [
+          { title: 'Finance', href: '/finance' },
+          { title: 'Currency rates', href: '/finance/currency-rates' },
+      ]
+    : [{ title: 'Currency rates', href: '/admin/currency-rates' }];
 const today = new Date().toISOString().slice(0, 10);
 const form = useForm({ currency_code: props.currencies[0]?.code ?? '', rate: '', valid_from: today });
-const submit = () => form.post(route('admin.currency-rates.store'), { preserveScroll: true, onSuccess: () => form.reset('rate') });
+// the rate can be entered either way: "INR for 1 USD" or "USD for 1 INR" – it is stored as INR per 1 unit
+const reverse = ref(false);
+const storedRate = computed(() => {
+    const v = Number(form.rate);
+    if (!v || v <= 0) return null;
+    return reverse.value ? 1 / v : v;
+});
+const submit = () =>
+    form
+        .transform((d) => ({ ...d, rate: storedRate.value === null ? d.rate : Number(storedRate.value.toFixed(6)) }))
+        .post(props.storeUrl ?? route('admin.currency-rates.store'), { preserveScroll: true, onSuccess: () => form.reset('rate') });
+
+// cross rates: 1 unit of the row currency = x of the column currency (through INR)
+const inr = computed<Record<string, number | null>>(() => {
+    const m: Record<string, number | null> = { INR: 1 };
+    props.currencies.forEach((c) => (m[c.code] = c.rate === null ? null : Number(c.rate)));
+    return m;
+});
+const codes = computed(() => ['INR', ...props.currencies.map((c) => c.code)]);
+const cross = (from: string, to: string) => {
+    const a = inr.value[from];
+    const b = inr.value[to];
+    if (!a || !b) return '–';
+    const v = a / b;
+    return v >= 100 ? v.toFixed(2) : v >= 1 ? v.toFixed(4) : v.toPrecision(4);
+};
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '–');
 const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
 </script>
@@ -38,6 +72,7 @@ const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
                 description="Rates for internal calculations (cost price, comparing offers): how many INR is 1 unit of the currency. Documents keep their own currency."
             />
             <FlashMessage />
+            <div v-if="finance" class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><FinanceTabs /></div>
 
             <div class="grid gap-3 sm:grid-cols-3">
                 <div v-for="c in currencies" :key="c.code" class="rounded-lg border p-4">
@@ -56,8 +91,12 @@ const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
                     <InputError :message="form.errors.currency_code" />
                 </div>
                 <div class="grid gap-1.5">
-                    <Label>INR for 1 {{ form.currency_code }}</Label>
-                    <Input v-model="form.rate" type="number" step="0.000001" min="0" required />
+                    <Label class="flex items-center justify-between gap-2">
+                        <span>{{ reverse ? `${form.currency_code} for 1 INR` : `INR for 1 ${form.currency_code}` }}</span>
+                        <button type="button" class="text-xs font-normal text-primary hover:underline" @click="reverse = !reverse">⇄ other way</button>
+                    </Label>
+                    <Input v-model="form.rate" type="number" step="any" min="0" required />
+                    <p v-if="reverse && storedRate" class="text-xs text-muted-foreground">= {{ storedRate.toFixed(4) }} INR for 1 {{ form.currency_code }}</p>
                     <InputError :message="form.errors.rate" />
                 </div>
                 <div class="grid gap-1.5">
@@ -67,6 +106,24 @@ const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
                 </div>
                 <div class="flex items-end"><Button type="submit" :disabled="form.processing">Add rate</Button></div>
             </form>
+
+            <div class="overflow-x-auto rounded-lg border">
+                <div class="border-b bg-muted/50 px-3 py-2 text-sm font-medium">Conversion both ways (1 unit of the row = … of the column)</div>
+                <table :class="tableClass">
+                    <thead>
+                        <tr>
+                            <th :class="thClass"></th>
+                            <th v-for="c in codes" :key="c" :class="[thClass, 'text-right']">{{ c }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="r in codes" :key="r">
+                            <td :class="[tdClass, 'font-medium']">1 {{ r }}</td>
+                            <td v-for="c in codes" :key="c" :class="[tdClass, 'text-right tabular-nums', r === c ? 'text-muted-foreground' : '']">{{ r === c ? '1' : cross(r, c) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
             <div class="overflow-x-auto rounded-lg border">
                 <table :class="tableClass">

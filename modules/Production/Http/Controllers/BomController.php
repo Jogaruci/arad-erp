@@ -363,7 +363,7 @@ final class BomController extends Controller
             ->orderBy('l.sort')->orderBy('l.id')
             ->get([
                 'l.id', 'l.designators', 'l.quantity', 'l.is_optional', 'l.note',
-                'i.uuid as item_uuid', 'i.code', 'i.part_number', 'i.name', 'i.unit_code', 'i.status', 'i.cost_price', 'i.cost_currency',
+                'i.uuid as item_uuid', 'i.code', 'i.part_number', 'i.name', 'i.unit_code', 'i.status', 'i.cost_price', 'i.cost_currency', 'i.cost_status',
                 'm.name as manufacturer', 'c.name as category',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),

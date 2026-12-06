@@ -151,6 +151,7 @@ final class ImportRunner
                     'cost_price' => $r['cost'],
                     'cost_currency' => $r['cost'] !== null ? 'INR' : null,
                     'cost_updated_at' => $r['cost'] !== null ? now() : null,
+                    'cost_status' => $r['cost'] !== null ? 'unverified' : null,   // imported prices wait for approval (Finance)
                     'import_batch_id' => $batch->id,
                     'created_by' => $userId,
                     'updated_by' => $userId,

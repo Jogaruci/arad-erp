@@ -40,6 +40,7 @@ const props = defineProps<{
         package: string | null;
         category_chain: { id: number; name: string }[];
         cost_price: string | null;
+        cost_currency?: string | null;
         values: Record<string, unknown>;
     } | null;
     categoryId: number | null;
@@ -435,7 +436,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                             <InputError :message="form.errors.barcode" />
                         </div>
                         <div v-if="can('inventory.price.edit')" class="grid gap-2">
-                            <Label>Cost price (INR)</Label>
+                            <Label>Cost price ({{ item?.cost_currency || 'INR' }})</Label>
                             <Input v-model="form.cost_price" type="number" min="0" step="any" />
                             <InputError :message="form.errors.cost_price" />
                         </div>

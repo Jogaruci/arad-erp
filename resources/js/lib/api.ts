@@ -25,9 +25,9 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
             'X-XSRF-TOKEN': xsrfToken(),
-            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+            ...(body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
 
     if (response.status === 401 || response.status === 419) {
@@ -58,4 +58,9 @@ export function getJson<T>(url: string, params: Record<string, unknown> = {}, si
 
 export function sendJson<T>(method: 'POST' | 'PUT' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
     return request<T>(method, url, body);
+}
+
+/** POST a multipart form (file upload) and read a JSON answer. */
+export function sendForm<T>(url: string, form: FormData): Promise<T> {
+    return request<T>('POST', url, form);
 }

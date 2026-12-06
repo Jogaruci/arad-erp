@@ -24,6 +24,7 @@ interface Line {
     unit_code: string;
     status: string;
     cost_price: string | null;
+    cost_status?: string | null;
     cost_currency: string | null;
     manufacturer: string | null;
     category: string | null;
@@ -251,7 +252,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                 </td>
                                 <td v-if="!editing" class="whitespace-nowrap px-3 py-1 text-right">{{ l.stock }}</td>
                                 <td v-if="can.price && !editing" class="whitespace-nowrap px-3 py-1 text-right">
-                                    <template v-if="l.cost_price">{{ l.cost_price }} {{ l.cost_currency }}</template>
+                                    <span v-if="l.cost_price" :class="l.cost_status === 'unverified' ? 'text-muted-foreground/70' : ''">{{ l.cost_price }} {{ l.cost_currency }}</span>
                                 </td>
                                 <td v-if="editing" class="whitespace-nowrap px-2 py-1">
                                     <button type="button" class="text-muted-foreground hover:text-foreground" @click="move(i, -1)"><ArrowUp class="size-4" /></button>
