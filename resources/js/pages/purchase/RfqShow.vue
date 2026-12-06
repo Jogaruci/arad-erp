@@ -44,7 +44,7 @@ const props = defineProps<{
     lines: Line[];
     statuses: Record<string, string>;
     currencies: string[];
-    can: { edit: boolean; toPo: boolean };
+    can: { edit: boolean; toPo: boolean; prices: boolean };
     po: { uuid: string; number: string }[];
 }>();
 
@@ -180,8 +180,8 @@ const statusClass: Record<string, string> = {
                             <th class="px-3 py-2 text-right">Shortage</th>
                             <th class="px-3 py-2 text-right">Package / MOQ</th>
                             <th class="w-32 px-3 py-2 text-right">Quantity</th>
-                            <th class="w-36 px-3 py-2 text-right" title="Price from the vendor's answer – not printed on the RFQ">Quoted price {{ form.currency_code }}</th>
-                            <th class="w-32 px-3 py-2 text-right">Ext. price</th>
+                            <th v-if="can.prices" class="w-36 px-3 py-2 text-right" title="Price from the vendor's answer – not printed on the RFQ">Quoted price {{ form.currency_code }}</th>
+                            <th v-if="can.prices" class="w-32 px-3 py-2 text-right">Ext. price</th>
                             <th class="w-10 px-1 py-2"></th>
                         </tr>
                     </thead>
@@ -218,7 +218,7 @@ const statusClass: Record<string, string> = {
                                     <span class="text-xs">{{ l.unit }}</span>
                                 </div>
                             </td>
-                            <td class="px-3 py-1.5 text-right">
+                            <td v-if="can.prices" class="px-3 py-1.5 text-right">
                                 <input
                                     v-model="l.unit_price"
                                     type="number"
@@ -229,7 +229,7 @@ const statusClass: Record<string, string> = {
                                     class="h-8 w-28 rounded border border-input bg-background px-2 text-right"
                                 />
                             </td>
-                            <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ ext(l) === null ? '' : money(ext(l)!) }}</td>
+                            <td v-if="can.prices" class="whitespace-nowrap px-3 py-1.5 text-right">{{ ext(l) === null ? '' : money(ext(l)!) }}</td>
                             <td class="px-1 py-1.5">
                                 <button v-if="can.edit" type="button" class="text-muted-foreground hover:text-red-600" title="Remove from RFQ" @click="removeLine(i)">
                                     <X class="size-4" />
@@ -240,7 +240,7 @@ const statusClass: Record<string, string> = {
                             <td colspan="11" class="px-3 py-6 text-center text-muted-foreground">No items.</td>
                         </tr>
                     </tbody>
-                    <tfoot>
+                    <tfoot v-if="can.prices">
                         <tr class="bg-muted/60 font-semibold">
                             <td colspan="7" class="px-3 py-2">
                                 {{ selectedCount }} of {{ form.lines.length }} selected for the PO

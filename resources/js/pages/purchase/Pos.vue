@@ -20,7 +20,7 @@ interface Row {
     prepared_by: string | null;
     approved_by: string | null;
     lines: number;
-    total: string;
+    total: string | null;
 }
 
 const props = defineProps<{
@@ -29,7 +29,7 @@ const props = defineProps<{
     statuses: Record<string, string>;
     vendors: { id: number; name: string }[];
     pendingApproval: number;
-    can: { create: boolean };
+    can: { create: boolean; prices: boolean };
 }>();
 
 const breadcrumbs = [
@@ -116,7 +116,7 @@ const statusClass: Record<string, string> = {
                             <th class="px-3 py-2">Vendor</th>
                             <th class="px-3 py-2">Status</th>
                             <th class="px-3 py-2 text-right">Items</th>
-                            <th class="px-3 py-2 text-right">Total</th>
+                            <th v-if="can.prices" class="px-3 py-2 text-right">Total</th>
                             <th class="px-3 py-2">Date / delivery</th>
                             <th class="px-3 py-2">Prepared / approved</th>
                         </tr>
@@ -131,7 +131,7 @@ const statusClass: Record<string, string> = {
                                 <span :class="['whitespace-nowrap rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span>
                             </td>
                             <td class="px-3 py-2 text-right">{{ r.lines }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right font-medium">{{ r.currency_code }} {{ r.total }}</td>
+                            <td v-if="can.prices" class="whitespace-nowrap px-3 py-2 text-right font-medium">{{ r.currency_code }} {{ r.total }}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">
                                 {{ date(r.order_date) }}<span v-if="r.due_date"> → {{ date(r.due_date) }}</span>
                             </td>

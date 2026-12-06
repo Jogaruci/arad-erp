@@ -27,11 +27,11 @@ return [
             'name' => 'Finance Manager',
             'description' => 'Head of finance: prices, costings, currency rates.',
             'permissions' => ['finance.data.view', 'finance.costing.manage', 'finance.price.manage', 'inventory.item.view', 'inventory.price.view',
-                'production.bom.view'],
+                'production.bom.view', 'purchase.price.view'],
         ],
         'finance' => [
             'name' => 'Finance',
-            'permissions' => ['finance.data.view', 'finance.costing.manage', 'inventory.item.view', 'inventory.price.view', 'production.bom.view'],
+            'permissions' => ['finance.data.view', 'finance.costing.manage', 'inventory.item.view', 'inventory.price.view', 'production.bom.view', 'purchase.price.view'],
         ],
     ],
 

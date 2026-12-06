@@ -34,6 +34,7 @@ final class RfqController extends Controller
             'to' => ['nullable', 'date'],
         ]);
         $status = $f['status'] ?? 'open';
+        $prices = $request->user()->can('purchase.price.view');
 
         $query = DB::table('pur_rfqs as r')->join('inv_suppliers as s', 's.id', '=', 'r.supplier_id')
             ->leftJoin('users as u', 'u.id', '=', 'r.created_by');
@@ -69,7 +70,7 @@ final class RfqController extends Controller
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id) AS lines'),
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.unit_price IS NOT NULL) AS priced'),
                 DB::raw('(SELECT sum(rl.quantity * rl.unit_price) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.is_selected) AS total'),
-            ])->map(fn ($r) => tap($r, fn () => $r->total = $r->total !== null ? Num::money($r->total) : null)),
+            ])->map(fn ($r) => tap($r, fn () => $r->total = $r->total !== null && $prices ? Num::money($r->total) : null)),
         ]);
     }
 
@@ -83,11 +84,13 @@ final class RfqController extends Controller
                 'notes' => $rfq->notes, 'version' => $rfq->version, 'created_at' => $rfq->created_at, 'sent_at' => $rfq->sent_at,
                 'vendor' => DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first(['id', 'name', 'country', 'email', 'phone', 'currency_code']),
             ],
-            'lines' => $this->lines((int) $rfq->id),
+            'lines' => $request->user()->can('purchase.price.view') ? $this->lines((int) $rfq->id)
+                : $this->lines((int) $rfq->id)->map(fn ($l) => tap($l, fn () => $l->unit_price = null)),
             'statuses' => self::STATUSES,
             'currencies' => DB::table('currencies')->where('is_active', true)->orderBy('sort')->pluck('code'),
             'can' => [
-                'edit' => $request->user()->can('purchase.rfq.manage') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
+                'edit' => $request->user()->can('purchase.rfq.manage') && $request->user()->can('purchase.price.view') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
+                'prices' => $request->user()->can('purchase.price.view'),
                 'toPo' => $request->user()->can('purchase.po.create') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
             ],
             'po' => DB::table('pur_po_lines as pl')->join('pur_rfq_lines as rl', 'rl.id', '=', 'pl.rfq_line_id')->join('pur_pos as p', 'p.id', '=', 'pl.po_id')

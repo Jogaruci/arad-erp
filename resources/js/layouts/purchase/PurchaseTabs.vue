@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
 import { ClipboardList, FileQuestion, FileText, PackageCheck, PackageMinus, ReceiptText, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
 
 const page = usePage();
+const { can } = usePermissions();
 
 const tabs = [
     { title: 'Production Deficit', href: '/purchase', icon: TriangleAlert },
@@ -12,7 +14,7 @@ const tabs = [
     { title: 'PO List', href: '/purchase/pos', icon: FileText },
     { title: 'Receipt Notes', href: '/purchase/receipts', icon: PackageCheck },
     { title: 'Returns', href: '/purchase/returns', icon: Undo2 },
-    { title: 'Invoices', href: null, icon: ReceiptText },
+    { title: 'Invoices', href: '/purchase/invoices', icon: ReceiptText, permission: 'purchase.price.view' },
     { title: 'Vendors', href: '/purchase/vendors', icon: Truck },
 ];
 const path = () => page.url.split('?')[0];
@@ -21,7 +23,7 @@ const active = (href: string) => (href === '/purchase' ? path() === '/purchase' 
 
 <template>
     <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
-        <template v-for="t in tabs" :key="t.title">
+        <template v-for="t in tabs.filter((x) => !('permission' in x) || can(x.permission as string))" :key="t.title">
             <Link
                 v-if="t.href"
                 :href="t.href"

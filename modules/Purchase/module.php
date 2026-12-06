@@ -13,6 +13,7 @@ return [
 
     'permissions' => [
         'purchase.list.view' => ['View purchase: deficit, requests, RFQs, POs, vendors'],
+        'purchase.price.view' => ['See purchase prices (RFQ, PO, vendor invoices)', true],
         'purchase.request.create' => ['Create purchase requests (what has to be bought)'],
         'purchase.request.manage' => ['Close / cancel purchase requests of others'],
         'purchase.rfq.manage' => ['Create and edit requests for quotation (RFQ)'],
@@ -36,7 +37,7 @@ return [
         'purchasing' => [
             'name' => 'Purchasing',
             'permissions' => [
-                'purchase.list.view', 'purchase.request.create', 'purchase.request.manage', 'purchase.rfq.manage',
+                'purchase.list.view', 'purchase.price.view', 'purchase.request.create', 'purchase.request.manage', 'purchase.rfq.manage',
                 'purchase.po.create', 'purchase.vendor.manage', 'purchase.invoice.manage',
             ],
         ],
@@ -53,5 +54,6 @@ return [
     'settings' => [
         'po.default_terms' => '',
         'po.default_tax_note' => 'Exclusive',
+        'invoice.default_gst_rate' => 18,
     ],
 ];

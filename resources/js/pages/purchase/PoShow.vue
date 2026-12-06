@@ -8,7 +8,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { ArrowLeft, Ban, Check, FileDown, PackageCheck, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
+import { ArrowLeft, Ban, Check, FileDown, PackageCheck, ReceiptText, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -58,6 +58,7 @@ const props = defineProps<{
     lines: Line[];
     receipts: { uuid: string; number: string; status: string; confirmed_at: string | null }[];
     returns: { uuid: string; number: string; status: string }[];
+    invoices: { uuid: string; number: string; vendor_invoice_no: string; status: string }[];
     events: { event: string; note: string | null; created_at: string; user: string | null }[];
     statuses: Record<string, string>;
     currencies: string[];
@@ -74,6 +75,8 @@ const props = defineProps<{
         resetsApproval: boolean;
         receive: boolean;
         close: boolean;
+        prices: boolean;
+        invoice: boolean;
     };
 }>();
 
@@ -174,6 +177,12 @@ function receive() {
     if (form.isDirty && !confirm('There are unsaved changes. Continue without saving them?')) return;
     router.post(route('purchase.receipts.store'), { po_uuid: props.po.uuid });
 }
+function enterInvoice() {
+    const no = prompt("Vendor's invoice number (as printed on the invoice):");
+    if (!no) return;
+    const date = prompt('Invoice date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10));
+    if (date) router.post(route('purchase.invoices.store'), { po_uuid: props.po.uuid, vendor_invoice_no: no, invoice_date: date });
+}
 function closePo() {
     const reason = prompt('Close this PO? Nothing more is expected from the vendor; the rest is no longer “on order”. Reason (optional):');
     if (reason !== null) action('close', null, { reason });
@@ -245,9 +254,12 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                         <template v-if="po.sent_at"> · sent {{ dt(po.sent_at) }}</template>
                     </div>
                     <div v-if="po.cancel_reason" class="mt-1 text-sm text-destructive">Cancelled: {{ po.cancel_reason }}</div>
-                    <div v-if="receipts.length || returns.length" class="mt-1 flex flex-wrap gap-x-3 text-sm">
+                    <div v-if="receipts.length || returns.length || invoices.length" class="mt-1 flex flex-wrap gap-x-3 text-sm">
                         <Link v-for="r in receipts" :key="r.uuid" :href="route('purchase.receipts.show', r.uuid)" class="text-primary hover:underline">
                             {{ r.number }} <span class="text-xs text-muted-foreground">({{ RN_STATUS[r.status] }})</span>
+                        </Link>
+                        <Link v-for="r in invoices" :key="r.uuid" :href="route('purchase.invoices.show', r.uuid)" class="text-primary hover:underline">
+                            {{ r.number }} <span class="text-xs text-muted-foreground">(invoice {{ r.vendor_invoice_no }}, {{ r.status }})</span>
                         </Link>
                         <Link v-for="r in returns" :key="r.uuid" :href="route('purchase.returns.show', r.uuid)" class="text-destructive hover:underline">
                             {{ r.number }} <span class="text-xs">(return, {{ r.status }})</span>
@@ -255,7 +267,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" as-child>
+                    <Button v-if="can.prices" variant="outline" as-child>
                         <a :href="route('purchase.pos.print', po.uuid)" target="_blank" rel="noopener"><FileDown /> PDF</a>
                     </Button>
                     <Button v-if="can.submit" @click="action('submit', 'Send this PO for approval?')"><Send /> Send for approval</Button>
@@ -263,6 +275,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <Button v-if="can.reject" variant="outline" @click="reject"><Undo2 /> Return to draft</Button>
                     <Button v-if="can.send" @click="action('send', 'Mark this PO as sent to the vendor?')"><Send /> Mark as sent</Button>
                     <Button v-if="can.receive" variant="secondary" @click="receive"><PackageCheck /> Receive goods (RN)</Button>
+                    <Button v-if="can.invoice" variant="secondary" @click="enterInvoice"><ReceiptText /> Enter vendor invoice</Button>
                     <Button v-if="can.close" variant="ghost" @click="closePo">Close PO</Button>
                     <Button v-if="can.draft && !can.reject" variant="ghost" @click="action('draft', 'Back to draft? The approval is removed.')">Back to draft</Button>
                     <Button v-if="can.delete" variant="ghost" size="icon" title="Delete draft" @click="destroy"><Trash2 /></Button>
@@ -294,8 +307,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             <th class="px-3 py-2 text-right">Package / MOQ</th>
                             <th class="w-32 px-3 py-2 text-right">Quantity</th>
                             <th v-if="showReceived" class="px-3 py-2 text-right">Received</th>
-                            <th class="w-36 px-3 py-2 text-right">Unit price {{ form.currency_code }}</th>
-                            <th class="w-32 px-3 py-2 text-right">Ext. price</th>
+                            <th v-if="can.prices" class="w-36 px-3 py-2 text-right">Unit price {{ form.currency_code }}</th>
+                            <th v-if="can.prices" class="w-32 px-3 py-2 text-right">Ext. price</th>
                             <th class="w-10 px-1 py-2"></th>
                         </tr>
                     </thead>
@@ -346,7 +359,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             >
                                 {{ l.received_quantity ?? 0 }}
                             </td>
-                            <td class="px-3 py-1.5 text-right">
+                            <td v-if="can.prices" class="px-3 py-1.5 text-right">
                                 <input
                                     v-model="l.unit_price"
                                     type="number"
@@ -360,7 +373,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                     ]"
                                 />
                             </td>
-                            <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ money(ext(l)) }}</td>
+                            <td v-if="can.prices" class="whitespace-nowrap px-3 py-1.5 text-right">{{ money(ext(l)) }}</td>
                             <td class="px-1 py-1.5">
                                 <button v-if="can.edit" type="button" class="text-muted-foreground hover:text-red-600" title="Remove line" @click="removeLine(i)">
                                     <X class="size-4" />
@@ -368,10 +381,10 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             </td>
                         </tr>
                         <tr v-if="!form.lines.length">
-                            <td :colspan="showReceived ? 11 : 10" class="px-3 py-6 text-center text-muted-foreground">No lines yet.</td>
+                            <td :colspan="(showReceived ? 11 : 10) - (can.prices ? 0 : 2)" class="px-3 py-6 text-center text-muted-foreground">No lines yet.</td>
                         </tr>
                     </tbody>
-                    <tfoot>
+                    <tfoot v-if="can.prices">
                         <tr class="bg-muted/40">
                             <td :colspan="showReceived ? 9 : 8" class="px-3 py-1.5 text-right">Subtotal</td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ money(subtotal) }}</td>

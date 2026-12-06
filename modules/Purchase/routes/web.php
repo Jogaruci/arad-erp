@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Purchase\Http\Controllers\DeficitController;
+use Modules\Purchase\Http\Controllers\InvoiceController;
 use Modules\Purchase\Http\Controllers\MinStockController;
 use Modules\Purchase\Http\Controllers\PoController;
 use Modules\Purchase\Http\Controllers\ReceiptController;
@@ -31,6 +32,24 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::get('returns', [ReturnController::class, 'index'])->name('returns.index');
         Route::get('returns/{uuid}', [ReturnController::class, 'show'])->name('returns.show')->whereUuid('uuid');
         Route::get('returns/{uuid}/print', [ReturnController::class, 'print'])->name('returns.print')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:purchase.price.view')->group(function (): void {
+        Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+        Route::get('invoices/{uuid}', [InvoiceController::class, 'show'])->name('invoices.show')->whereUuid('uuid');
+        Route::get('invoice-files/{file}', [InvoiceController::class, 'file'])->name('invoices.file')->whereUuid('file');
+    });
+
+    Route::middleware('can:purchase.invoice.manage')->group(function (): void {
+        Route::post('invoices', [InvoiceController::class, 'store'])->name('invoices.store');
+        Route::get('invoices/items/lookup', [RequestController::class, 'lookup'])->name('invoices.lookup');
+        Route::put('invoices/{uuid}', [InvoiceController::class, 'update'])->name('invoices.update')->whereUuid('uuid');
+        Route::post('invoices/{uuid}/verify', [InvoiceController::class, 'verify'])->name('invoices.verify')->whereUuid('uuid');
+        Route::post('invoices/{uuid}/draft', [InvoiceController::class, 'backToDraft'])->name('invoices.draft')->whereUuid('uuid');
+        Route::post('invoices/{uuid}/pay', [InvoiceController::class, 'pay'])->name('invoices.pay')->whereUuid('uuid');
+        Route::post('invoices/{uuid}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel')->whereUuid('uuid');
+        Route::post('invoices/{uuid}/files', [InvoiceController::class, 'upload'])->name('invoices.files.store')->whereUuid('uuid');
+        Route::delete('invoices/{uuid}/files/{file}', [InvoiceController::class, 'detach'])->name('invoices.files.destroy')->whereUuid('uuid')->whereUuid('file');
     });
 
     Route::middleware('can:purchase.receipt.confirm')->group(function (): void {

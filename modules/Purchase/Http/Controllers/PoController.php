@@ -39,6 +39,7 @@ final class PoController extends Controller
             'to' => ['nullable', 'date'],
         ]);
         $status = $f['status'] ?? 'open';
+        $prices = $request->user()->can('purchase.price.view');
 
         $query = DB::table('pur_pos as p')->join('inv_suppliers as s', 's.id', '=', 'p.supplier_id')
             ->leftJoin('users as u', 'u.id', '=', 'p.prepared_by')
@@ -76,13 +77,13 @@ final class PoController extends Controller
                 'u.name as prepared_by', 'a.name as approved_by',
                 DB::raw('(SELECT count(*) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS lines'),
                 DB::raw('(SELECT COALESCE(sum(pl.quantity * pl.unit_price), 0) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS subtotal'),
-            ])->map(function ($r) {
-                $r->total = number_format((float) $r->subtotal + (float) $r->shipping_cost, 2, '.', ',');
+            ])->map(function ($r) use ($prices) {
+                $r->total = $prices ? number_format((float) $r->subtotal + (float) $r->shipping_cost, 2, '.', ',') : null;
                 unset($r->subtotal, $r->shipping_cost);
 
                 return $r;
             }),
-            'can' => ['create' => $request->user()->can('purchase.po.create')],
+            'can' => ['create' => $request->user()->can('purchase.po.create') && $prices, 'prices' => $prices],
         ]);
     }
 
@@ -116,7 +117,8 @@ final class PoController extends Controller
     {
         $po = $this->find($uuid);
         $user = $request->user();
-        $canCreate = $user->can('purchase.po.create');
+        $prices = $user->can('purchase.price.view');
+        $canCreate = $user->can('purchase.po.create') && $prices;   // editing a PO means working with prices
         $canApprove = $user->can('purchase.po.approve');
         $editable = in_array($po->status, PoService::EDITABLE, true);
 
@@ -125,7 +127,7 @@ final class PoController extends Controller
                 'uuid' => $po->uuid, 'number' => $po->number, 'status' => $po->status, 'version' => $po->version,
                 'currency_code' => $po->currency_code, 'order_date' => $po->order_date, 'due_date' => $po->due_date,
                 'shipping_mode' => $po->shipping_mode, 'freight_by' => $po->freight_by, 'tax_note' => $po->tax_note,
-                'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => Num::plain($po->shipping_cost),
+                'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => $prices ? Num::plain($po->shipping_cost) : null,
                 'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
                 'prepared_by' => DB::table('users')->where('id', $po->prepared_by)->value('name'),
                 'approved_by' => DB::table('users')->where('id', $po->approved_by)->value('name'),
@@ -134,7 +136,15 @@ final class PoController extends Controller
                 'vendor' => DB::table('inv_suppliers')->where('id', $po->supplier_id)
                     ->first(['id', 'name', 'country', 'email', 'phone', 'currency_code', 'payment_terms', 'shipping_mode', 'freight_by']),
             ],
-            'lines' => $this->lines((int) $po->id),
+            'lines' => $this->lines((int) $po->id)->map(function ($l) use ($prices) {
+                if (! $prices) {
+                    $l->unit_price = null;   // production sees quantities only
+                }
+
+                return $l;
+            }),
+            'invoices' => $prices ? DB::table('pur_invoices')->where('po_id', $po->id)->where('status', '<>', 'cancelled')->orderBy('id')
+                ->get(['uuid', 'number', 'vendor_invoice_no', 'status']) : [],
             'receipts' => DB::table('pur_receipts')->where('po_id', $po->id)->orderBy('id')->get(['uuid', 'number', 'status', 'confirmed_at']),
             'returns' => DB::table('pur_returns')->where('po_id', $po->id)->orderBy('id')->get(['uuid', 'number', 'status']),
             'events' => DB::table('pur_po_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.po_id', $po->id)
@@ -153,6 +163,8 @@ final class PoController extends Controller
                 'receive' => $canCreate && in_array($po->status, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, true),
                 'close' => $canCreate && in_array($po->status, ['sent', 'partial'], true),
                 'approver' => $canApprove,
+                'prices' => $prices,
+                'invoice' => $user->can('purchase.invoice.manage') && $prices && in_array($po->status, ['approved', 'sent', 'partial', 'received'], true),
                 // a change by someone without approval right takes back the approval
                 'resetsApproval' => ! $canApprove && in_array($po->status, ['pending_approval', 'approved', 'sent'], true),
             ],
@@ -353,8 +365,9 @@ final class PoController extends Controller
     }
 
     /** A4 page, "Save as PDF" in the browser. Not approved orders are marked. */
-    public function print(string $uuid): HttpResponse
+    public function print(Request $request, string $uuid): HttpResponse
     {
+        abort_unless($request->user()->can('purchase.price.view'), 403);
         $po = $this->find($uuid);
         $vendor = DB::table('inv_suppliers')->where('id', $po->supplier_id)->first();
         $contact = DB::table('pur_vendor_contacts')->where('supplier_id', $po->supplier_id)->orderByDesc('is_primary')->orderBy('sort')->first();
