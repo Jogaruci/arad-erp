@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, ImageOff, Pencil, X } from 'lucide-vue-next';
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, ImageOff, Pencil, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -47,7 +47,7 @@ const props = defineProps<{
     lines: Line[];
     files: { uuid: string; name: string; mime: string; size: number }[];
     workOrders: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string; created_at: string; revision: string }[];
-    can: { edit: boolean; price: boolean; createWo: boolean };
+    can: { edit: boolean; price: boolean; createWo: boolean; import: boolean };
 }>();
 
 const breadcrumbs = [
@@ -176,6 +176,12 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <Button variant="ghost" @click="toggleEol">{{ bom.is_eol ? 'Not EOL' : 'Mark as EOL' }}</Button>
                     </template>
                     <Button v-if="can.edit && !bom" @click="createBom">Create BOM</Button>
+                    <Button v-if="can.import" variant="outline" as-child>
+                        <Link :href="route('production.boms.import', product.uuid)"><FileUp /> Import</Link>
+                    </Button>
+                    <Button v-if="revisionId" variant="outline" as-child title="CSV with substitutes – can be imported again">
+                        <a :href="route('production.boms.export', product.uuid) + `?revision=${revisionId}`"><FileDown /> Export CSV</a>
+                    </Button>
                 </div>
             </div>
 

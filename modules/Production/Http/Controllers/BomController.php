@@ -121,6 +121,7 @@ final class BomController extends Controller
                 'edit' => $request->user()->can('production.bom.edit'),
                 'price' => $withPrice,
                 'createWo' => $request->user()->can('production.wo.create'),
+                'import' => $request->user()->can('production.bom.import'),
             ],
         ]);
     }

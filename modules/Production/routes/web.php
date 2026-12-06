@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Production\Http\Controllers\BomController;
+use Modules\Production\Http\Controllers\BomImportController;
 use Modules\Production\Http\Controllers\SettingsController;
 use Modules\Production\Http\Controllers\WorkOrderController;
 
@@ -11,6 +12,13 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
         Route::get('boms/{uuid}', [BomController::class, 'show'])->name('boms.show')->whereUuid('uuid');
         Route::get('items/lookup', [BomController::class, 'lookup'])->name('items.lookup');
         Route::get('files/{file}', [WorkOrderController::class, 'file'])->name('files.show')->whereUuid('file');
+        Route::get('boms/{uuid}/export', [BomImportController::class, 'exportBom'])->name('boms.export')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:production.bom.import')->group(function (): void {
+        Route::get('boms/{uuid}/import', [BomImportController::class, 'show'])->name('boms.import')->whereUuid('uuid');
+        Route::post('boms/{uuid}/import/preview', [BomImportController::class, 'preview'])->name('boms.import.preview')->whereUuid('uuid');
+        Route::post('boms/{uuid}/import', [BomImportController::class, 'store'])->name('boms.import.store')->whereUuid('uuid');
     });
 
     Route::middleware('can:production.bom.edit')->group(function (): void {
@@ -26,6 +34,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     Route::middleware('can:production.wo.view')->group(function (): void {
         Route::get('work-orders', [WorkOrderController::class, 'index'])->name('wos.index');
         Route::get('work-orders/{uuid}', [WorkOrderController::class, 'show'])->name('wos.show')->whereUuid('uuid');
+        Route::get('work-orders/{uuid}/export', [BomImportController::class, 'exportWo'])->name('wos.export')->whereUuid('uuid');
         Route::put('work-orders/{uuid}', [WorkOrderController::class, 'update'])->name('wos.update')->whereUuid('uuid'); // checks create / execute
         Route::delete('work-orders/{uuid}', [WorkOrderController::class, 'destroy'])->name('wos.destroy')->whereUuid('uuid');      // Super Admin
     });

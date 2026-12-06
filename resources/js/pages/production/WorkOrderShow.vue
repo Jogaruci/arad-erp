@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, Ban, ImageOff, Play, ShoppingCart, Star, Trash2, TriangleAlert, Undo2 } from 'lucide-vue-next';
+import { ArrowLeft, Ban, FileDown, ImageOff, Play, ShoppingCart, Star, Trash2, TriangleAlert, Undo2 } from 'lucide-vue-next';
 import { computed, watch } from 'vue';
 
 interface Candidate {
@@ -183,6 +183,9 @@ const eventText: Record<string, string> = {
                     </Button>
                     <Button v-if="can.edit && wo.status === 'parts_ordered'" variant="outline" @click="post('production.wos.draft', 'Back to draft? The parts disappear from the deficit list until you order them again.')">
                         <Undo2 /> Back to draft
+                    </Button>
+                    <Button variant="outline" as-child title="Parts list (chosen parts only) for production or a subcontractor">
+                        <a :href="route('production.wos.export', wo.uuid)"><FileDown /> Export XLSX</a>
                     </Button>
                     <Button variant="outline" disabled title="Start production comes in the next package (8b)"><Play /> Start production</Button>
                     <Button v-if="can.cancel" variant="ghost" @click="cancelWo"><Ban /> Cancel WO</Button>
