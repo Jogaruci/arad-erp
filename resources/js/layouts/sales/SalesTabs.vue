@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { Link, usePage } from '@inertiajs/vue3';
+import { ClipboardList, ReceiptText, Tags, Users } from 'lucide-vue-next';
+
+const page = usePage();
+const tabs = [
+    { title: 'Sales Orders', href: '/sales', icon: ClipboardList },
+    { title: 'Customers', href: '/sales/customers', icon: Users },
+    { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
+    { title: 'Invoices', href: null, icon: ReceiptText },
+];
+const path = () => page.url.split('?')[0];
+const active = (href: string) => (href === '/sales' ? path() === '/sales' || path().startsWith('/sales/orders') : path().startsWith(href));
+</script>
+
+<template>
+    <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
+        <template v-for="t in tabs" :key="t.title">
+            <Link
+                v-if="t.href"
+                :href="t.href"
+                :class="[
+                    'flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                    active(t.href) ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                ]"
+            >
+                <component :is="t.icon" class="size-4" /> {{ t.title }}
+            </Link>
+            <span v-else class="flex cursor-default items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground/50" title="Coming later">
+                <component :is="t.icon" class="size-4" /> {{ t.title }}
+            </span>
+        </template>
+    </nav>
+</template>

@@ -20,6 +20,9 @@ return [
         'production.wo.execute' => ['Run work orders: skip optional parts, start, stages, done'],
         'production.wo.cancel' => ['Cancel work orders', true],
         'production.settings.manage' => ['Production settings (stages, BOM tabs)', true],
+        'production.so.view' => ['View sales orders sent to production (without prices)'],
+        'production.so.approve' => ['Approve sales orders: correct the production quantity', true],
+        'production.so.convert' => ['Change approved sales orders to work orders'],
     ],
 
     'navigation' => [
@@ -32,13 +35,13 @@ return [
             'description' => 'Head of production: BOMs, work orders, cancelling, settings.',
             'permissions' => [
                 'production.bom.view', 'production.bom.edit', 'production.wo.view', 'production.wo.create', 'production.wo.execute',
-                'production.wo.cancel', 'production.settings.manage',
+                'production.wo.cancel', 'production.settings.manage', 'production.so.view', 'production.so.approve', 'production.so.convert',
                 'inventory.item.view', 'inventory.stock.view', 'purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm',
             ],
         ],
         'production' => [
             'name' => 'Production',
-            'permissions' => ['production.bom.view', 'production.wo.view', 'production.wo.execute'],
+            'permissions' => ['production.bom.view', 'production.wo.view', 'production.wo.execute', 'production.so.view', 'production.so.convert'],
         ],
     ],
 

@@ -113,21 +113,14 @@ final class WorkOrderController extends Controller
         ]);
         $product = DB::table('inv_items')->where('uuid', $data['item_uuid'])->whereNull('deleted_at')->first(['id', 'name', 'is_assembly']);
         abort_if($product === null, 404);
-        $revisionId = DB::table('prd_bom_revisions as r')->join('prd_boms as b', 'b.id', '=', 'r.bom_id')
-            ->where('b.item_id', $product->id)->where('r.is_current', true)->value('r.id');
-        if ($revisionId === null || ! DB::table('prd_bom_lines')->where('revision_id', $revisionId)->exists()) {
-            throw ValidationException::withMessages(['item_uuid' => "{$product->name} has no BOM with parts yet."]);
-        }
-        $warehouseId = DB::table('inv_warehouses')->where('is_default', true)->value('id') ?? DB::table('inv_warehouses')->orderBy('sort')->value('id');
 
-        $uuid = $this->guardWrite(function () use ($data, $product, $revisionId, $warehouseId, $request): string {
-            $id = (int) DB::table('prd_work_orders')->insertGetId([
-                'item_id' => $product->id, 'bom_revision_id' => $revisionId, 'quantity' => $data['quantity'],
-                'due_date' => $data['due_date'] ?? null, 'priority' => (int) $data['priority'], 'instructions' => $data['instructions'] ?? null,
-                'warehouse_id' => $warehouseId, 'created_by' => $request->user()->id,
-            ]);
-            $this->wo->sync($id);
-            $this->wo->event($id, 'created', (int) $request->user()->id, null, (string) $data['quantity']);
+        $uuid = $this->guardWrite(function () use ($data, $product, $request): string {
+            try {
+                $id = $this->wo->create((int) $product->id, (string) $data['quantity'], $data['due_date'] ?? null, (int) $data['priority'],
+                    $data['instructions'] ?? null, (int) $request->user()->id);
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(['item_uuid' => $e->errors()['general'][0] ?? 'No BOM.']);
+            }
 
             return (string) DB::table('prd_work_orders')->where('id', $id)->value('uuid');
         });

@@ -99,6 +99,32 @@ final class WoService
             ->each(fn ($id) => $this->sync((int) $id));
     }
 
+    /**
+     * New work order for a product with the current BOM revision (lines filled from the BOM).
+     * Throws a validation error when the product has no BOM with parts.
+     */
+    public function create(int $itemId, string $quantity, ?string $dueDate, int $priority, ?string $instructions, int $userId,
+        string $source = 'manual', ?string $sourceRef = null): int
+    {
+        $name = (string) DB::table('inv_items')->where('id', $itemId)->value('name');
+        $revisionId = DB::table('prd_bom_revisions as r')->join('prd_boms as b', 'b.id', '=', 'r.bom_id')
+            ->where('b.item_id', $itemId)->where('r.is_current', true)->value('r.id');
+        if ($revisionId === null || ! DB::table('prd_bom_lines')->where('revision_id', $revisionId)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['general' => "{$name} has no BOM with parts yet."]);
+        }
+        $warehouseId = DB::table('inv_warehouses')->where('is_default', true)->value('id') ?? DB::table('inv_warehouses')->orderBy('sort')->value('id');
+
+        $id = (int) DB::table('prd_work_orders')->insertGetId([
+            'item_id' => $itemId, 'bom_revision_id' => $revisionId, 'quantity' => $quantity, 'due_date' => $dueDate,
+            'priority' => $priority, 'instructions' => $instructions, 'warehouse_id' => $warehouseId, 'created_by' => $userId,
+            'source' => $source, 'source_ref' => $sourceRef,
+        ]);
+        $this->sync($id);
+        $this->event($id, 'created', $userId, $sourceRef ? "From {$sourceRef}" : null, $quantity);
+
+        return $id;
+    }
+
     public function event(int $woId, string $event, ?int $userId, ?string $note = null, ?string $quantity = null, ?int $stageId = null): void
     {
         DB::table('prd_wo_events')->insert([

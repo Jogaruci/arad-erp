@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Production\Http\Controllers\BomController;
 use Modules\Production\Http\Controllers\BomImportController;
+use Modules\Production\Http\Controllers\SalesOrderController;
 use Modules\Production\Http\Controllers\SettingsController;
 use Modules\Production\Http\Controllers\WorkOrderController;
 
@@ -54,6 +55,10 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     });
 
     Route::post('work-orders/{uuid}/cancel', [WorkOrderController::class, 'cancel'])->name('wos.cancel')->whereUuid('uuid')->middleware('can:production.wo.cancel');
+
+    Route::get('sales-orders', [SalesOrderController::class, 'index'])->name('sos.index')->middleware('can:production.so.view');
+    Route::post('sales-orders/{uuid}/approve', [SalesOrderController::class, 'approve'])->name('sos.approve')->whereUuid('uuid')->middleware('can:production.so.approve');
+    Route::post('sales-orders/{uuid}/convert', [SalesOrderController::class, 'convert'])->name('sos.convert')->whereUuid('uuid')->middleware('can:production.so.convert');
 
     Route::middleware('can:production.settings.manage')->group(function (): void {
         Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
