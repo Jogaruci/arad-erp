@@ -3,6 +3,7 @@ import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
+import WoSerials from '@/components/production/WoSerials.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
@@ -84,6 +85,7 @@ const props = defineProps<{
     } | null;
     can: {
         edit: boolean;
+        serials: boolean;
         skip: boolean;
         order: boolean;
         cancel: boolean;
@@ -413,6 +415,8 @@ const eventText: Record<string, string> = {
                 <span v-if="form.isDirty" class="text-sm text-amber-700">Unsaved changes</span>
                 <InputError :message="Object.values(form.errors)[0]" />
             </div>
+
+            <WoSerials :wo-uuid="wo.uuid" :can-manage="can.serials" />
 
             <div class="grid gap-4 lg:grid-cols-2">
                 <div class="space-y-3 rounded-xl border p-4">

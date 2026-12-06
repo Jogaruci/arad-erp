@@ -3,6 +3,7 @@ import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
+import SerialSettings from '@/components/production/SerialSettings.vue';
 import ItemPicker, { type PickedItem } from '@/components/production/ItemPicker.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -42,7 +43,16 @@ interface Revision {
 }
 
 const props = defineProps<{
-    product: { uuid: string; code: string; name: string; part_number: string | null; category: string | null; status: string; image: string | null };
+    product: {
+        uuid: string;
+        code: string;
+        name: string;
+        part_number: string | null;
+        category: string | null;
+        status: string;
+        image: string | null;
+        serial: { tracking: boolean; source: string; prefix: string | null; digits: number | null; count: number };
+    };
     bom: { uuid: string; is_eol: boolean; instructions: string | null; version: number } | null;
     revisions: Revision[];
     revisionId: number;
@@ -290,6 +300,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <Button v-if="can.edit" size="sm" :disabled="bomForm.processing || !bomForm.isDirty" @click="saveBom">Save instructions</Button>
                     </div>
                     <div class="space-y-4 rounded-xl border p-4">
+                        <SerialSettings :product-uuid="product.uuid" :serial="product.serial" :can-edit="can.edit" />
                         <Attachments
                             title="Files (for every work order)"
                             :files="files"

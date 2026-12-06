@@ -1,9 +1,12 @@
 <?php
 
+use App\Core\Http\Middleware\AuthenticateApiToken;
 use Illuminate\Support\Facades\Route;
 use Modules\Production\Http\Controllers\BomController;
 use Modules\Production\Http\Controllers\BomImportController;
+use Modules\Production\Http\Controllers\Api\SerialApiController;
 use Modules\Production\Http\Controllers\SalesOrderController;
+use Modules\Production\Http\Controllers\SerialController;
 use Modules\Production\Http\Controllers\SettingsController;
 use Modules\Production\Http\Controllers\WorkOrderController;
 
@@ -60,9 +63,26 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     Route::post('sales-orders/{uuid}/approve', [SalesOrderController::class, 'approve'])->name('sos.approve')->whereUuid('uuid')->middleware('can:production.so.approve');
     Route::post('sales-orders/{uuid}/convert', [SalesOrderController::class, 'convert'])->name('sos.convert')->whereUuid('uuid')->middleware('can:production.so.convert');
 
+    // serial numbers
+    Route::get('serials', [SerialController::class, 'index'])->name('serials.index')->middleware('can:production.serial.view');
+    Route::get('work-orders/{uuid}/serials', [SerialController::class, 'woIndex'])->name('wos.serials')->whereUuid('uuid')->middleware('can:production.wo.view');
+    Route::middleware('can:production.serial.manage')->group(function (): void {
+        Route::post('work-orders/{uuid}/serials', [SerialController::class, 'woAdd'])->name('wos.serials.add')->whereUuid('uuid');
+        Route::delete('work-orders/{uuid}/serials/{serial}', [SerialController::class, 'woRemove'])->name('wos.serials.remove')->whereUuid('uuid')->whereUuid('serial');
+        Route::post('work-orders/{uuid}/serials/skip', [SerialController::class, 'woSkip'])->name('wos.serials.skip')->whereUuid('uuid');
+    });
+    Route::put('boms/{uuid}/serial-settings', [SerialController::class, 'settings'])->name('boms.serials')->whereUuid('uuid')->middleware('can:production.bom.edit');
+
     Route::middleware('can:production.settings.manage')->group(function (): void {
         Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::put('settings', [SettingsController::class, 'tabs'])->name('settings.update');
         Route::put('settings/stages', [SettingsController::class, 'stages'])->name('settings.stages');
     });
+});
+
+// API v1 for other systems (Aster Data): token with the ability "serials.write", no session
+Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::class . ':serials.write', 'throttle:120,1'])->group(function (): void {
+    Route::get('work-orders', [SerialApiController::class, 'workOrder'])->name('work-orders.show');
+    Route::post('serials', [SerialApiController::class, 'store'])->name('serials.store');
+    Route::get('serials/{serial}', [SerialApiController::class, 'show'])->name('serials.show')->where('serial', '[A-Za-z0-9\\-_.\\/]+');
 });

@@ -1,5 +1,6 @@
 <?php
 
+use App\Core\Http\Controllers\ApiTokenController;
 use App\Core\Http\Controllers\CompanyController;
 use App\Core\Http\Controllers\CurrencyRateController;
 use App\Core\Http\Controllers\RoleController;
@@ -22,6 +23,9 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
         Route::post('company', [CompanyController::class, 'update'])->name('company.update');
         Route::get('currency-rates', [CurrencyRateController::class, 'index'])->name('currency-rates.index');
         Route::post('currency-rates', [CurrencyRateController::class, 'store'])->name('currency-rates.store');
+        Route::get('api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
+        Route::post('api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
+        Route::post('api-tokens/{id}/revoke', [ApiTokenController::class, 'revoke'])->name('api-tokens.revoke')->whereNumber('id');
     });
 
     Route::delete('roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy')->whereNumber('role')->middleware('can:core.role.manage');

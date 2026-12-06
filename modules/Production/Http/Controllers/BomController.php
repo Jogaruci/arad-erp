@@ -145,6 +145,9 @@ final class BomController extends Controller
                 'uuid' => $product->uuid, 'code' => $product->code, 'name' => $product->name, 'part_number' => $product->part_number,
                 'category' => $product->category, 'status' => $product->status,
                 'image' => $product->image_uuid ? route('inventory.files.show', [$product->image_uuid, 'large']) : null,
+                'serial' => ['tracking' => (bool) $product->serial_tracking, 'source' => $product->serial_source, 'prefix' => $product->serial_prefix,
+                    'digits' => $product->serial_digits !== null ? (int) $product->serial_digits : null,
+                    'count' => DB::table('prd_serials')->where('item_id', $product->id)->count()],
             ],
             'bom' => $bom ? ['uuid' => $bom->uuid, 'is_eol' => $bom->is_eol, 'instructions' => $bom->instructions, 'version' => $bom->version] : null,
             'revisions' => $revisions,
@@ -337,6 +340,7 @@ final class BomController extends Controller
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->where('i.uuid', $uuid)->whereNull('i.deleted_at')
             ->first(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.is_assembly', 'c.name as category',
+                'i.serial_tracking', 'i.serial_source', 'i.serial_prefix', 'i.serial_digits',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid')]);
         abort_if($p === null, 404);
 

@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Sales\Http\Controllers\CustomerController;
+use Modules\Sales\Http\Controllers\DeliveryController;
 use Modules\Sales\Http\Controllers\OrderController;
 use Modules\Sales\Http\Controllers\PriceController;
 
@@ -11,6 +12,21 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('orders/{uuid}', [OrderController::class, 'show'])->name('orders.show')->whereUuid('uuid');
         Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
         Route::get('prices', [PriceController::class, 'index'])->name('prices.index');
+        Route::get('deliveries', [DeliveryController::class, 'index'])->name('deliveries.index');
+        Route::get('deliveries/{uuid}', [DeliveryController::class, 'show'])->name('deliveries.show')->whereUuid('uuid');
+        Route::get('deliveries/{uuid}/print', [DeliveryController::class, 'print'])->name('deliveries.print')->whereUuid('uuid');
+        Route::get('deliveries/{uuid}/lines/{line}/serials', [DeliveryController::class, 'serials'])->name('deliveries.serials')->whereUuid('uuid')->whereNumber('line');
+    });
+
+    Route::middleware('can:sales.delivery.manage')->group(function (): void {
+        Route::post('deliveries', [DeliveryController::class, 'store'])->name('deliveries.store');
+        Route::get('deliveries/items/lookup', [DeliveryController::class, 'lookup'])->name('deliveries.lookup');
+        Route::put('deliveries/{uuid}', [DeliveryController::class, 'update'])->name('deliveries.update')->whereUuid('uuid');
+        Route::post('deliveries/{uuid}/lines/{line}/serials', [DeliveryController::class, 'addSerials'])->name('deliveries.serials.add')->whereUuid('uuid')->whereNumber('line');
+        Route::delete('deliveries/{uuid}/lines/{line}/serials/{serial}', [DeliveryController::class, 'removeSerial'])->name('deliveries.serials.remove')
+            ->whereUuid('uuid')->whereNumber('line')->whereUuid('serial');
+        Route::post('deliveries/{uuid}/ship', [DeliveryController::class, 'ship'])->name('deliveries.ship')->whereUuid('uuid');
+        Route::post('deliveries/{uuid}/cancel', [DeliveryController::class, 'cancel'])->name('deliveries.cancel')->whereUuid('uuid');
     });
 
     Route::middleware('can:sales.order.manage')->group(function (): void {

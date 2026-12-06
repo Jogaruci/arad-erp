@@ -16,6 +16,7 @@ return [
         'sales.order.manage' => ['Create and edit sales orders, send them to production, cancel them'],
         'sales.customer.manage' => ['Add and edit customers'],
         'sales.price.manage' => ['Edit the price list and customer categories', true],
+        'sales.delivery.manage' => ['Delivery notes: ship goods to customers, scan serial numbers'],
     ],
 
     'navigation' => [
@@ -26,11 +27,13 @@ return [
         'sales_manager' => [
             'name' => 'Sales Manager',
             'description' => 'Head of sales: everything in Sales.',
-            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage', 'inventory.item.view', 'inventory.stock.view'],
+            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage', 'inventory.item.view', 'inventory.stock.view',
+                'sales.delivery.manage', 'production.serial.view'],
         ],
         'sales' => [
             'name' => 'Sales',
-            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'inventory.item.view', 'inventory.stock.view'],
+            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'inventory.item.view', 'inventory.stock.view',
+                'sales.delivery.manage', 'production.serial.view'],
         ],
     ],
 

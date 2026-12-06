@@ -71,6 +71,7 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
                     <option value="">Any document</option>
                     <option value="work_order">Work orders</option>
                     <option value="receipt_note">Receipt notes</option>
+                    <option value="delivery_note">Delivery notes</option>
                     <option value="stock_count">Stock counts</option>
                     <option value="import">Import</option>
                 </select>

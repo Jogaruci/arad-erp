@@ -69,6 +69,12 @@ final class DocumentHtml
         $terms = '<h3>' . $e($doc['terms_title']) . '</h3><div class="txt">' . (trim((string) $doc['terms']) !== '' ? $nl($doc['terms']) : '-') . '</div>';
         $footer = $c['document_footer'] !== '' ? '<div class="footer">' . $nl($c['document_footer']) . '</div>' : '';
         $title = $e($doc['title']);
+        // "Ship to": our delivery address (purchase documents) or the customer's (delivery notes)
+        $ship = $doc['ship_to'] ?? null;
+        $shipName = $ship['name'] ?? ($c['delivery_name'] ?: $c['name']);
+        $shipAddress = $ship['address'] ?? ($c['delivery_address'] ?: $c['address']);
+        $shipGstin = $ship['gstin'] ?? ($c['delivery_gstin'] ?: $c['gstin']);
+        $shipAttn = $ship['attn'] ?? $c['delivery_attn'];
         $watermark = ! empty($doc['watermark']) ? '<div class="wm">' . $e($doc['watermark']) . '</div>' : '';
         $docName = $e(($doc['meta'][array_key_first($doc['meta'])] ?? '') . ' ' . $v->name);
 
@@ -133,12 +139,12 @@ h3 { margin: 6mm 0 1mm; font-size: 11pt; }
 TAX ID/GSTIN/VAT - {$e($v->tax_id)}
 
 ATTN: {$e($attn)}</div></td>
-  <td><div class="bh">Ship to</div><div class="bv"><b>{$e($c['delivery_name'] ?: $c['name'])}</b>
-{$e($c['delivery_address'] ?: $c['address'])}
+  <td><div class="bh">Ship to</div><div class="bv"><b>{$e($shipName)}</b>
+{$e($shipAddress)}
 
-GSTIN {$e($c['delivery_gstin'] ?: $c['gstin'])}
+GSTIN {$e($shipGstin)}
 
-ATTN: {$e($c['delivery_attn'])}</div></td>
+ATTN: {$e($shipAttn)}</div></td>
 </tr></table>
 <table class="box boxes3"><tr>{$boxes}</tr></table>
 <table class="lines"><thead><tr>{$head}</tr></thead>

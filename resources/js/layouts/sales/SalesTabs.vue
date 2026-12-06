@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, ReceiptText, Tags, Users } from 'lucide-vue-next';
+import { ClipboardList, ReceiptText, ScanBarcode, Tags, Truck, Users } from 'lucide-vue-next';
 
 const page = usePage();
 const tabs = [
     { title: 'Sales Orders', href: '/sales', icon: ClipboardList },
     { title: 'Customers', href: '/sales/customers', icon: Users },
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
+    { title: 'Delivery notes', href: '/sales/deliveries', icon: Truck },
+    { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode },
     { title: 'Invoices', href: null, icon: ReceiptText },
 ];
 const path = () => page.url.split('?')[0];

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, Inbox, ListTree, Settings } from 'lucide-vue-next';
+import { ClipboardList, Inbox, ListTree, ScanBarcode, Settings } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 const page = usePage();
@@ -12,6 +12,7 @@ const tabs = computed(() =>
         { title: 'BOM', href: '/production', icon: ListTree, show: can('production.bom.view') },
         { title: 'Sales Orders', href: '/production/sales-orders', icon: Inbox, show: can('production.so.view') },
         { title: 'Work Orders', href: '/production/work-orders', icon: ClipboardList, show: can('production.wo.view') },
+        { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode, show: can('production.serial.view') },
         { title: 'Settings', href: '/production/settings', icon: Settings, show: can('production.settings.manage') },
     ].filter((t) => t.show),
 );

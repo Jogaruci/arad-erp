@@ -28,15 +28,20 @@ final class SettingsController extends Controller
             'tabCategories' => collect($tabs)->filter(fn ($t) => $t['key'] !== 'others')->map(fn ($t) => (int) $t['key'])->values(),
             'stages' => DB::table('prd_stages')->orderBy('sort')->orderBy('id')->get(['id', 'name', 'sort', 'is_active', 'version']),
             'multiWarehouse' => WorkOrderController::multiWarehouse(),
+            'serialsRequired' => \Modules\Production\Services\SerialService::requiredOnDone(),
         ]);
     }
 
     public function tabs(Request $request): RedirectResponse
     {
-        $data = $request->validate(['categories' => ['array', 'max:6'], 'categories.*' => ['integer'], 'multi_warehouse' => ['required', 'boolean']]);
+        $data = $request->validate(['categories' => ['array', 'max:6'], 'categories.*' => ['integer'], 'multi_warehouse' => ['required', 'boolean'],
+            'serials_required' => ['nullable', 'boolean']]);
         $this->guardWrite(function () use ($data, $request): void {
             Settings::put('production', 'bom.tab_categories', array_values(array_map('intval', $data['categories'] ?? [])), (int) $request->user()->id);
             Settings::put('production', 'multi_warehouse', (bool) $data['multi_warehouse'], (int) $request->user()->id);
+            if (array_key_exists('serials_required', $data)) {
+                Settings::put('production', 'serials.require_on_done', (bool) $data['serials_required'], (int) $request->user()->id);
+            }
         });
 
         return back()->with('success', 'Settings saved.');

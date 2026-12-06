@@ -180,6 +180,7 @@ final class WorkOrderController extends Controller
                 'delete' => (bool) $user->is_super_admin && ! $started && $wo->status !== 'done',
                 'files' => $user->can('production.wo.create') && ! in_array($wo->status, ['done', 'cancelled'], true),
                 'price' => $user->can('inventory.price.view'),
+                'serials' => $user->can('production.serial.manage') && $wo->status !== 'cancelled',
             ],
         ]);
     }
@@ -337,6 +338,7 @@ final class WorkOrderController extends Controller
         $wo = $this->find($uuid);
         $this->guardWrite(function () use ($uuid, $data, $request): void {
             $wo = $this->locked($uuid, (int) $data['version'], ['in_production']);
+            app(\Modules\Production\Services\SerialService::class)->checkForCompletion($wo, (float) $data['quantity']);
             $this->stock->complete($wo, (float) $data['quantity'], (bool) $data['final'], (string) ($data['rest'] ?? 'scrap'), (int) $request->user()->id, $data['note'] ?? null);
         });
 

@@ -29,6 +29,7 @@ return [
         ['title' => 'Users', 'href' => '/admin/users', 'icon' => 'Users', 'permission' => 'core.user.view', 'group' => 'Administration'],
         ['title' => 'Company', 'href' => '/admin/company', 'icon' => 'Building2', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'Currency rates', 'href' => '/admin/currency-rates', 'icon' => 'Coins', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
+        ['title' => 'API tokens', 'href' => '/admin/api-tokens', 'icon' => 'KeyRound', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'Roles & Permissions', 'href' => '/admin/roles', 'icon' => 'ShieldCheck', 'permission' => 'core.role.view', 'group' => 'Administration'],
     ],
 

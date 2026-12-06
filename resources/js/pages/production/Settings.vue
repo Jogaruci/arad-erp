@@ -12,6 +12,7 @@ const props = defineProps<{
     tabCategories: number[];
     stages: { id: number; name: string; sort: number; is_active: boolean; version: number }[];
     multiWarehouse: boolean;
+    serialsRequired: boolean;
 }>();
 
 const breadcrumbs = [
@@ -19,7 +20,7 @@ const breadcrumbs = [
     { title: 'Settings', href: '/production/settings' },
 ];
 
-const tabsForm = useForm({ categories: [...props.tabCategories], multi_warehouse: props.multiWarehouse });
+const tabsForm = useForm({ categories: [...props.tabCategories], multi_warehouse: props.multiWarehouse, serials_required: props.serialsRequired });
 const saveTabs = () => tabsForm.put(route('production.settings.update'), { preserveScroll: true });
 
 const stagesForm = useForm({ stages: props.stages.map((s) => ({ id: s.id as number | null, name: s.name, is_active: s.is_active })) });
@@ -57,6 +58,10 @@ const saveStages = () => stagesForm.put(route('production.settings.stages'), { p
                     <label class="flex items-center gap-2 text-sm">
                         <input v-model="tabsForm.multi_warehouse" type="checkbox" class="size-4" />
                         Several warehouses in production (show the warehouse choice in work orders; off = always the main warehouse)
+                    </label>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input v-model="tabsForm.serials_required" type="checkbox" class="size-4" />
+                        Require serial numbers before “Done” (products with serial numbers on; a WO can switch them off) – leave off while starting with the system
                     </label>
                     <Button :disabled="tabsForm.processing" @click="saveTabs">Save</Button>
                 </section>
