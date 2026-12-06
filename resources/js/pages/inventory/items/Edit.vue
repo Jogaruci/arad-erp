@@ -244,42 +244,71 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
             <FlashMessage />
             <p v-if="rawErrors" class="text-sm text-red-600">Some technical attributes are not valid – see below.</p>
 
-            <!-- category -->
-            <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div class="grid gap-2">
-                    <Label for="section">Section</Label>
-                    <select id="section" v-model="sectionId" :class="selectClass" @change="form.category_id = null">
-                        <option v-for="s in sections" :key="s.id" :value="s.id">{{ s.name }}</option>
-                    </select>
+            <!-- category + name on the left, photo on the right -->
+            <div class="grid gap-6 lg:grid-cols-[1fr_200px]">
+                <div class="space-y-4">
+                    <!-- category -->
+                    <section class="grid gap-4 sm:grid-cols-2">
+                        <div class="grid gap-2">
+                            <Label for="section">Section</Label>
+                            <select id="section" v-model="sectionId" :class="selectClass" @change="form.category_id = null">
+                                <option v-for="s in sections" :key="s.id" :value="s.id">{{ s.name }}</option>
+                            </select>
+                        </div>
+                        <div class="grid gap-2">
+                            <Label for="category">Category</Label>
+                            <select id="category" v-model="form.category_id" :class="selectClass" required>
+                                <option :value="null" disabled>Choose a category…</option>
+                                <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '   '.repeat(c.level) }}{{ c.name }}</option>
+                            </select>
+                            <InputError :message="form.errors.category_id" />
+                        </div>
+                    </section>
+
+                    <template v-if="form.category_id && schema">
+                        <!-- name -->
+                        <section class="space-y-2">
+                            <div class="flex items-center justify-between">
+                                <Label for="name">Name</Label>
+                                <label v-if="schema.name_template" class="flex items-center gap-2 text-sm">
+                                    <input v-model="form.name_is_auto" type="checkbox" :class="checkboxClass" /> <Wand2 class="size-4" /> Build the name from attributes
+                                </label>
+                            </div>
+                            <div v-if="autoName" class="flex h-10 items-center rounded-md border border-dashed bg-muted px-3 text-sm">
+                                <span v-if="preview" class="font-medium">{{ preview }}</span>
+                                <span v-else class="text-muted-foreground">Fill in the attributes below…</span>
+                                <span class="ml-auto font-mono text-xs text-muted-foreground">{{ schema.name_template }}</span>
+                            </div>
+                            <Input v-else id="name" v-model="form.name" required />
+                            <InputError :message="form.errors.name" />
+                        </section>
+                    </template>
                 </div>
-                <div class="grid gap-2">
-                    <Label for="category">Category</Label>
-                    <select id="category" v-model="form.category_id" :class="selectClass" required>
-                        <option :value="null" disabled>Choose a category…</option>
-                        <option v-for="c in sectionCategories" :key="c.id" :value="c.id">{{ '   '.repeat(c.level) }}{{ c.name }}</option>
-                    </select>
-                    <InputError :message="form.errors.category_id" />
-                </div>
-            </section>
+                <template v-if="form.category_id && schema">
+                    <div class="space-y-2">
+                        <Label>Photo (square)</Label>
+                        <div class="flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted">
+                            <img v-if="imagePreview" :src="imagePreview" alt="" class="size-full object-cover" />
+                            <img v-else-if="showsDefault" :src="item?.default_image ?? undefined" alt="" class="size-full object-cover opacity-70" />
+                            <ImageOff v-else class="size-8 text-muted-foreground" />
+                        </div>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" class="text-xs" @change="onImage" />
+                        <button v-if="imagePreview" type="button" class="text-xs text-red-600 underline" @click="removeImage">Remove photo</button>
+                        <p v-if="showsDefault" class="text-xs text-muted-foreground">Default photo of package {{ item?.package }}. Upload a photo to replace it for this item only.</p>
+                        <p class="text-xs text-muted-foreground">JPEG/PNG/WebP up to 10 MB; cropped to a square automatically.</p>
+                        <div v-if="item?.image && item?.package && can('inventory.settings.manage') && !form.image" class="space-y-1 rounded border p-2">
+                            <div class="text-xs font-medium">Use this photo as default for {{ item.package }} in</div>
+                            <select v-model="defaultCategoryId" class="h-8 w-full rounded border border-input bg-background px-1 text-xs">
+                                <option v-for="c in item.category_chain" :key="c.id" :value="c.id">{{ c.name }}</option>
+                            </select>
+                            <Button type="button" size="sm" variant="outline" class="w-full" @click="useAsDefault">Set as default photo</Button>
+                        </div>
+                        <InputError :message="form.errors.image" />
+                    </div>
+                </template>
+            </div>
 
             <template v-if="form.category_id && schema">
-                <!-- name -->
-                <section class="space-y-2">
-                    <div class="flex items-center justify-between">
-                        <Label for="name">Name</Label>
-                        <label v-if="schema.name_template" class="flex items-center gap-2 text-sm">
-                            <input v-model="form.name_is_auto" type="checkbox" :class="checkboxClass" /> <Wand2 class="size-4" /> Build the name from attributes
-                        </label>
-                    </div>
-                    <div v-if="autoName" class="flex h-10 items-center rounded-md border border-dashed bg-muted px-3 text-sm">
-                        <span v-if="preview" class="font-medium">{{ preview }}</span>
-                        <span v-else class="text-muted-foreground">Fill in the attributes below…</span>
-                        <span class="ml-auto font-mono text-xs text-muted-foreground">{{ schema.name_template }}</span>
-                    </div>
-                    <Input v-else id="name" v-model="form.name" required />
-                    <InputError :message="form.errors.name" />
-                </section>
-
                 <!-- technical attributes -->
                 <section v-if="schema.attributes.length" class="space-y-3">
                     <h3 class="text-lg font-medium">Technical attributes</h3>
@@ -453,8 +482,8 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                     </div>
                 </section>
 
-                <!-- texts and image -->
-                <section class="grid gap-6 lg:grid-cols-[1fr_220px]">
+                <!-- texts -->
+                <section>
                     <div class="space-y-4">
                         <div v-if="show('description')" class="grid gap-2">
                             <Label>Description</Label>
@@ -464,26 +493,6 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                             <Label>Comment</Label>
                             <textarea v-model="form.comment" rows="4" :class="fieldClass"></textarea>
                         </div>
-                    </div>
-                    <div class="space-y-2">
-                        <Label>Photo (square)</Label>
-                        <div class="flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted">
-                            <img v-if="imagePreview" :src="imagePreview" alt="" class="size-full object-cover" />
-                            <img v-else-if="showsDefault" :src="item?.default_image ?? undefined" alt="" class="size-full object-cover opacity-70" />
-                            <ImageOff v-else class="size-8 text-muted-foreground" />
-                        </div>
-                        <input type="file" accept="image/jpeg,image/png,image/webp" class="text-xs" @change="onImage" />
-                        <button v-if="imagePreview" type="button" class="text-xs text-red-600 underline" @click="removeImage">Remove photo</button>
-                        <p v-if="showsDefault" class="text-xs text-muted-foreground">Default photo of package {{ item?.package }}. Upload a photo to replace it for this item only.</p>
-                        <p class="text-xs text-muted-foreground">JPEG/PNG/WebP up to 10 MB; cropped to a square automatically.</p>
-                        <div v-if="item?.image && item?.package && can('inventory.settings.manage') && !form.image" class="space-y-1 rounded border p-2">
-                            <div class="text-xs font-medium">Use this photo as default for {{ item.package }} in</div>
-                            <select v-model="defaultCategoryId" class="h-8 w-full rounded border border-input bg-background px-1 text-xs">
-                                <option v-for="c in item.category_chain" :key="c.id" :value="c.id">{{ c.name }}</option>
-                            </select>
-                            <Button type="button" size="sm" variant="outline" class="w-full" @click="useAsDefault">Set as default photo</Button>
-                        </div>
-                        <InputError :message="form.errors.image" />
                     </div>
                 </section>
 
