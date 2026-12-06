@@ -77,6 +77,15 @@ final class BomController extends Controller
     {
         $f = $request->validate(['tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'string', 'max:5']]);
         $f['eol'] = $request->boolean('eol');
+        // remember the last tab (and "Show EOL") until changed: coming back to the list keeps it
+        $session = $request->session();
+        if ($request->has('tab')) {
+            $session->put('production.bom.tab', (string) $f['tab']);
+            $session->put('production.bom.eol', $f['eol']);
+        } else {
+            $f['tab'] = $session->get('production.bom.tab');
+            $f['eol'] = (bool) $session->get('production.bom.eol', false);
+        }
         $tabs = self::tabs();
         $tab = collect($tabs)->firstWhere('key', $f['tab'] ?? '') ?? $tabs[0];
 
