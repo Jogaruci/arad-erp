@@ -61,11 +61,12 @@ final class BomImportController extends Controller
                 'manufacturer' => $m->manufacturer, 'unit_code' => $m->unit_code]
             : null;
 
-        $preview = array_map(fn ($l) => $l + [
+        // array_merge: the matched substitutes must REPLACE the parsed ones (the + operator would keep the old key)
+        $preview = array_map(fn ($l) => array_merge($l, [
             'item' => $item($l['part_number']),
             'hint' => $item($l['part_number']) ? null : self::hint($l['part_number']),
-            'substitutes' => array_map(fn ($s) => $s + ['item' => $item($s['part_number'])], $l['substitutes']),
-        ], $lines);
+            'substitutes' => array_map(fn ($s) => array_merge($s, ['item' => $item($s['part_number'])]), $l['substitutes']),
+        ]), $lines);
 
         return response()->json(['preview' => $preview, 'fileName' => $file->getClientOriginalName()]);
     }
