@@ -8,7 +8,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { ArrowLeft, Ban, Check, FileDown, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
+import { ArrowLeft, Ban, Check, FileDown, PackageCheck, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -56,6 +56,8 @@ const props = defineProps<{
         vendor: { id: number; name: string; country: string; email: string | null; phone: string | null };
     };
     lines: Line[];
+    receipts: { uuid: string; number: string; status: string; confirmed_at: string | null }[];
+    returns: { uuid: string; number: string; status: string }[];
     events: { event: string; note: string | null; created_at: string; user: string | null }[];
     statuses: Record<string, string>;
     currencies: string[];
@@ -70,6 +72,8 @@ const props = defineProps<{
         delete: boolean;
         approver: boolean;
         resetsApproval: boolean;
+        receive: boolean;
+        close: boolean;
     };
 }>();
 
@@ -166,6 +170,14 @@ function reject() {
     const note = prompt('Why is it returned? (optional)');
     if (note !== null) action('reject', null, { note });
 }
+function receive() {
+    if (form.isDirty && !confirm('There are unsaved changes. Continue without saving them?')) return;
+    router.post(route('purchase.receipts.store'), { po_uuid: props.po.uuid });
+}
+function closePo() {
+    const reason = prompt('Close this PO? Nothing more is expected from the vendor; the rest is no longer “on order”. Reason (optional):');
+    if (reason !== null) action('close', null, { reason });
+}
 function destroy() {
     if (confirm(`Delete the draft ${props.po.number}?`)) router.delete(route('purchase.pos.destroy', props.po.uuid));
 }
@@ -182,7 +194,11 @@ const EVENTS: Record<string, string> = {
     sent: 'Sent to vendor',
     draft: 'Back to draft',
     cancelled: 'Cancelled',
+    received: 'Goods received',
+    closed: 'Closed',
 };
+const RN_STATUS: Record<string, string> = { draft: 'draft', checking: 'waiting for check', confirmed: 'received', cancelled: 'cancelled' };
+const showReceived = computed(() => ['partial', 'received', 'closed'].includes(props.po.status) || props.lines.some((l) => Number(l.received_quantity) > 0));
 const statusClass: Record<string, string> = {
     draft: 'bg-muted text-foreground',
     pending_approval: 'bg-amber-100 text-amber-800',
@@ -229,6 +245,14 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                         <template v-if="po.sent_at"> · sent {{ dt(po.sent_at) }}</template>
                     </div>
                     <div v-if="po.cancel_reason" class="mt-1 text-sm text-destructive">Cancelled: {{ po.cancel_reason }}</div>
+                    <div v-if="receipts.length || returns.length" class="mt-1 flex flex-wrap gap-x-3 text-sm">
+                        <Link v-for="r in receipts" :key="r.uuid" :href="route('purchase.receipts.show', r.uuid)" class="text-primary hover:underline">
+                            {{ r.number }} <span class="text-xs text-muted-foreground">({{ RN_STATUS[r.status] }})</span>
+                        </Link>
+                        <Link v-for="r in returns" :key="r.uuid" :href="route('purchase.returns.show', r.uuid)" class="text-destructive hover:underline">
+                            {{ r.number }} <span class="text-xs">(return, {{ r.status }})</span>
+                        </Link>
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <Button variant="outline" as-child>
@@ -238,6 +262,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <Button v-if="can.approve" @click="action('approve', 'Approve this PO? Its prices become the purchase prices of the items.')"><Check /> Approve</Button>
                     <Button v-if="can.reject" variant="outline" @click="reject"><Undo2 /> Return to draft</Button>
                     <Button v-if="can.send" @click="action('send', 'Mark this PO as sent to the vendor?')"><Send /> Mark as sent</Button>
+                    <Button v-if="can.receive" variant="secondary" @click="receive"><PackageCheck /> Receive goods (RN)</Button>
+                    <Button v-if="can.close" variant="ghost" @click="closePo">Close PO</Button>
                     <Button v-if="can.draft && !can.reject" variant="ghost" @click="action('draft', 'Back to draft? The approval is removed.')">Back to draft</Button>
                     <Button v-if="can.delete" variant="ghost" size="icon" title="Delete draft" @click="destroy"><Trash2 /></Button>
                     <Button v-else-if="can.cancel" variant="ghost" @click="cancel"><Ban /> Cancel PO</Button>
@@ -267,6 +293,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             <th class="px-3 py-2 text-right">Shortage</th>
                             <th class="px-3 py-2 text-right">Package / MOQ</th>
                             <th class="w-32 px-3 py-2 text-right">Quantity</th>
+                            <th v-if="showReceived" class="px-3 py-2 text-right">Received</th>
                             <th class="w-36 px-3 py-2 text-right">Unit price {{ form.currency_code }}</th>
                             <th class="w-32 px-3 py-2 text-right">Ext. price</th>
                             <th class="w-10 px-1 py-2"></th>
@@ -310,6 +337,15 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                     <span class="text-xs">{{ l.unit }}</span>
                                 </div>
                             </td>
+                            <td
+                                v-if="showReceived"
+                                :class="[
+                                    'whitespace-nowrap px-3 py-1.5 text-right',
+                                    Number(l.received_quantity) >= Number(l.quantity) ? 'text-green-700' : 'text-amber-700',
+                                ]"
+                            >
+                                {{ l.received_quantity ?? 0 }}
+                            </td>
                             <td class="px-3 py-1.5 text-right">
                                 <input
                                     v-model="l.unit_price"
@@ -332,17 +368,17 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             </td>
                         </tr>
                         <tr v-if="!form.lines.length">
-                            <td colspan="10" class="px-3 py-6 text-center text-muted-foreground">No lines yet.</td>
+                            <td :colspan="showReceived ? 11 : 10" class="px-3 py-6 text-center text-muted-foreground">No lines yet.</td>
                         </tr>
                     </tbody>
                     <tfoot>
                         <tr class="bg-muted/40">
-                            <td colspan="8" class="px-3 py-1.5 text-right">Subtotal</td>
+                            <td :colspan="showReceived ? 9 : 8" class="px-3 py-1.5 text-right">Subtotal</td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ money(subtotal) }}</td>
                             <td></td>
                         </tr>
                         <tr class="bg-muted/40">
-                            <td colspan="8" class="px-3 py-1.5 text-right">Shipping / freight</td>
+                            <td :colspan="showReceived ? 9 : 8" class="px-3 py-1.5 text-right">Shipping / freight</td>
                             <td class="px-3 py-1.5 text-right">
                                 <input
                                     v-model="form.shipping_cost"
@@ -356,7 +392,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             <td></td>
                         </tr>
                         <tr class="bg-muted/60 font-semibold">
-                            <td colspan="6" class="px-3 py-2">
+                            <td :colspan="showReceived ? 7 : 6" class="px-3 py-2">
                                 {{ form.lines.length }} line(s)<span v-if="noPrice" class="font-normal text-amber-700"> · {{ noPrice }} without price</span>
                             </td>
                             <td colspan="2" class="px-3 py-2 text-right">Total (net, {{ form.tax_note || 'Exclusive' }} of tax)</td>

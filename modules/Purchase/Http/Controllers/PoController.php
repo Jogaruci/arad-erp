@@ -135,6 +135,8 @@ final class PoController extends Controller
                     ->first(['id', 'name', 'country', 'email', 'phone', 'currency_code', 'payment_terms', 'shipping_mode', 'freight_by']),
             ],
             'lines' => $this->lines((int) $po->id),
+            'receipts' => DB::table('pur_receipts')->where('po_id', $po->id)->orderBy('id')->get(['uuid', 'number', 'status', 'confirmed_at']),
+            'returns' => DB::table('pur_returns')->where('po_id', $po->id)->orderBy('id')->get(['uuid', 'number', 'status']),
             'events' => DB::table('pur_po_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.po_id', $po->id)
                 ->orderByDesc('e.id')->limit(50)->get(['e.event', 'e.note', 'e.created_at', 'u.name as user']),
             'statuses' => PoService::STATUSES,
@@ -148,6 +150,8 @@ final class PoController extends Controller
                 'draft' => $canCreate && in_array($po->status, ['pending_approval', 'approved'], true),
                 'cancel' => ($canCreate && in_array($po->status, ['draft', 'pending_approval', 'approved'], true)) || ($canApprove && $po->status === 'sent'),
                 'delete' => $canCreate && $po->status === 'draft',
+                'receive' => $canCreate && in_array($po->status, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, true),
+                'close' => $canCreate && in_array($po->status, ['sent', 'partial'], true),
                 'approver' => $canApprove,
                 // a change by someone without approval right takes back the approval
                 'resetsApproval' => ! $canApprove && in_array($po->status, ['pending_approval', 'approved', 'sent'], true),
@@ -312,6 +316,23 @@ final class PoController extends Controller
         });
 
         return back()->with('success', "{$po->number} cancelled.");
+    }
+
+    /** Nothing more will come: the rest is no longer "on order". */
+    public function close(Request $request, string $uuid): RedirectResponse
+    {
+        $po = $this->find($uuid);
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        $this->expect($po, ['sent', 'partial'], (int) $request->input('version'));
+        if (DB::table('pur_receipts')->where('po_id', $po->id)->whereIn('status', ['draft', 'checking'])->exists()) {
+            throw ValidationException::withMessages(['general' => 'There is an open receipt note for this PO. Confirm or cancel it first.']);
+        }
+        $this->guardWrite(function () use ($po, $request, $data): void {
+            $this->updateVersioned('pur_pos', (int) $po->id, (int) $po->version, ['status' => 'closed', 'updated_at' => now()]);
+            $this->po->event((int) $po->id, 'closed', $data['reason'] ?? null, $request->user()->id);
+        });
+
+        return back()->with('success', "{$po->number} closed. The rest is no longer counted as on order.");
     }
 
     public function destroy(string $uuid): RedirectResponse

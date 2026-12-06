@@ -44,6 +44,10 @@ return [
             'name' => 'Production',
             'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm'],
         ],
+        'production_manager' => [
+            'name' => 'Production Manager',
+            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm'],
+        ],
     ],
 
     'settings' => [

@@ -10,8 +10,8 @@ const tabs = [
     { title: 'Requests', href: '/purchase/requests', icon: ClipboardList },
     { title: 'RFQ List', href: '/purchase/rfqs', icon: FileQuestion },
     { title: 'PO List', href: '/purchase/pos', icon: FileText },
-    { title: 'Receipt Notes', href: null, icon: PackageCheck },
-    { title: 'Returns', href: null, icon: Undo2 },
+    { title: 'Receipt Notes', href: '/purchase/receipts', icon: PackageCheck },
+    { title: 'Returns', href: '/purchase/returns', icon: Undo2 },
     { title: 'Invoices', href: null, icon: ReceiptText },
     { title: 'Vendors', href: '/purchase/vendors', icon: Truck },
 ];

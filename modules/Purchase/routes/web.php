@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\Route;
 use Modules\Purchase\Http\Controllers\DeficitController;
 use Modules\Purchase\Http\Controllers\MinStockController;
 use Modules\Purchase\Http\Controllers\PoController;
+use Modules\Purchase\Http\Controllers\ReceiptController;
+use Modules\Purchase\Http\Controllers\ReturnController;
 use Modules\Purchase\Http\Controllers\RequestController;
 use Modules\Purchase\Http\Controllers\RfqController;
 use Modules\Purchase\Http\Controllers\VendorController;
@@ -23,6 +25,16 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::get('pos', [PoController::class, 'index'])->name('pos.index');
         Route::get('pos/{uuid}', [PoController::class, 'show'])->name('pos.show')->whereUuid('uuid');
         Route::get('pos/{uuid}/print', [PoController::class, 'print'])->name('pos.print')->whereUuid('uuid');
+        Route::get('receipts', [ReceiptController::class, 'index'])->name('receipts.index');
+        Route::get('receipts/{uuid}', [ReceiptController::class, 'show'])->name('receipts.show')->whereUuid('uuid');
+        Route::get('receipts/{uuid}/print', [ReceiptController::class, 'print'])->name('receipts.print')->whereUuid('uuid');
+        Route::get('returns', [ReturnController::class, 'index'])->name('returns.index');
+        Route::get('returns/{uuid}', [ReturnController::class, 'show'])->name('returns.show')->whereUuid('uuid');
+        Route::get('returns/{uuid}/print', [ReturnController::class, 'print'])->name('returns.print')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:purchase.receipt.confirm')->group(function (): void {
+        Route::post('receipts/{uuid}/confirm', [ReceiptController::class, 'confirm'])->name('receipts.confirm')->whereUuid('uuid');
     });
 
     Route::middleware('can:purchase.po.create')->group(function (): void {
@@ -35,6 +47,18 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('pos/{uuid}/draft', [PoController::class, 'backToDraft'])->name('pos.draft')->whereUuid('uuid');
         Route::post('pos/{uuid}/cancel', [PoController::class, 'cancel'])->name('pos.cancel')->whereUuid('uuid');
         Route::delete('pos/{uuid}', [PoController::class, 'destroy'])->name('pos.destroy')->whereUuid('uuid');
+        Route::post('pos/{uuid}/close', [PoController::class, 'close'])->name('pos.close')->whereUuid('uuid');
+
+        Route::post('receipts', [ReceiptController::class, 'store'])->name('receipts.store');
+        Route::put('receipts/{uuid}', [ReceiptController::class, 'update'])->name('receipts.update')->whereUuid('uuid');
+        Route::post('receipts/{uuid}/send', [ReceiptController::class, 'send'])->name('receipts.send')->whereUuid('uuid');
+        Route::post('receipts/{uuid}/draft', [ReceiptController::class, 'backToDraft'])->name('receipts.draft')->whereUuid('uuid');
+        Route::post('receipts/{uuid}/cancel', [ReceiptController::class, 'cancel'])->name('receipts.cancel')->whereUuid('uuid');
+
+        Route::put('returns/{uuid}', [ReturnController::class, 'update'])->name('returns.update')->whereUuid('uuid');
+        Route::post('returns/{uuid}/send', [ReturnController::class, 'send'])->name('returns.send')->whereUuid('uuid');
+        Route::post('returns/{uuid}/close', [ReturnController::class, 'close'])->name('returns.close')->whereUuid('uuid');
+        Route::post('returns/{uuid}/cancel', [ReturnController::class, 'cancel'])->name('returns.cancel')->whereUuid('uuid');
     });
 
     Route::middleware('can:purchase.po.approve')->group(function (): void {

@@ -43,6 +43,7 @@ final class MovementController extends Controller
             ->join('inv_warehouses as w', 'w.id', '=', 'mv.warehouse_id')
             ->leftJoin('users as u', 'u.id', '=', 'mv.user_id')
             ->leftJoin('prd_work_orders as wo', fn ($j) => $j->on('wo.id', '=', 'mv.reference_id')->where('mv.reference_type', '=', 'work_order'))
+            ->leftJoin('pur_receipts as rn', fn ($j) => $j->on('rn.id', '=', 'mv.reference_id')->where('mv.reference_type', '=', 'receipt_note'))
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id');
 
         $words = preg_split('/\s+/u', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -81,7 +82,7 @@ final class MovementController extends Controller
             ->get([
                 'mv.id', 'mv.quantity', 'mv.movement_type', 'mv.reference_type', 'mv.note', 'mv.occurred_at',
                 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'w.code as warehouse', 'u.name as user',
-                'wo.uuid as wo_uuid', 'wo.number as wo_number',
+                'wo.uuid as wo_uuid', 'wo.number as wo_number', 'rn.uuid as rn_uuid', 'rn.number as rn_number',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
             ]);
         $hasMore = $rows->count() > self::PAGE;
@@ -99,7 +100,8 @@ final class MovementController extends Controller
                 $q = (string) $r->quantity;
                 $r->quantity = str_contains($q, '.') ? rtrim(rtrim($q, '0'), '.') : $q;
                 $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;
-                $r->link = $r->wo_uuid ? ['label' => $r->wo_number, 'url' => route('production.wos.show', $r->wo_uuid)] : null;
+                $r->link = $r->wo_uuid ? ['label' => $r->wo_number, 'url' => route('production.wos.show', $r->wo_uuid)]
+                    : ($r->rn_uuid ? ['label' => $r->rn_number, 'url' => route('purchase.receipts.show', $r->rn_uuid)] : null);
                 unset($r->image_uuid, $r->wo_uuid, $r->wo_number);
 
                 return $r;
