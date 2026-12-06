@@ -66,13 +66,16 @@ const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
 <template>
     <AppLayout :breadcrumbs="breadcrumbs">
         <Head title="Currency rates" />
-        <div class="max-w-4xl space-y-6 px-4 py-6">
+        <!-- in Finance: the tab bar stays at the top, full width, as on the other Finance pages -->
+        <div v-if="finance" class="px-4 pt-4">
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><FinanceTabs /></div>
+        </div>
+        <div :class="['max-w-4xl space-y-6 px-4', finance ? 'py-4' : 'py-6']">
             <Heading
                 title="Currency rates"
                 description="Rates for internal calculations (cost price, comparing offers): how many INR is 1 unit of the currency. Documents keep their own currency."
             />
             <FlashMessage />
-            <div v-if="finance" class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><FinanceTabs /></div>
 
             <div class="grid gap-3 sm:grid-cols-3">
                 <div v-for="c in currencies" :key="c.code" class="rounded-lg border p-4">
