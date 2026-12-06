@@ -25,6 +25,7 @@ interface Line {
     shortage: string | null;
     moq: string | null;
     supplier_part_number: string | null;
+    thumb: string | null;
 }
 
 const props = defineProps<{
@@ -153,6 +154,7 @@ const statusClass: Record<string, string> = {
                                 />
                             </th>
                             <th class="w-8 px-1 py-2">#</th>
+                            <th class="w-12 px-1 py-2">Photo</th>
                             <th class="px-3 py-2">Product</th>
                             <th class="px-3 py-2">Manufacturer</th>
                             <th class="px-3 py-2 text-right">Shortage</th>
@@ -169,6 +171,10 @@ const statusClass: Record<string, string> = {
                                 <input v-model="l.is_selected" type="checkbox" class="size-4 accent-[hsl(var(--primary))]" :disabled="!can.edit" title="Goes to the PO" />
                             </td>
                             <td class="px-1 py-1.5">{{ i + 1 }}</td>
+                            <td class="px-1 py-1">
+                                <img v-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                <div v-else class="size-9 rounded border bg-muted"></div>
+                            </td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ l.part_number || l.name }}</div>
                                 <div class="text-xs text-muted-foreground">
@@ -211,12 +217,12 @@ const statusClass: Record<string, string> = {
                             </td>
                         </tr>
                         <tr v-if="!form.lines.length">
-                            <td colspan="10" class="px-3 py-6 text-center text-muted-foreground">No items.</td>
+                            <td colspan="11" class="px-3 py-6 text-center text-muted-foreground">No items.</td>
                         </tr>
                     </tbody>
                     <tfoot>
                         <tr class="bg-muted/60 font-semibold">
-                            <td colspan="6" class="px-3 py-2">
+                            <td colspan="7" class="px-3 py-2">
                                 {{ selectedCount }} of {{ form.lines.length }} selected for the PO
                                 <span v-if="missingPrice" class="font-normal text-amber-700"> · {{ missingPrice }} without price</span>
                             </td>

@@ -39,6 +39,12 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
         Route::delete('work-orders/{uuid}', [WorkOrderController::class, 'destroy'])->name('wos.destroy')->whereUuid('uuid');      // Super Admin
     });
 
+    Route::middleware('can:production.wo.execute')->group(function (): void {
+        Route::post('work-orders/{uuid}/start', [WorkOrderController::class, 'start'])->name('wos.start')->whereUuid('uuid');
+        Route::post('work-orders/{uuid}/stage', [WorkOrderController::class, 'stage'])->name('wos.stage')->whereUuid('uuid');
+        Route::post('work-orders/{uuid}/complete', [WorkOrderController::class, 'complete'])->name('wos.complete')->whereUuid('uuid');
+    });
+
     Route::middleware('can:production.wo.create')->group(function (): void {
         Route::post('work-orders', [WorkOrderController::class, 'store'])->name('wos.store');
         Route::post('work-orders/{uuid}/order-parts', [WorkOrderController::class, 'orderParts'])->name('wos.order')->whereUuid('uuid');

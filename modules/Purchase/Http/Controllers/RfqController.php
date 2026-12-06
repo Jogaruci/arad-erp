@@ -235,17 +235,21 @@ final class RfqController extends Controller
             ->join('inv_items as i', 'i.id', '=', 'rl.item_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('pur_deficit as d', 'd.item_id', '=', 'i.id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->join('pur_rfqs as r', 'r.id', '=', 'rl.rfq_id')
             ->where('rl.rfq_id', $rfqId)
             ->orderBy('rl.sort')->orderBy('rl.id')
             ->get(['rl.id', 'rl.quantity', 'rl.unit_price', 'rl.is_selected', 'rl.note', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number',
                 'i.unit_code as unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
+                DB::raw(\Modules\Purchase\Services\Demand::thumbSql() . ' AS image_uuid'),
                 DB::raw('(SELECT max(moq) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS moq'),
                 DB::raw('(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS supplier_part_number')])
             ->map(function ($l) {
                 foreach (['quantity', 'unit_price', 'pack_quantity', 'shortage', 'moq'] as $k) {
                     $l->{$k} = Num::plain($l->{$k});
                 }
+                $l->thumb = \Modules\Purchase\Services\Demand::thumb($l->image_uuid);
+                unset($l->image_uuid);
 
                 return $l;
             });

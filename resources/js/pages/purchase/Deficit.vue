@@ -26,6 +26,7 @@ interface Row {
     rfq_vendors: number;
     thumb: string | null;
     priority: number;
+    sources: string | null;
 }
 
 defineProps<{
@@ -35,7 +36,19 @@ defineProps<{
 
 const breadcrumbs = [{ title: 'Purchase', href: '/purchase' }];
 const STORAGE = 'purchase.deficit.filters';
-const empty = { q: '', category: null as number | null, manufacturer: null as number | null, rfq: '' as '' | 'none' | 'yes', ordered: '' as '' | 'no' | 'yes' };
+const empty = {
+    q: '',
+    category: null as number | null,
+    manufacturer: null as number | null,
+    rfq: '' as '' | 'none' | 'yes',
+    ordered: '' as '' | 'no' | 'yes',
+    source: '' as '' | 'request' | 'min_stock' | 'work_order',
+};
+const SOURCE: Record<string, [string, string]> = {
+    work_order: ['WO', 'bg-blue-100 text-blue-800'],
+    request: ['Request', 'bg-violet-100 text-violet-800'],
+    min_stock: ['Min. stock', 'bg-slate-200 text-slate-800'],
+};
 
 function saved(): typeof empty {
     try {
@@ -53,7 +66,9 @@ const error = ref<string | null>(null);
 const openUuid = ref<string | null>(null);
 
 const activeFilterCount = computed(
-    () => [filters.q.trim(), filters.category, filters.manufacturer, filters.rfq, filters.ordered].filter((v) => v !== '' && v !== null).length,
+    () =>
+        [filters.q.trim(), filters.category, filters.manufacturer, filters.rfq, filters.ordered, filters.source].filter((v) => v !== '' && v !== null && v !== undefined)
+            .length,
 );
 
 let controller: AbortController | undefined;
@@ -140,6 +155,12 @@ const num = (v: string) => Number(v);
                     <option :value="null">Manufacturer</option>
                     <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
                 </select>
+                <select v-model="filters.source" :class="[toolbarSelectClass, 'w-40']" title="Where the demand comes from">
+                    <option value="">Source: all</option>
+                    <option value="work_order">Work orders</option>
+                    <option value="request">Requests</option>
+                    <option value="min_stock">Minimum stock</option>
+                </select>
                 <select v-model="filters.rfq" :class="[toolbarSelectClass, 'w-36']" title="RFQ">
                     <option value="">RFQ: any</option>
                     <option value="none">Without RFQ</option>
@@ -199,7 +220,12 @@ const num = (v: string) => Number(v);
                                         {{ r.name }}
                                         <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">SUPER URGENT</span>
                                         <span v-else-if="r.priority === 1" class="ml-1 rounded bg-amber-500 px-1 text-[10px] font-semibold text-white">URGENT</span>
-                                        <div class="font-mono text-[11px] font-normal text-muted-foreground">{{ r.code }}</div>
+                                        <div class="flex flex-wrap items-center gap-1 font-mono text-[11px] font-normal text-muted-foreground">
+                                            {{ r.code }}
+                                            <span v-for="s in (r.sources ?? '').split(',').filter(Boolean)" :key="s" :class="['rounded px-1 font-sans text-[10px]', SOURCE[s]?.[1]]">
+                                                {{ SOURCE[s]?.[0] ?? s }}
+                                            </span>
+                                        </div>
                                     </td>
                                     <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.required }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span></td>
                                     <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.stock }}</td>

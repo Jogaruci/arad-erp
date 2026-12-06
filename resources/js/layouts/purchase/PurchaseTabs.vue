@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, FileQuestion, FileText, PackageCheck, ReceiptText, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
+import { ClipboardList, FileQuestion, FileText, PackageCheck, PackageMinus, ReceiptText, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
 
 const page = usePage();
 
 const tabs = [
     { title: 'Production Deficit', href: '/purchase', icon: TriangleAlert },
+    { title: 'Minimum Stock', href: '/purchase/min-stock', icon: PackageMinus },
     { title: 'Requests', href: '/purchase/requests', icon: ClipboardList },
     { title: 'RFQ List', href: '/purchase/rfqs', icon: FileQuestion },
     { title: 'PO List', href: null, icon: FileText },

@@ -7,7 +7,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Ban, FileDown, ImageOff, Play, ShoppingCart, Star, Trash2, TriangleAlert, Undo2 } from 'lucide-vue-next';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface Candidate {
     id: number;
@@ -75,7 +75,24 @@ const props = defineProps<{
     events: { event: string; quantity: string | null; note: string | null; created_at: string; user: string | null; stage: string | null }[];
     statuses: Record<string, string>;
     priorities: Record<number, string>;
-    can: { edit: boolean; skip: boolean; order: boolean; cancel: boolean; delete: boolean; files: boolean; price: boolean };
+    stages: { id: number; name: string }[];
+    startCheck: {
+        max: number;
+        remaining: string;
+        missing: { code: string; name: string; part_number: string | null; unit: string; needed: string; stock: string; missing: string }[];
+    } | null;
+    can: {
+        edit: boolean;
+        skip: boolean;
+        order: boolean;
+        cancel: boolean;
+        delete: boolean;
+        files: boolean;
+        price: boolean;
+        start: boolean;
+        stage: boolean;
+        complete: boolean;
+    };
 }>();
 
 const breadcrumbs = [
@@ -114,6 +131,35 @@ function cancelWo() {
 }
 function destroy() {
     if (confirm(`Delete ${props.wo.number} completely? This cannot be undone.`)) router.delete(route('production.wos.destroy', props.wo.uuid));
+}
+
+// --- production ---
+const partialQty = ref('');
+const stageId = ref<number | null>(null);
+const open = computed(() => Number(props.wo.started_quantity) - Number(props.wo.completed_quantity));
+const doneQty = ref(String(open.value));
+const partQty = ref('');
+const rest = ref<'scrap' | 'return'>('return');
+const doneNote = ref('');
+watch(open, (v) => (doneQty.value = String(v)));
+function start(quantity: string, partial: boolean) {
+    const q = Number(quantity);
+    if (!(q > 0)) return;
+    const text = partial ? `Start partial production of ${q}?` : `Start production of ${q}?`;
+    post('production.wos.start', `${text} The parts are taken from stock and the parts list is frozen.`, { quantity: q });
+}
+function setStage() {
+    if (stageId.value) post('production.wos.stage', '', { stage_id: stageId.value });
+}
+function donePartial() {
+    const q = Number(partQty.value);
+    if (q > 0) post('production.wos.complete', `Put ${q} finished products into stock? The work order stays open.`, { quantity: q, final: false });
+}
+function done() {
+    const q = Number(doneQty.value);
+    const notMade = open.value - q;
+    const restText = notMade > 0 ? ` The parts for ${notMade} units not made are ${rest.value === 'return' ? 'returned to stock' : 'written off as scrap'}.` : '';
+    post('production.wos.complete', `Close ${props.wo.number}: ${q} products into stock.${restText}`, { quantity: q, final: true, rest: rest.value, note: doneNote.value });
 }
 
 const chosen = (l: Line) => l.candidates.find((c) => c.id === lineState(l.id).item_id);
@@ -187,9 +233,74 @@ const eventText: Record<string, string> = {
                     <Button variant="outline" as-child title="Parts list (chosen parts only) for production or a subcontractor">
                         <a :href="route('production.wos.export', wo.uuid)"><FileDown /> Export XLSX</a>
                     </Button>
-                    <Button variant="outline" disabled title="Start production comes in the next package (8b)"><Play /> Start production</Button>
                     <Button v-if="can.cancel" variant="ghost" @click="cancelWo"><Ban /> Cancel WO</Button>
                     <Button v-if="can.delete" variant="ghost" size="icon" title="Delete (Super Admin)" @click="destroy"><Trash2 /></Button>
+                </div>
+            </div>
+
+            <!-- production -->
+            <div v-if="can.start || can.stage || can.complete" class="grid gap-4 rounded-xl border border-primary/40 p-4 lg:grid-cols-3">
+                <div v-if="can.start && startCheck" class="space-y-2">
+                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Start production</h4>
+                    <p class="text-sm">
+                        Still to start: <b>{{ startCheck.remaining }}</b> · parts in stock for <b>{{ startCheck.max }}</b>
+                    </p>
+                    <ul v-if="startCheck.missing.length" class="space-y-0.5 rounded-md bg-red-50 p-2 text-xs text-red-700 dark:bg-red-950/30">
+                        <li v-for="m in startCheck.missing" :key="m.code">
+                            {{ m.part_number || m.code }} · {{ m.name }}: missing <b>{{ m.missing }}</b> {{ m.unit }} (stock {{ m.stock }} of {{ m.needed }})
+                        </li>
+                    </ul>
+                    <Button v-if="startCheck.max >= Number(startCheck.remaining)" @click="start(startCheck.remaining, false)"><Play /> Start production</Button>
+                    <div class="flex items-center gap-2">
+                        <input
+                            v-model="partialQty"
+                            type="number"
+                            min="0"
+                            :max="startCheck.max"
+                            step="any"
+                            :placeholder="`max ${startCheck.max}`"
+                            class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm"
+                        />
+                        <Button variant="outline" :disabled="!(Number(partialQty) > 0) || Number(partialQty) > startCheck.max" @click="start(partialQty, true)">
+                            Start partial
+                        </Button>
+                    </div>
+                    <p v-if="startCheck.missing.length && startCheck.max <= 0" class="text-xs text-muted-foreground">
+                        Buy the missing parts or untick optional ones; a missing required part can be made optional in the BOM.
+                    </p>
+                </div>
+
+                <div v-if="can.stage" class="space-y-2">
+                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Stage</h4>
+                    <p class="text-sm">Now: <b>{{ wo.stage ?? '—' }}</b></p>
+                    <div class="flex items-center gap-2">
+                        <select v-model="stageId" class="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+                            <option :value="null" disabled>Choose stage…</option>
+                            <option v-for="s in stages" :key="s.id" :value="s.id">{{ s.name }}</option>
+                        </select>
+                        <Button variant="outline" :disabled="!stageId" @click="setStage">Set</Button>
+                    </div>
+                </div>
+
+                <div v-if="can.complete" class="space-y-3">
+                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Finished products ({{ open }} in production)</h4>
+                    <div class="flex items-center gap-2">
+                        <input v-model="partQty" type="number" min="0" :max="open" step="any" placeholder="quantity" class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm" />
+                        <Button variant="outline" :disabled="!(Number(partQty) > 0)" @click="donePartial">Done partial</Button>
+                    </div>
+                    <div class="space-y-2 rounded-md border border-dashed p-2">
+                        <label class="flex items-center gap-2 text-sm">
+                            Good products
+                            <input v-model="doneQty" type="number" min="0" :max="open" step="any" class="h-8 w-24 rounded-md border border-input bg-background px-2" />
+                        </label>
+                        <template v-if="Number(doneQty) < open">
+                            <p class="text-xs">Parts for the other {{ open - Number(doneQty) }} units:</p>
+                            <label class="flex items-center gap-2 text-xs"><input v-model="rest" type="radio" value="return" /> return to stock (not used, e.g. order reduced)</label>
+                            <label class="flex items-center gap-2 text-xs"><input v-model="rest" type="radio" value="scrap" /> write off as scrap (damaged)</label>
+                        </template>
+                        <input v-model="doneNote" type="text" placeholder="note (optional)" class="h-8 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                        <Button class="w-full" @click="done">Mark as done – close WO</Button>
+                    </div>
                 </div>
             </div>
 

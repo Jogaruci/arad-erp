@@ -15,6 +15,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Production\Services\ProductionStock;
 use Modules\Production\Services\WoService;
 
 /**
@@ -30,7 +31,7 @@ final class WorkOrderController extends Controller
     ];
     public const PRIORITIES = [0 => 'Normal', 1 => 'Urgent', 2 => 'Super urgent'];
 
-    public function __construct(private readonly WoService $wo)
+    public function __construct(private readonly WoService $wo, private readonly ProductionStock $stock)
     {
     }
 
@@ -146,6 +147,9 @@ final class WorkOrderController extends Controller
         $bom = DB::table('prd_bom_revisions as r')->join('prd_boms as b', 'b.id', '=', 'r.bom_id')->where('r.id', $wo->bom_revision_id)
             ->first(['b.id', 'b.instructions', 'r.revision', 'r.is_current']);
         $started = (float) $wo->started_quantity > 0;
+        $running = in_array($wo->status, ['draft', 'parts_ordered', 'in_production'], true);
+        $remaining = (float) $wo->quantity - (float) $wo->started_quantity;
+        $execute = $user->can('production.wo.execute');
 
         return Inertia::render('production/WorkOrderShow', [
             'wo' => [
@@ -170,11 +174,16 @@ final class WorkOrderController extends Controller
                 ->map(fn ($e) => tap($e, fn () => $e->quantity = WoService::plain($e->quantity))),
             'statuses' => self::STATUSES,
             'priorities' => self::PRIORITIES,
+            'stages' => DB::table('prd_stages')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
+            'startCheck' => $running && $remaining > 0 ? $this->stock->check($wo, $remaining) + ['remaining' => WoService::plain($remaining)] : null,
             'can' => [
+                'start' => $execute && $running && $remaining > 0,
+                'stage' => $execute && $running,
+                'complete' => $execute && $wo->status === 'in_production',
                 'edit' => $user->can('production.wo.create') && in_array($wo->status, ['draft', 'parts_ordered'], true) && ! $started,
                 'skip' => $user->can('production.wo.execute') && in_array($wo->status, ['draft', 'parts_ordered'], true) && ! $started,
                 'order' => $user->can('production.wo.create') && $wo->status === 'draft',
-                'cancel' => $user->can('production.wo.cancel') && in_array($wo->status, ['draft', 'parts_ordered'], true) && ! $started,
+                'cancel' => $user->can('production.wo.cancel') && $running,
                 'delete' => (bool) $user->is_super_admin && ! $started && $wo->status !== 'done',
                 'files' => $user->can('production.wo.create') && ! in_array($wo->status, ['done', 'cancelled'], true),
                 'price' => $user->can('inventory.price.view'),
@@ -271,19 +280,74 @@ final class WorkOrderController extends Controller
         return back()->with('success', 'Back to draft. The parts are no longer in the deficit list.');
     }
 
+    /** Cancel: before the start simply cancelled; after the start the parts of the units not finished go back to stock. */
     public function cancel(Request $request, string $uuid): RedirectResponse
     {
-        $wo = $this->find($uuid);
-        if (! in_array($wo->status, ['draft', 'parts_ordered'], true) || (float) $wo->started_quantity > 0) {
-            throw ValidationException::withMessages(['general' => 'A started work order is cancelled with returning the parts (next package).']);
-        }
         $data = $request->validate(['version' => ['required', 'integer'], 'note' => ['nullable', 'string', 'max:500']]);
-        $this->guardWrite(function () use ($wo, $data, $request): void {
-            $this->updateVersioned('prd_work_orders', (int) $wo->id, (int) $data['version'], ['status' => 'cancelled', 'closed_at' => now(), 'updated_at' => now()]);
-            $this->wo->event((int) $wo->id, 'cancelled', (int) $request->user()->id, $data['note'] ?? null);
+        $wo = $this->find($uuid);
+        $this->guardWrite(function () use ($uuid, $data, $request): void {
+            $wo = $this->locked($uuid, (int) $data['version'], ['draft', 'parts_ordered', 'in_production']);
+            if ((float) $wo->started_quantity > 0) {
+                $this->stock->cancelStarted($wo, (int) $request->user()->id, $data['note'] ?? null);
+            } else {
+                DB::table('prd_work_orders')->where('id', $wo->id)->update(['status' => 'cancelled', 'closed_at' => now(), 'updated_at' => now()]);
+                $this->wo->event((int) $wo->id, 'cancelled', (int) $request->user()->id, $data['note'] ?? null);
+            }
         });
 
         return back()->with('success', "Work order {$wo->number} cancelled.");
+    }
+
+    /** Start production (all or a part): parts are taken from stock, the parts list is frozen. */
+    public function start(Request $request, string $uuid): RedirectResponse
+    {
+        $data = $request->validate(['version' => ['required', 'integer'], 'quantity' => ['required', 'numeric', 'gt:0', 'max:99999999']]);
+        $wo = $this->find($uuid);
+        $this->guardWrite(function () use ($uuid, $data, $request): void {
+            $wo = $this->locked($uuid, (int) $data['version'], ['draft', 'parts_ordered', 'in_production']);
+            $remaining = (float) $wo->quantity - (float) $wo->started_quantity;
+            if ((float) $data['quantity'] > $remaining + 1e-9) {
+                throw ValidationException::withMessages(['quantity' => 'At most ' . WoService::plain($remaining) . ' can still be started.']);
+            }
+            $this->wo->sync((int) $wo->id); // last BOM state before freezing
+            $this->stock->start($wo, (float) $data['quantity'], (int) $request->user()->id);
+        });
+
+        return back()->with('success', "Production started for {$data['quantity']} – parts taken from stock.");
+    }
+
+    public function stage(Request $request, string $uuid): RedirectResponse
+    {
+        $data = $request->validate(['version' => ['required', 'integer'], 'stage_id' => ['required', 'integer', Rule::exists('prd_stages', 'id')->where('is_active', true)]]);
+        $this->guardWrite(function () use ($uuid, $data, $request): void {
+            $wo = $this->locked($uuid, (int) $data['version'], ['draft', 'parts_ordered', 'in_production']);
+            DB::table('prd_work_orders')->where('id', $wo->id)->update(['stage_id' => $data['stage_id'], 'updated_at' => now()]);
+            $this->wo->event((int) $wo->id, 'stage', (int) $request->user()->id, null, null, (int) $data['stage_id']);
+        });
+
+        return back()->with('success', 'Stage saved.');
+    }
+
+    /** "Done partial" (products into stock, WO stays open) or "Done" (closes the WO). */
+    public function complete(Request $request, string $uuid): RedirectResponse
+    {
+        $data = $request->validate([
+            'version' => ['required', 'integer'],
+            'quantity' => ['required', 'numeric', 'min:0', 'max:99999999'],
+            'final' => ['required', 'boolean'],
+            'rest' => ['required_if:final,true', 'nullable', Rule::in(['scrap', 'return'])],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        if (! $data['final'] && (float) $data['quantity'] <= 0) {
+            throw ValidationException::withMessages(['quantity' => 'Enter the quantity finished.']);
+        }
+        $wo = $this->find($uuid);
+        $this->guardWrite(function () use ($uuid, $data, $request): void {
+            $wo = $this->locked($uuid, (int) $data['version'], ['in_production']);
+            $this->stock->complete($wo, (float) $data['quantity'], (bool) $data['final'], (string) ($data['rest'] ?? 'scrap'), (int) $request->user()->id, $data['note'] ?? null);
+        });
+
+        return back()->with('success', $data['final'] ? "Work order {$wo->number} done." : "{$data['quantity']} finished products put into stock.");
     }
 
     /** Super Admin only, and only before parts were taken from stock. */
@@ -338,6 +402,21 @@ final class WorkOrderController extends Controller
     {
         $wo = DB::table('prd_work_orders')->where('uuid', $uuid)->first();
         abort_if($wo === null, 404);
+
+        return $wo;
+    }
+
+    /** Lock the WO row for the change and check nobody changed it in the meantime. */
+    private function locked(string $uuid, int $version, array $statuses): object
+    {
+        $wo = DB::table('prd_work_orders')->where('uuid', $uuid)->lockForUpdate()->first();
+        abort_if($wo === null, 404);
+        if ((int) $wo->version !== $version) {
+            throw ValidationException::withMessages(['general' => 'Someone else changed this work order in the meantime. Reload the page.']);
+        }
+        if (! in_array($wo->status, $statuses, true)) {
+            throw ValidationException::withMessages(['general' => 'Not possible: the work order is ' . strtolower(self::STATUSES[$wo->status]) . '.']);
+        }
 
         return $wo;
     }

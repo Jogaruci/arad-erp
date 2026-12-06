@@ -32,11 +32,12 @@ interface Details {
         manufacturer: string | null;
         pack_quantity: string | null;
         production_moq: string | null;
+        image: string | null;
     };
     numbers: { demand: string; min_stock: string; stock: string; on_order: string; required: string; shortage: string };
     requests: {
         uuid: string;
-        kind: 'request' | 'work_order';
+        kind: 'request' | 'work_order' | 'min_stock';
         number: string;
         product: string | null;
         quantity: string;
@@ -172,10 +173,16 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
         <div v-if="loading && !data" class="flex flex-1 items-center justify-center"><LoaderCircle class="size-6 animate-spin text-muted-foreground" /></div>
 
         <div v-else-if="data" class="flex-1 space-y-5 overflow-y-auto p-4 text-sm">
-            <div>
-                <div class="font-mono text-xs text-muted-foreground">{{ data.item.code }} · {{ data.item.category }}</div>
-                <h3 class="text-base font-semibold">{{ data.item.name }}</h3>
-                <div class="text-muted-foreground">{{ data.item.part_number || '—' }} · {{ data.item.manufacturer || 'no manufacturer' }}</div>
+            <div class="flex gap-3">
+                <div class="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
+                    <img v-if="data.item.image" :src="data.item.image" :alt="data.item.name" class="size-full object-contain" />
+                    <span v-else class="text-xs text-muted-foreground">no photo</span>
+                </div>
+                <div class="min-w-0">
+                    <div class="font-mono text-xs text-muted-foreground">{{ data.item.code }} · {{ data.item.category }}</div>
+                    <h3 class="text-base font-semibold">{{ data.item.name }}</h3>
+                    <div class="text-muted-foreground">{{ data.item.part_number || '—' }} · {{ data.item.manufacturer || 'no manufacturer' }}</div>
+                </div>
             </div>
 
             <!-- status + orders -->
@@ -207,6 +214,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <div class="flex justify-between">
                             <span class="font-medium">
                                 <Link v-if="r.kind === 'work_order'" :href="route('production.wos.show', r.uuid)" class="text-primary hover:underline">{{ r.number }}</Link>
+                                <template v-else-if="r.kind === 'min_stock'">Minimum stock (up to {{ r.quantity }})</template>
                                 <template v-else>{{ r.number }}</template>
                                 <span v-if="r.product" class="font-normal text-muted-foreground"> · {{ r.product }}</span>
                                 <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] text-white">SUPER URGENT</span>

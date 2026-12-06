@@ -8,7 +8,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { Check, Plus, RotateCcw, Search, X } from 'lucide-vue-next';
+import { Check, ImageOff, Plus, RotateCcw, Search, TriangleAlert, X } from 'lucide-vue-next';
 import { reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -30,6 +30,9 @@ interface Row {
     name: string;
     part_number: string | null;
     unit_code: string;
+    approved_at: string | null;
+    approved_by: string | null;
+    thumb: string | null;
 }
 interface Item {
     uuid: string;
@@ -62,7 +65,7 @@ const showForm = ref(false);
 const itemQuery = ref('');
 const items = ref<Item[]>([]);
 const picked = ref<Item | null>(null);
-const form = useForm({ item_uuid: '', quantity: '', needed_by: '', note: '' });
+const form = useForm({ item_uuid: '', quantity: '', needed_by: '', note: '', add_to_deficit: can('purchase.rfq.manage') });
 let lookupTimer: ReturnType<typeof setTimeout> | undefined;
 watch(itemQuery, (q) => {
     clearTimeout(lookupTimer);
@@ -92,6 +95,9 @@ function setStatus(r: Row, status: 'closed' | 'cancelled' | 'open') {
         router.post(route('purchase.requests.status', r.uuid), { status }, { preserveScroll: true });
     }
 }
+function approve(r: Row, on: boolean) {
+    router.post(route('purchase.requests.approve', r.uuid), { on }, { preserveScroll: true });
+}
 const mayChange = (r: Row) => r.requested_by_id === userId || can('purchase.request.manage');
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
 const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800', closed: 'bg-green-100 text-green-800', cancelled: 'bg-muted text-muted-foreground' };
@@ -116,6 +122,8 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                 </div>
                 <select v-model="filters.status" :class="[toolbarSelectClass, 'w-32']">
                     <option value="open">Open</option>
+                    <option value="waiting">Waiting for Purchase</option>
+                    <option value="added">Added to order</option>
                     <option value="closed">Closed</option>
                     <option value="cancelled">Cancelled</option>
                     <option value="all">All</option>
@@ -166,6 +174,9 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                     <label class="text-sm font-medium">Note (what for)</label>
                     <input v-model="form.note" type="text" maxlength="500" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
                 </div>
+                <label v-if="can('purchase.rfq.manage')" class="flex items-center gap-2 text-sm">
+                    <input v-model="form.add_to_deficit" type="checkbox" class="size-4" /> Add to the Production Deficit at once
+                </label>
                 <Button type="submit" :disabled="form.processing || !form.item_uuid">Add request</Button>
             </form>
 
@@ -173,6 +184,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                 <table class="w-full text-left text-sm">
                     <thead class="bg-muted">
                         <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            <th class="w-12 px-2 py-2">Photo</th>
                             <th class="px-3 py-2">Number</th>
                             <th class="px-3 py-2">Date</th>
                             <th class="px-3 py-2">Item</th>
@@ -186,6 +198,10 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                     </thead>
                     <tbody>
                         <tr v-for="r in rows" :key="r.uuid" class="border-b">
+                            <td class="px-2 py-1">
+                                <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
+                            </td>
                             <td class="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{{ r.number }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ date(r.created_at) }}</td>
                             <td class="px-3 py-1.5">
@@ -197,10 +213,20 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                             <td class="px-3 py-1.5 text-muted-foreground">{{ r.source === 'work_order' ? r.source_ref : r.note }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ r.requested_by }}</td>
                             <td class="px-3 py-1.5">
-                                <span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ r.status }}</span>
+                                <span v-if="r.status === 'open' && r.approved_at" class="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary" :title="`${r.approved_by} ${date(r.approved_at)}`">
+                                    added to order
+                                </span>
+                                <span v-else-if="r.status === 'open'" class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                                    <TriangleAlert class="size-3" /> waiting for Purchase
+                                </span>
+                                <span v-else :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ r.status }}</span>
                                 <div v-if="r.closed_by" class="text-[11px] text-muted-foreground">{{ r.closed_by }} {{ date(r.closed_at) }}</div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">
+                                <template v-if="r.status === 'open' && can('purchase.rfq.manage')">
+                                    <Button v-if="!r.approved_at" size="sm" @click="approve(r, true)">Add to Production Deficit</Button>
+                                    <Button v-else size="sm" variant="ghost" title="Take it out of the deficit list" @click="approve(r, false)">Take out</Button>
+                                </template>
                                 <template v-if="mayChange(r)">
                                     <template v-if="r.status === 'open'">
                                         <Button size="sm" variant="ghost" title="Close: done or not needed" @click="setStatus(r, 'closed')"><Check /></Button>
@@ -211,7 +237,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                             </td>
                         </tr>
                         <tr v-if="!rows.length">
-                            <td colspan="9" class="px-3 py-8 text-center text-muted-foreground">No requests.</td>
+                            <td colspan="10" class="px-3 py-8 text-center text-muted-foreground">No requests.</td>
                         </tr>
                     </tbody>
                 </table>

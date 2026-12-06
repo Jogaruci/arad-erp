@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Purchase\Http\Controllers\DeficitController;
+use Modules\Purchase\Http\Controllers\MinStockController;
 use Modules\Purchase\Http\Controllers\RequestController;
 use Modules\Purchase\Http\Controllers\RfqController;
 use Modules\Purchase\Http\Controllers\VendorController;
@@ -13,6 +14,7 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::get('deficit/{uuid}', [DeficitController::class, 'show'])->name('deficit.show')->whereUuid('uuid');
 
         Route::get('requests', [RequestController::class, 'index'])->name('requests.index');
+        Route::get('min-stock', [MinStockController::class, 'index'])->name('min-stock.index');
         Route::get('rfqs', [RfqController::class, 'index'])->name('rfqs.index');
         Route::get('rfqs/{uuid}', [RfqController::class, 'show'])->name('rfqs.show')->whereUuid('uuid');
         Route::get('rfqs/{uuid}/print', [RfqController::class, 'print'])->name('rfqs.print')->whereUuid('uuid');
@@ -23,6 +25,9 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('deficit/{uuid}/rfq', [DeficitController::class, 'rfq'])->name('deficit.rfq')->whereUuid('uuid');
         Route::put('deficit/{uuid}/quantity', [DeficitController::class, 'quantity'])->name('deficit.quantity')->whereUuid('uuid');
         Route::put('rfqs/{uuid}', [RfqController::class, 'update'])->name('rfqs.update')->whereUuid('uuid');
+        Route::post('requests/{uuid}/approve', [RequestController::class, 'approve'])->name('requests.approve')->whereUuid('uuid');
+        Route::post('min-stock/{uuid}', [MinStockController::class, 'add'])->name('min-stock.add')->whereUuid('uuid');
+        Route::delete('min-stock/{uuid}', [MinStockController::class, 'remove'])->name('min-stock.remove')->whereUuid('uuid');
         Route::post('rfqs/{uuid}/status', [RfqController::class, 'status'])->name('rfqs.status')->whereUuid('uuid');
         Route::delete('rfqs/{uuid}', [RfqController::class, 'destroy'])->name('rfqs.destroy')->whereUuid('uuid');
     });

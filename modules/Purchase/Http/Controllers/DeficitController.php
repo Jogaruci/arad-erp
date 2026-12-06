@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Purchase\Services\Demand;
 use Modules\Purchase\Services\RfqService;
 use Modules\Purchase\Support\Num;
 
@@ -44,9 +45,11 @@ final class DeficitController extends Controller
             'manufacturer' => ['nullable', 'integer'],
             'rfq' => ['nullable', Rule::in(['', 'none', 'yes'])],
             'ordered' => ['nullable', Rule::in(['', 'no', 'yes'])],
+            'source' => ['nullable', Rule::in(['', 'request', 'min_stock', 'work_order'])],
             'offset' => ['nullable', 'integer', 'min:0'],
         ]);
 
+        Demand::closeSatisfiedMinStock();
         $openRfq = "SELECT count(DISTINCT r.supplier_id) FROM pur_rfq_lines rl JOIN pur_rfqs r ON r.id = rl.rfq_id
                      WHERE rl.item_id = d.item_id AND r.status IN ('draft', 'sent', 'quoted')";
 
@@ -74,6 +77,9 @@ final class DeficitController extends Controller
         if (($f['rfq'] ?? '') !== '') {
             $query->whereRaw("({$openRfq}) " . ($f['rfq'] === 'yes' ? '> 0' : '= 0'));
         }
+        if (($f['source'] ?? '') !== '') {
+            $query->whereExists(fn ($x) => $x->from('pur_demand as pd')->whereColumn('pd.item_id', 'd.item_id')->where('pd.kind', $f['source']));
+        }
         if (($f['ordered'] ?? '') !== '') {
             $query->where('d.on_order', $f['ordered'] === 'yes' ? '>' : '=', 0);
         }
@@ -86,6 +92,7 @@ final class DeficitController extends Controller
                 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'c.name as category', 'm.name as manufacturer',
                 'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests', 'd.priority',
                 DB::raw("({$openRfq}) AS rfq_vendors"),
+                DB::raw("(SELECT string_agg(DISTINCT pd.kind, ',') FROM pur_demand pd WHERE pd.item_id = d.item_id) AS sources"),
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
             ])
             ->map(function ($r) {
@@ -108,11 +115,12 @@ final class DeficitController extends Controller
             ->join('inv_categories as c', 'c.id', '=', 'i.category_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('pur_deficit as d', 'd.item_id', '=', 'i.id')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->where('i.uuid', $uuid)->whereNull('i.deleted_at')
             ->first([
                 'i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.pack_quantity', 'i.production_moq', 'i.min_stock',
                 'c.name as category', 'm.name as manufacturer',
-                'd.demand', 'd.stock', 'd.on_order', 'd.required', 'd.shortage',
+                'd.demand', 'd.stock', 'd.on_order', 'd.required', 'd.shortage', DB::raw(Demand::thumbSql() . ' AS image_uuid'),
             ]);
         abort_if($item === null, 404);
 
@@ -120,7 +128,7 @@ final class DeficitController extends Controller
             $item->stock = DB::table('inv_stock_levels')->where('item_id', $item->id)->sum('quantity');
             $item->on_order = DB::table('pur_on_order')->where('item_id', $item->id)->value('quantity') ?? 0;
             $item->demand = DB::table('pur_demand')->where('item_id', $item->id)->sum('quantity');
-            $item->required = (float) $item->demand + (float) $item->min_stock;
+            $item->required = (float) $item->demand;
             $item->shortage = max(0, $item->required - (float) $item->stock - (float) $item->on_order);
         }
 
@@ -158,6 +166,7 @@ final class DeficitController extends Controller
                 'uuid' => $item->uuid, 'code' => $item->code, 'name' => $item->name, 'part_number' => $item->part_number,
                 'unit' => $item->unit_code, 'category' => $item->category, 'manufacturer' => $item->manufacturer,
                 'pack_quantity' => Num::plain($item->pack_quantity), 'production_moq' => Num::plain($item->production_moq),
+                'image' => Demand::thumb($item->image_uuid, 'large'),
             ],
             'numbers' => [
                 'demand' => Num::plain($item->demand), 'min_stock' => Num::plain($item->min_stock), 'stock' => Num::plain($item->stock),

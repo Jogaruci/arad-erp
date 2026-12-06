@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Purchase\Services\Demand;
 use Modules\Purchase\Support\Num;
 
 /** Purchase requests: "we need N of this" (production, office, tools, ...). */
@@ -23,7 +24,7 @@ final class RequestController extends Controller
     public function index(Request $request): Response
     {
         $f = $request->validate([
-            'status' => ['nullable', Rule::in(['open', 'closed', 'cancelled', 'all'])],
+            'status' => ['nullable', Rule::in(['open', 'waiting', 'added', 'closed', 'cancelled', 'all'])],
             'q' => ['nullable', 'string', 'max:100'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
@@ -33,10 +34,16 @@ final class RequestController extends Controller
         $query = DB::table('pur_requests as r')
             ->join('inv_items as i', 'i.id', '=', 'r.item_id')
             ->leftJoin('users as u', 'u.id', '=', 'r.requested_by')
-            ->leftJoin('users as cu', 'cu.id', '=', 'r.closed_by');
-        if ($status !== 'all') {
-            $query->where('r.status', $status);
-        }
+            ->leftJoin('users as cu', 'cu.id', '=', 'r.closed_by')
+            ->leftJoin('users as au', 'au.id', '=', 'r.approved_by')
+            ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
+            ->where('r.source', 'manual');
+        match ($status) {
+            'all' => null,
+            'waiting' => $query->where('r.status', 'open')->whereNull('r.approved_at'),
+            'added' => $query->where('r.status', 'open')->whereNotNull('r.approved_at'),
+            default => $query->where('r.status', $status),
+        };
         if (! empty($f['q'])) {
             $like = '%' . addcslashes(mb_strtolower($f['q']), '%_\\') . '%';
             $query->where(fn ($w) => $w->whereRaw('lower(r.number) LIKE ?', [$like])->orWhereRaw('lower(i.name) LIKE ?', [$like])
@@ -55,8 +62,15 @@ final class RequestController extends Controller
             'rows' => $query->orderByDesc('r.id')->limit(500)->get([
                 'r.uuid', 'r.number', 'r.quantity', 'r.needed_by', 'r.note', 'r.status', 'r.source', 'r.source_ref', 'r.created_at', 'r.closed_at',
                 'r.requested_by as requested_by_id', 'u.name as requested_by', 'cu.name as closed_by',
-                'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code',
-            ])->map(fn ($r) => tap($r, fn () => $r->quantity = Num::plain($r->quantity))),
+                'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'r.approved_at', 'au.name as approved_by',
+                DB::raw(Demand::thumbSql() . ' AS image_uuid'),
+            ])->map(function ($r) {
+                $r->quantity = Num::plain($r->quantity);
+                $r->thumb = Demand::thumb($r->image_uuid);
+                unset($r->image_uuid);
+
+                return $r;
+            }),
         ]);
     }
 
@@ -87,7 +101,9 @@ final class RequestController extends Controller
             'quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
             'needed_by' => ['nullable', 'date'],
             'note' => ['nullable', 'string', 'max:500'],
+            'add_to_deficit' => ['nullable', 'boolean'],
         ]);
+        $approve = ($data['add_to_deficit'] ?? false) && $request->user()->can('purchase.rfq.manage');
         $itemId = DB::table('inv_items')->where('uuid', $data['item_uuid'])->whereNull('deleted_at')->value('id');
         abort_if($itemId === null, 404);
 
@@ -97,9 +113,28 @@ final class RequestController extends Controller
             'needed_by' => $data['needed_by'] ?? null,
             'note' => $data['note'] ?? null,
             'requested_by' => $request->user()->id,
+            'approved_by' => $approve ? $request->user()->id : null,
+            'approved_at' => $approve ? now() : null,
         ]));
 
-        return back()->with('success', 'Request ' . DB::table('pur_requests')->where('id', $number)->value('number') . ' added – the item is in the deficit list now.');
+        $no = DB::table('pur_requests')->where('id', $number)->value('number');
+
+        return back()->with('success', $approve ? "Request {$no} added to the Production Deficit." : "Request {$no} saved – Purchase adds it to the Production Deficit.");
+    }
+
+    /** Purchase: "Add to Production Deficit" (or take it out again). */
+    public function approve(Request $request, string $uuid): RedirectResponse
+    {
+        $data = $request->validate(['on' => ['required', 'boolean']]);
+        $row = DB::table('pur_requests')->where('uuid', $uuid)->where('status', 'open')->first(['id', 'number', 'version']);
+        abort_if($row === null, 404);
+        $this->guardWrite(fn () => $this->updateVersioned('pur_requests', (int) $row->id, (int) $row->version, [
+            'approved_at' => $data['on'] ? now() : null,
+            'approved_by' => $data['on'] ? $request->user()->id : null,
+            'updated_at' => now(),
+        ]));
+
+        return back()->with('success', $data['on'] ? "{$row->number} added to the Production Deficit." : "{$row->number} taken out of the Production Deficit.");
     }
 
     /** close = done (bought / no longer needed), cancel = entered by mistake */
