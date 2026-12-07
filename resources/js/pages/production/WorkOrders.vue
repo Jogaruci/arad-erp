@@ -34,6 +34,7 @@ interface Row {
     set_pos?: 'single' | 'first' | 'middle' | 'last';
     parent_number: string | null;
     source_ref: string | null;
+    rnd_status: 'pending' | 'approved' | 'returned' | null;
 }
 
 const props = defineProps<{
@@ -188,6 +189,8 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                             <td class="px-3 py-1.5">
                                 <span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span>
                                 <div v-if="r.stage" class="text-xs text-muted-foreground">{{ r.stage }}</div>
+                                <div v-if="r.rnd_status === 'pending'" class="mt-0.5 text-[11px] font-medium text-blue-700">waiting for R &amp; D</div>
+                                <div v-else-if="r.rnd_status === 'returned'" class="mt-0.5 text-[11px] font-medium text-red-600">returned by R &amp; D</div>
                             </td>
                             <td class="px-3 py-1.5">
                                 <span v-if="['draft', 'parts_ordered'].includes(r.status) && r.short_lines" class="inline-flex items-center gap-1 text-xs text-red-600">

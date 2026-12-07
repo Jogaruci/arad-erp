@@ -53,6 +53,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     Route::middleware('can:production.wo.create')->group(function (): void {
         Route::post('work-orders', [WorkOrderController::class, 'store'])->name('wos.store');
         Route::post('work-orders/{uuid}/order-parts', [WorkOrderController::class, 'orderParts'])->name('wos.order')->whereUuid('uuid');
+        Route::post('work-orders/{uuid}/send-to-rnd', [WorkOrderController::class, 'sendToRnd'])->name('wos.rnd')->whereUuid('uuid');
         Route::post('work-orders/{uuid}/draft', [WorkOrderController::class, 'backToDraft'])->name('wos.draft')->whereUuid('uuid');
         Route::post('work-orders/{uuid}/files', [WorkOrderController::class, 'upload'])->name('wos.files.store')->whereUuid('uuid');
         Route::delete('work-orders/{uuid}/files/{file}', [WorkOrderController::class, 'detach'])->name('wos.files.destroy')->whereUuid('uuid')->whereUuid('file');

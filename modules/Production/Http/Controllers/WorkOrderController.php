@@ -78,7 +78,7 @@ final class WorkOrderController extends Controller
             ->orderByDesc('w.priority')->orderByRaw('w.due_date NULLS LAST')->orderByDesc('w.id')->limit(500)
             ->get([
                 'w.uuid', 'w.number', 'w.status', 'w.priority', 'w.quantity', 'w.started_quantity', 'w.completed_quantity', 'w.due_date',
-                'w.created_at', 'r.revision', 'st.name as stage', 'u.name as created_by', 'w.id', 'w.set_id', 'w.source_ref',
+                'w.created_at', 'r.revision', 'st.name as stage', 'u.name as created_by', 'w.id', 'w.set_id', 'w.source_ref', 'w.rnd_status',
                 DB::raw('(SELECT pw.number FROM prd_work_orders pw WHERE pw.id = w.parent_wo_id) AS parent_number'),
                 'i.code', 'i.name', 'i.part_number',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
@@ -218,6 +218,7 @@ final class WorkOrderController extends Controller
             ],
             'lines' => $this->wo->lines($wo, $user->can('inventory.price.view')),
             // linked WOs: the product WO and its sub-assembly WOs
+            'rnd' => $this->wo->rnd($wo),
             'set' => $wo->set_id ? DB::table('prd_work_orders as w')->join('inv_items as i', 'i.id', '=', 'w.item_id')
                 ->where('w.set_id', $wo->set_id)->orderByRaw('w.id <> ?', [$wo->set_id])->orderBy('w.id')
                 ->get(['w.uuid', 'w.number', 'w.status', 'w.quantity', 'w.completed_quantity', 'i.name', 'i.part_number',
@@ -245,6 +246,7 @@ final class WorkOrderController extends Controller
                 'edit' => $user->can('production.wo.create') && in_array($wo->status, ['draft', 'parts_ordered'], true) && ! $started,
                 'skip' => $user->can('production.wo.execute') && in_array($wo->status, ['draft', 'parts_ordered'], true) && ! $started,
                 'order' => $user->can('production.wo.create') && $wo->status === 'draft',
+                'rndSend' => $user->can('production.wo.create') && $wo->status === 'draft',
                 'cancel' => $user->can('production.wo.cancel') && $running,
                 'delete' => (bool) $user->is_super_admin && ! $started && $wo->status !== 'done',
                 'files' => $user->can('production.wo.create') && ! in_array($wo->status, ['done', 'cancelled'], true),
@@ -343,6 +345,9 @@ final class WorkOrderController extends Controller
         if (! $withThis && $also->isEmpty()) {
             throw ValidationException::withMessages(['general' => 'Choose at least one work order.']);
         }
+        if (! $this->wo->rndAllowsOrder($wo)) {
+            throw ValidationException::withMessages(['general' => 'This product needs R & D approval before the parts can be ordered. Use "Send to R & D approval".']);
+        }
         $userId = (int) $request->user()->id;
         $this->guardWrite(function () use ($wo, $data, $withThis, $also, $userId): void {
             if ($withThis) {
@@ -361,6 +366,32 @@ final class WorkOrderController extends Controller
         $numbers = collect($withThis ? [$wo->number] : [])->merge($also->pluck('number'))->implode(', ');
 
         return back()->with('success', "Parts ordered ({$numbers}): what is missing is in the Production Deficit list in Purchase now.");
+    }
+
+    /** "Send to R & D approval": the whole set (top WO) waits in the R & D list. */
+    public function sendToRnd(Request $request, string $uuid): RedirectResponse
+    {
+        $wo = $this->find($uuid);
+        $request->validate(['version' => ['required', 'integer']]);
+        if ($wo->status !== 'draft') {
+            throw ValidationException::withMessages(['general' => 'Only a draft work order can be sent to R & D.']);
+        }
+        $rnd = $this->wo->rnd($wo);
+        if (! $rnd['required']) {
+            throw ValidationException::withMessages(['general' => 'This product does not need R & D approval.']);
+        }
+        if (in_array($rnd['status'], ['pending', 'approved'], true)) {
+            throw ValidationException::withMessages(['general' => $rnd['status'] === 'pending' ? 'Already waiting for R & D approval.' : 'Already approved by R & D.']);
+        }
+        $topId = (int) ($wo->set_id ?: $wo->id);
+        $this->guardWrite(function () use ($topId, $request): void {
+            DB::table('prd_work_orders')->where('id', $topId)->update([
+                'rnd_status' => 'pending', 'rnd_requested_at' => now(), 'rnd_requested_by' => $request->user()->id, 'rnd_note' => null, 'updated_at' => now(),
+            ]);
+            $this->wo->event($topId, 'rnd_requested', (int) $request->user()->id);
+        });
+
+        return back()->with('success', 'Sent to R & D for approval. The parts can be ordered after the approval.');
     }
 
     /** Back to draft: the demand is taken back from Purchase (e.g. substitutes must be changed). */

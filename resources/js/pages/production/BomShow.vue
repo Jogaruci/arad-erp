@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, ImageOff, Pencil, X } from 'lucide-vue-next';
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -54,13 +54,13 @@ const props = defineProps<{
         image: string | null;
         serial: { tracking: boolean; source: string; prefix: string | null; digits: number | null; count: number };
     };
-    bom: { uuid: string; is_eol: boolean; instructions: string | null; version: number } | null;
+    bom: { uuid: string; is_eol: boolean; instructions: string | null; version: number; requires_rnd_approval: boolean } | null;
     revisions: Revision[];
     revisionId: number;
     lines: Line[];
     files: { uuid: string; name: string; mime: string; size: number }[];
     workOrders: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string; created_at: string; revision: string }[];
-    can: { edit: boolean; price: boolean; createWo: boolean; import: boolean };
+    can: { edit: boolean; price: boolean; createWo: boolean; import: boolean; rndFlag: boolean };
 }>();
 
 const breadcrumbs = [
@@ -133,6 +133,14 @@ function toggleEol() {
 }
 
 // --- new work order ---
+function toggleRnd(e: Event) {
+    const on = (e.target as HTMLInputElement).checked;
+    if (!confirm(on ? 'Work orders of this product will need R & D approval before the parts are ordered. Continue?' : 'Remove the R & D approval requirement?')) {
+        (e.target as HTMLInputElement).checked = !on;
+        return;
+    }
+    router.put(route('rnd.flag', props.bom!.uuid), { requires: on }, { preserveScroll: true });
+}
 const woOpen = ref(false);
 const woForm = useForm({ item_uuid: props.product.uuid, quantity: '', due_date: '', priority: 0, instructions: '', subs: {} as Record<number, string> });
 const createWo = () => woForm.post(route('production.wos.store'));
@@ -162,6 +170,16 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         {{ product.name }}
                         <span v-if="bom?.is_eol" class="ml-1 rounded bg-muted-foreground px-1.5 text-xs font-semibold text-white">EOL</span>
                     </h2>
+                    <label v-if="bom && (can.rndFlag || bom.requires_rnd_approval)" class="inline-flex cursor-pointer items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            class="size-4 accent-blue-600"
+                            :checked="bom.requires_rnd_approval"
+                            :disabled="!can.rndFlag"
+                            @change="toggleRnd"
+                        />
+                        <FlaskConical class="size-4 text-blue-600" /> Requires R &amp; D approval before production
+                    </label>
                     <div class="text-sm text-muted-foreground"><span class="font-mono">{{ product.code }}</span> · {{ product.part_number || 'no part number' }}<CopyText :text="product.part_number" /> · {{ product.category }}</div>
                     <div v-if="revisions.length" class="flex flex-wrap items-center gap-1 pt-2 text-sm">
                         <span class="text-muted-foreground">Revision:</span>

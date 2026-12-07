@@ -161,7 +161,8 @@ final class BomController extends Controller
                     'digits' => $product->serial_digits !== null ? (int) $product->serial_digits : null,
                     'count' => DB::table('prd_serials')->where('item_id', $product->id)->count()],
             ],
-            'bom' => $bom ? ['uuid' => $bom->uuid, 'is_eol' => $bom->is_eol, 'instructions' => $bom->instructions, 'version' => $bom->version] : null,
+            'bom' => $bom ? ['uuid' => $bom->uuid, 'is_eol' => $bom->is_eol, 'instructions' => $bom->instructions, 'version' => $bom->version,
+                'requires_rnd_approval' => (bool) ($bom->requires_rnd_approval ?? false)] : null,
             'revisions' => $revisions,
             'revisionId' => $revisionId,
             'lines' => $revisionId ? $this->lines($revisionId, $withPrice) : [],
@@ -174,6 +175,7 @@ final class BomController extends Controller
                 'price' => $withPrice,
                 'createWo' => $request->user()->can('production.wo.create'),
                 'import' => $request->user()->can('production.bom.import'),
+                'rndFlag' => $request->user()->can('rnd.wo.approve') || $request->user()->can('production.bom.edit'),
             ],
         ]);
     }

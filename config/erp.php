@@ -46,6 +46,7 @@ return [
         Modules\Inventory\InventoryServiceProvider::class,
         Modules\Purchase\PurchaseServiceProvider::class,
         Modules\Production\ProductionServiceProvider::class,
+        Modules\Rnd\RndServiceProvider::class,
         Modules\Sales\SalesServiceProvider::class,
         Modules\Finance\FinanceServiceProvider::class,
     ],

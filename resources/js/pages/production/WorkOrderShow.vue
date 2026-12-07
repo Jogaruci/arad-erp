@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, Ban, FileDown, ImageOff, Play, ShoppingCart, Star, Trash2, TriangleAlert, Undo2 } from 'lucide-vue-next';
+import { ArrowLeft, Ban, FileDown, FlaskConical, ImageOff, Play, ShoppingCart, Star, Trash2, TriangleAlert, Undo2 } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Candidate {
@@ -99,11 +99,24 @@ const props = defineProps<{
         missing: { code: string; name: string; part_number: string | null; unit: string; needed: string; stock: string; missing: string }[];
     } | null;
     set: SetWo[];
+    rnd: {
+        required: boolean;
+        status: 'pending' | 'approved' | 'returned' | null;
+        top_uuid: string;
+        top_number: string;
+        is_top: boolean;
+        requested_by: string | null;
+        requested_at: string | null;
+        approved_by: string | null;
+        approved_at: string | null;
+        note: string | null;
+    };
     can: {
         edit: boolean;
         serials: boolean;
         skip: boolean;
         order: boolean;
+        rndSend: boolean;
         cancel: boolean;
         delete: boolean;
         files: boolean;
@@ -145,6 +158,8 @@ function post(name: string, question: string, extra: Record<string, unknown> = {
     router.post(route(name, props.wo.uuid), { version: props.wo.version, ...extra }, { preserveScroll: true });
 }
 // "Order parts" for linked WOs: popup with all draft WOs of the set, all ticked
+// R & D approval (one for linked WOs, kept on the top WO)
+const rndBlocks = computed(() => props.rnd.required && props.rnd.status !== 'approved');
 const orderOpen = ref(false);
 const orderPick = ref<Record<string, boolean>>({});
 const linkedDrafts = computed(() => props.set.filter((w) => w.status === 'draft' && !w.is_this));
@@ -229,6 +244,9 @@ const eventText: Record<string, string> = {
     completed: 'Done',
     cancelled: 'Cancelled',
     reopened: 'Back to draft',
+    rnd_requested: 'Sent to R & D',
+    rnd_approved: 'Approved by R & D',
+    rnd_returned: 'Returned by R & D',
 };
 </script>
 
@@ -238,6 +256,28 @@ const eventText: Record<string, string> = {
         <div class="space-y-3 px-4 py-4">
             <FlashMessage />
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><ProductionTabs /></div>
+
+            <!-- R & D approval -->
+            <div
+                v-if="rnd.required && rnd.status"
+                :class="[
+                    'flex flex-wrap items-center gap-x-2 rounded-xl border px-3 py-2 text-sm',
+                    rnd.status === 'approved' ? 'border-green-300 bg-green-50 text-green-900' : rnd.status === 'returned' ? 'border-red-300 bg-red-50 text-red-900' : 'border-blue-300 bg-blue-50 text-blue-900',
+                ]"
+            >
+                <FlaskConical class="size-4" />
+                <template v-if="rnd.status === 'approved'">
+                    Approved for production by R &amp; D: <b>{{ rnd.approved_by }}</b>, {{ date(rnd.approved_at) }}
+                </template>
+                <template v-else-if="rnd.status === 'pending'">
+                    Waiting for R &amp; D approval – sent by {{ rnd.requested_by }}, {{ date(rnd.requested_at) }}
+                </template>
+                <template v-else>Returned by R &amp; D: {{ rnd.note }} – correct and send again.</template>
+                <span v-if="!rnd.is_top" class="text-xs opacity-80">
+                    (for the linked work orders, kept on
+                    <Link :href="route('production.wos.show', rnd.top_uuid)" class="underline">{{ rnd.top_number }}</Link>)
+                </span>
+            </div>
 
             <!-- linked work orders: product + sub-assemblies -->
             <div v-if="set.length > 1" class="rounded-xl border border-sky-300 bg-sky-50/60 px-3 py-2 text-sm dark:bg-sky-950/30">
@@ -286,9 +326,23 @@ const eventText: Record<string, string> = {
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <Button v-if="can.order" @click="orderParts">
+                    <Button v-if="can.order && !rndBlocks" @click="orderParts">
                         <ShoppingCart /> Order parts
                     </Button>
+                    <!-- product needs R & D approval before the parts go to Purchase -->
+                    <Button
+                        v-if="can.rndSend && rndBlocks && rnd.status !== 'pending'"
+                        class="bg-blue-600 text-white hover:bg-blue-700"
+                        @click="post('production.wos.rnd', rnd.is_top ? 'Send this work order to R & D for approval?' : `Send ${rnd.top_number} with its linked work orders to R & D for approval?`)"
+                    >
+                        <FlaskConical /> Send to R &amp; D approval
+                    </Button>
+                    <span
+                        v-if="rnd.required && rnd.status === 'pending'"
+                        class="inline-flex items-center gap-1.5 rounded-md bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800"
+                    >
+                        <FlaskConical class="size-4" /> Waiting for R &amp; D approval
+                    </span>
                     <Button v-if="can.edit && wo.status === 'parts_ordered'" variant="outline" @click="post('production.wos.draft', 'Back to draft? The parts disappear from the deficit list until you order them again.')">
                         <Undo2 /> Back to draft
                     </Button>

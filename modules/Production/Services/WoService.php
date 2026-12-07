@@ -230,6 +230,41 @@ final class WoService
         return $out;
     }
 
+    /**
+     * R & D approval of a work order: needed when the BOM of the product (or of a linked sub-assembly)
+     * is marked "requires R & D approval". One approval for linked WOs, kept on the top WO of the set.
+     *
+     * @return array{required: bool, status: ?string, top_uuid: string, top_number: string, is_top: bool,
+     *               requested_by: ?string, requested_at: ?string, approved_by: ?string, approved_at: ?string, note: ?string}
+     */
+    public function rnd(object $wo): array
+    {
+        $topId = (int) ($wo->set_id ?: $wo->id);
+        $top = DB::table('prd_work_orders as w')
+            ->leftJoin('users as rq', 'rq.id', '=', 'w.rnd_requested_by')
+            ->leftJoin('users as ap', 'ap.id', '=', 'w.rnd_approved_by')
+            ->where('w.id', $topId)
+            ->first(['w.uuid', 'w.number', 'w.rnd_status', 'w.rnd_requested_at', 'w.rnd_approved_at', 'w.rnd_note', 'rq.name as requested_by', 'ap.name as approved_by']);
+        $required = DB::table('prd_boms as b')->where('b.requires_rnd_approval', true)
+            ->whereIn('b.item_id', fn ($q) => $q->from('prd_work_orders')->select('item_id')
+                ->where(fn ($w) => $w->where('id', $topId)->orWhere('set_id', $topId))->where('status', '<>', 'cancelled'))
+            ->exists();
+
+        return [
+            'required' => $required, 'status' => $top->rnd_status, 'top_uuid' => $top->uuid, 'top_number' => $top->number,
+            'is_top' => $topId === (int) $wo->id, 'requested_by' => $top->requested_by, 'requested_at' => $top->rnd_requested_at,
+            'approved_by' => $top->approved_by, 'approved_at' => $top->rnd_approved_at, 'note' => $top->rnd_note,
+        ];
+    }
+
+    /** Parts may be ordered: no R & D approval needed, or approved. */
+    public function rndAllowsOrder(object $wo): bool
+    {
+        $r = $this->rnd($wo);
+
+        return ! $r['required'] || $r['status'] === 'approved';
+    }
+
     public function event(int $woId, string $event, ?int $userId, ?string $note = null, ?string $quantity = null, ?int $stageId = null): void
     {
         DB::table('prd_wo_events')->insert([
