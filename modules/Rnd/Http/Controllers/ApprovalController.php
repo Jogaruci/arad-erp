@@ -75,7 +75,8 @@ final class ApprovalController extends Controller
         return Inertia::render('rnd/Approvals', [
             'filters' => ['status' => $status, 'q' => $f['q'] ?? ''],
             'rows' => $rows,
-            'counts' => DB::table('prd_work_orders')->whereNotNull('rnd_status')->groupBy('rnd_status')->pluck(DB::raw('count(*)'), 'rnd_status'),
+            'counts' => DB::table('prd_work_orders')->whereNotNull('rnd_status')->groupBy('rnd_status')
+                ->selectRaw('rnd_status, count(*) AS n')->get()->mapWithKeys(fn ($r) => [$r->rnd_status => (int) $r->n]),
             'priorities' => WorkOrderController::PRIORITIES,
             'can' => ['approve' => $request->user()->can('rnd.wo.approve')],
         ]);
