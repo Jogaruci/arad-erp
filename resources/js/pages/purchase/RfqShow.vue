@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, FileDown, FileText, Send, Trash2, X } from 'lucide-vue-next';
+import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Send, Trash2, X } from 'lucide-vue-next';
 import { computed, watch } from 'vue';
 
 interface Line {
@@ -115,6 +115,11 @@ const statusClass: Record<string, string> = {
     converted: 'bg-green-100 text-green-800',
     cancelled: 'bg-muted text-muted-foreground',
 };
+function csvExport(e: Event) {
+    const el = e.target as HTMLSelectElement;
+    if (el.value) window.location.href = route('purchase.rfqs.export', [props.rfq.uuid, el.value]);
+    el.value = '';
+}
 </script>
 
 <template>
@@ -148,6 +153,19 @@ const statusClass: Record<string, string> = {
                     <Button variant="outline" as-child>
                         <a :href="route('purchase.rfqs.print', rfq.uuid)" target="_blank" rel="noopener"><FileDown /> PDF</a>
                     </Button>
+                    <Button variant="outline" as-child title="Excel file laid out like the PDF, with cells for the vendor's prices">
+                        <a :href="route('purchase.rfqs.export', [rfq.uuid, 'xlsx'])"><FileSpreadsheet /> Excel</a>
+                    </Button>
+                    <!-- CSV for the BOM upload of online distributors -->
+                    <select
+                        class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        title="CSV for the parts list (BOM) upload of an online distributor"
+                        @change="csvExport"
+                    >
+                        <option value="">CSV for…</option>
+                        <option value="lcsc">LCSC</option>
+                        <option value="element14">element14 / Farnell</option>
+                    </select>
                     <template v-if="can.edit">
                         <Button v-if="rfq.status === 'draft'" variant="outline" @click="status('sent', 'Mark this RFQ as sent to the vendor?')"><Send /> Mark as sent</Button>
                         <Button v-else variant="ghost" @click="status('draft', 'Back to draft?')">Back to draft</Button>

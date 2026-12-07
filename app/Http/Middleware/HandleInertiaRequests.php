@@ -35,7 +35,9 @@ class HandleInertiaRequests extends Middleware
         $navigation = [];
         if ($user) {
             foreach (app(ModuleRegistry::class)->navigation() as $item) {
-                if ($item['permission'] === null || isset($allowed[$item['permission']])) {
+                // permission: one code, or a list = any of them
+                $needed = $item['permission'] === null ? [] : (array) $item['permission'];
+                if ($needed === [] || array_filter($needed, fn ($p) => isset($allowed[$p])) !== []) {
                     $navigation[] = $item;
                 }
             }

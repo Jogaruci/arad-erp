@@ -67,7 +67,7 @@ const showForm = ref(false);
 const itemQuery = ref('');
 const items = ref<Item[]>([]);
 const picked = ref<Item | null>(null);
-const form = useForm({ item_uuid: '', quantity: '', needed_by: '', note: '', add_to_deficit: can('purchase.rfq.manage') });
+const form = useForm({ item_uuid: '', quantity: '', needed_by: '', note: '', add_to_deficit: can('purchase.request.approve') });
 let lookupTimer: ReturnType<typeof setTimeout> | undefined;
 watch(itemQuery, (q) => {
     clearTimeout(lookupTimer);
@@ -124,8 +124,8 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                 </div>
                 <select v-model="filters.status" :class="[toolbarSelectClass, 'w-32']">
                     <option value="open">Open</option>
-                    <option value="waiting">Waiting for Purchase</option>
-                    <option value="added">Added to order</option>
+                    <option value="waiting">Waiting for approval</option>
+                    <option value="added">Approved (in deficit)</option>
                     <option value="closed">Closed</option>
                     <option value="cancelled">Cancelled</option>
                     <option value="all">All</option>
@@ -176,8 +176,8 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                     <label class="text-sm font-medium">Note (what for)</label>
                     <input v-model="form.note" type="text" maxlength="500" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
                 </div>
-                <label v-if="can('purchase.rfq.manage')" class="flex items-center gap-2 text-sm">
-                    <input v-model="form.add_to_deficit" type="checkbox" class="size-4" /> Add to the Production Deficit at once
+                <label v-if="can('purchase.request.approve')" class="flex items-center gap-2 text-sm">
+                    <input v-model="form.add_to_deficit" type="checkbox" class="size-4" /> Approve at once (goes to the Production Deficit)
                 </label>
                 <Button type="submit" :disabled="form.processing || !form.item_uuid">Add request</Button>
             </form>
@@ -216,18 +216,22 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                             <td class="whitespace-nowrap px-3 py-1.5">{{ r.requested_by }}</td>
                             <td class="px-3 py-1.5">
                                 <span v-if="r.status === 'open' && r.approved_at" class="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary" :title="`${r.approved_by} ${date(r.approved_at)}`">
-                                    added to order
+                                    approved · {{ r.approved_by }}
                                 </span>
                                 <span v-else-if="r.status === 'open'" class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
-                                    <TriangleAlert class="size-3" /> waiting for Purchase
+                                    <TriangleAlert class="size-3" /> waiting for approval
                                 </span>
                                 <span v-else :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ r.status }}</span>
                                 <div v-if="r.closed_by" class="text-[11px] text-muted-foreground">{{ r.closed_by }} {{ date(r.closed_at) }}</div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">
-                                <template v-if="r.status === 'open' && can('purchase.rfq.manage')">
-                                    <Button v-if="!r.approved_at" size="sm" @click="approve(r, true)">Add to Production Deficit</Button>
-                                    <Button v-else size="sm" variant="ghost" title="Take it out of the deficit list" @click="approve(r, false)">Take out</Button>
+                                <template v-if="r.status === 'open' && can('purchase.request.approve')">
+                                    <Button v-if="!r.approved_at" size="sm" title="Approve – the request goes to the Production Deficit" @click="approve(r, true)">
+                                        Approve
+                                    </Button>
+                                    <Button v-else size="sm" variant="ghost" title="Withdraw the approval – out of the deficit list" @click="approve(r, false)">
+                                        Withdraw
+                                    </Button>
                                 </template>
                                 <template v-if="mayChange(r)">
                                     <template v-if="r.status === 'open'">

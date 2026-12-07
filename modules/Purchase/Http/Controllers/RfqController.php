@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Purchase\Services\DocumentHtml;
+use Modules\Purchase\Services\RfqExport;
 use Modules\Purchase\Support\Num;
 
 /** Requests for quotation: list grouped by vendor, detail with prices, PDF. */
@@ -168,6 +169,47 @@ final class RfqController extends Controller
         $this->guardWrite(fn () => DB::table('pur_rfqs')->where('id', $rfq->id)->delete());
 
         return redirect()->route('purchase.rfqs.index')->with('success', "RFQ {$rfq->number} deleted.");
+    }
+
+    /**
+     * RFQ as a file: xlsx (laid out like the PDF, with cells for the vendor's prices)
+     * or CSV for the BOM upload of an online distributor (lcsc, element14).
+     */
+    public function export(string $uuid, string $format): \Symfony\Component\HttpFoundation\Response
+    {
+        abort_unless($format === 'xlsx' || isset(RfqExport::CSV_FORMATS[$format]), 404);
+        $rfq = $this->find($uuid);
+        $vendor = DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first();
+        $file = preg_replace('/[^A-Za-z0-9_-]+/', '-', $rfq->number . ' ' . $vendor->name);
+        // catalogue numbers of the online distributors (whatever vendor this RFQ is for)
+        $distributor = fn (string $like) => "(SELECT max(x.supplier_part_number) FROM inv_item_suppliers x JOIN inv_suppliers xs ON xs.id = x.supplier_id
+                                              WHERE x.item_id = i.id AND xs.deleted_at IS NULL AND lower(xs.name) SIMILAR TO '{$like}')";
+        $lines = DB::table('pur_rfq_lines as rl')
+            ->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+            ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
+            ->where('rl.rfq_id', $rfq->id)->orderBy('rl.sort')->orderBy('rl.id')
+            ->get(['rl.quantity', 'rl.note', 'i.code', 'i.name', 'i.part_number', 'i.unit_code as unit', 'm.name as manufacturer', 'p.name as package',
+                DB::raw("(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = {$rfq->supplier_id}) AS supplier_part_number"),
+                DB::raw($distributor('lcsc%') . ' AS lcsc'), DB::raw($distributor('(element14|farnell|newark)%') . ' AS element14')])
+            ->map(fn ($l) => tap($l, fn () => $l->quantity = Num::plain($l->quantity)))->all();
+
+        if ($format !== 'xlsx') {
+            return response(RfqExport::csv($format, $lines))->header('Content-Type', 'text/csv; charset=UTF-8')
+                ->header('Content-Disposition', 'attachment; filename="' . $file . '-' . $format . '.csv"');
+        }
+        $contact = DB::table('pur_vendor_contacts')->where('supplier_id', $rfq->supplier_id)->orderByDesc('is_primary')->orderBy('sort')->first();
+        $meta = [
+            'RFQ#' => $rfq->number,
+            'DATE' => date('d/m/Y', strtotime((string) ($rfq->sent_at ?? $rfq->created_at))),
+            'CURRENCY' => $rfq->currency_code,
+            'PREPARED BY' => (string) DB::table('users')->where('id', $rfq->created_by)->value('name'),
+        ];
+        $path = tempnam(sys_get_temp_dir(), 'rfq');
+        RfqExport::xlsx($rfq, $vendor, $contact, $meta, $lines, $path);
+
+        return response()->download($path, $file . '.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+            ->deleteFileAfterSend();
     }
 
     /** A4 page, "Save as PDF" in the browser. */

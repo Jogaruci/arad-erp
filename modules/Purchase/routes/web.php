@@ -13,16 +13,19 @@ use Modules\Purchase\Http\Controllers\RfqController;
 use Modules\Purchase\Http\Controllers\VendorController;
 
 Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group(function (): void {
+    // checked in the controllers: Purchase or "may make requests" (those land on Requests)
+    Route::get('/', [DeficitController::class, 'index'])->name('deficit.index');
+    Route::get('requests', [RequestController::class, 'index'])->name('requests.index');
+
     Route::middleware('can:purchase.list.view')->group(function (): void {
-        Route::get('/', [DeficitController::class, 'index'])->name('deficit.index');
         Route::get('deficit/search', [DeficitController::class, 'search'])->name('deficit.search');
         Route::get('deficit/{uuid}', [DeficitController::class, 'show'])->name('deficit.show')->whereUuid('uuid');
 
-        Route::get('requests', [RequestController::class, 'index'])->name('requests.index');
         Route::get('min-stock', [MinStockController::class, 'index'])->name('min-stock.index');
         Route::get('rfqs', [RfqController::class, 'index'])->name('rfqs.index');
         Route::get('rfqs/{uuid}', [RfqController::class, 'show'])->name('rfqs.show')->whereUuid('uuid');
         Route::get('rfqs/{uuid}/print', [RfqController::class, 'print'])->name('rfqs.print')->whereUuid('uuid');
+        Route::get('rfqs/{uuid}/export/{format}', [RfqController::class, 'export'])->name('rfqs.export')->whereUuid('uuid')->where('format', '[a-z0-9]+');
         Route::get('vendors', [VendorController::class, 'index'])->name('vendors.index');
         Route::get('pos', [PoController::class, 'index'])->name('pos.index');
         Route::get('pos/{uuid}', [PoController::class, 'show'])->name('pos.show')->whereUuid('uuid');
@@ -95,7 +98,6 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('deficit/{uuid}/rfq', [DeficitController::class, 'rfq'])->name('deficit.rfq')->whereUuid('uuid');
         Route::put('deficit/{uuid}/quantity', [DeficitController::class, 'quantity'])->name('deficit.quantity')->whereUuid('uuid');
         Route::put('rfqs/{uuid}', [RfqController::class, 'update'])->name('rfqs.update')->whereUuid('uuid');
-        Route::post('requests/{uuid}/approve', [RequestController::class, 'approve'])->name('requests.approve')->whereUuid('uuid');
         Route::post('min-stock/{uuid}', [MinStockController::class, 'add'])->name('min-stock.add')->whereUuid('uuid');
         Route::delete('min-stock/{uuid}', [MinStockController::class, 'remove'])->name('min-stock.remove')->whereUuid('uuid');
         Route::post('rfqs/{uuid}/status', [RfqController::class, 'status'])->name('rfqs.status')->whereUuid('uuid');
@@ -108,6 +110,10 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('vendors', [VendorController::class, 'store'])->name('vendors.store');
         Route::put('vendors/{vendor}', [VendorController::class, 'update'])->name('vendors.update')->whereNumber('vendor');
     });
+
+    // head of purchase / head of production / admin: the request goes to the Production Deficit
+    Route::post('requests/{uuid}/approve', [RequestController::class, 'approve'])->name('requests.approve')->whereUuid('uuid')
+        ->middleware('can:purchase.request.approve');
 
     Route::middleware('can:purchase.request.create')->group(function (): void {
         Route::get('items/lookup', [RequestController::class, 'lookup'])->name('items.lookup');

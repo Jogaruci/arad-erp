@@ -27,8 +27,14 @@ final class DeficitController extends Controller
 
     private const PAGE = 100;
 
-    public function index(): Response
+    public function index(Request $request): Response|\Illuminate\Http\RedirectResponse
     {
+        if (! $request->user()->can('purchase.list.view')) {
+            abort_unless($request->user()->can('purchase.request.create'), 403);
+
+            return redirect()->route('purchase.requests.index');   // may only make purchase requests
+        }
+
         return Inertia::render('purchase/Deficit', [
             'manufacturers' => DB::table('inv_manufacturers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'categories' => DB::table('inv_categories as c')->join('inv_sections as s', 's.id', '=', 'c.section_id')

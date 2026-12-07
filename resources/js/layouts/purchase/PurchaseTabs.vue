@@ -6,10 +6,11 @@ import { ClipboardList, FileQuestion, FileText, PackageCheck, PackageMinus, Rece
 const page = usePage();
 const { can } = usePermissions();
 
+// permission: one code or a list (any of them); without one = purchase.list.view
 const tabs = [
     { title: 'Production Deficit', href: '/purchase', icon: TriangleAlert },
     { title: 'Minimum Stock', href: '/purchase/min-stock', icon: PackageMinus },
-    { title: 'Requests', href: '/purchase/requests', icon: ClipboardList },
+    { title: 'Requests', href: '/purchase/requests', icon: ClipboardList, permission: ['purchase.list.view', 'purchase.request.create'] },
     { title: 'RFQ List', href: '/purchase/rfqs', icon: FileQuestion },
     { title: 'PO List', href: '/purchase/pos', icon: FileText },
     { title: 'Receipt Notes', href: '/purchase/receipts', icon: PackageCheck },
@@ -18,13 +19,14 @@ const tabs = [
     { title: 'Vendors', href: '/purchase/vendors', icon: Truck },
     { title: 'Settings', href: '/purchase/settings', icon: Settings, permission: 'purchase.settings.manage' },
 ];
+const visible = (t: { permission?: string | string[] }) => [t.permission ?? 'purchase.list.view'].flat().some((p) => can(p));
 const path = () => page.url.split('?')[0];
 const active = (href: string) => (href === '/purchase' ? path() === '/purchase' : path().startsWith(href));
 </script>
 
 <template>
     <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
-        <template v-for="t in tabs.filter((x) => !('permission' in x) || can(x.permission as string))" :key="t.title">
+        <template v-for="t in tabs.filter(visible)" :key="t.title">
             <Link
                 v-if="t.href"
                 :href="t.href"

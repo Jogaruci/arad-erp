@@ -82,7 +82,14 @@ final class DocumentHtml
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>{$docName}</title>
 <style>
-@page { size: A4; margin: 12mm 12mm 14mm; }
+/* page margin 0: the browser prints no URL / date / title on the PDF; the margins come from the
+   repeated header and footer rows of table.page (on every page) */
+@page { size: A4; margin: 0; }
+table.page { width: 100%; border-collapse: collapse; }
+table.page > thead td { height: 12mm; padding: 0; }
+table.page > tfoot td { height: 14mm; padding: 0; }
+table.page > tbody > tr > td { padding: 0 12mm; vertical-align: top; }
+@media screen { table.page > thead td, table.page > tfoot td { height: 0; } table.page > tbody > tr > td { padding: 0; } }
 * { box-sizing: border-box; }
 body { font: 10pt Arial, Helvetica, sans-serif; color: #000; margin: 0; }
 .bar { font: 14px system-ui, sans-serif; padding: 10px 0 16px; display: flex; gap: 12px; align-items: center; }
@@ -124,8 +131,9 @@ h3 { margin: 6mm 0 1mm; font-size: 11pt; }
       color: rgba(200, 0, 0, .15); pointer-events: none; z-index: 10; }
 </style></head>
 <body>
-<div class="bar"><button type="button" onclick="window.print()">Print / Save as PDF</button><span>Choose "Save as PDF" as printer to get a PDF file.</span></div>
+<div class="bar"><button type="button" onclick="window.print()">Print / Save as PDF</button><span>Choose "Save as PDF" as printer to get a PDF file (no web address is printed).</span></div>
 {$watermark}
+<table class="page"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>
 <div class="head"><div>{$logo}</div><h1>{$title}</h1></div>
 <div class="top">
   <div class="company"><b>{$e($c['name'])}</b><div style="margin-top:3mm">{$nl($c['address'])}</div>{$ids}</div>
@@ -153,6 +161,7 @@ ATTN: {$e($shipAttn)}</div></td>
 {$notes}
 {$terms}
 {$footer}
+</td></tr></tbody></table>
 </body></html>
 HTML;
     }

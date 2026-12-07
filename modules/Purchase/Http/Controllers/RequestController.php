@@ -30,6 +30,10 @@ final class RequestController extends Controller
             'to' => ['nullable', 'date'],
         ]);
         $status = $f['status'] ?? 'open';
+        $user = $request->user();
+        abort_unless($user->can('purchase.list.view') || $user->can('purchase.request.create'), 403);
+        // who only makes requests sees their own
+        $onlyOwn = ! $user->can('purchase.list.view') && ! $user->can('purchase.request.approve');
 
         $query = DB::table('pur_requests as r')
             ->join('inv_items as i', 'i.id', '=', 'r.item_id')
@@ -37,7 +41,8 @@ final class RequestController extends Controller
             ->leftJoin('users as cu', 'cu.id', '=', 'r.closed_by')
             ->leftJoin('users as au', 'au.id', '=', 'r.approved_by')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
-            ->where('r.source', 'manual');
+            ->where('r.source', 'manual')
+            ->when($onlyOwn, fn ($q) => $q->where('r.requested_by', $user->id));
         match ($status) {
             'all' => null,
             'waiting' => $query->where('r.status', 'open')->whereNull('r.approved_at'),
@@ -103,7 +108,8 @@ final class RequestController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
             'add_to_deficit' => ['nullable', 'boolean'],
         ]);
-        $approve = ($data['add_to_deficit'] ?? false) && $request->user()->can('purchase.rfq.manage');
+        // an approver may approve own requests at once
+        $approve = ($data['add_to_deficit'] ?? false) && $request->user()->can('purchase.request.approve');
         $itemId = DB::table('inv_items')->where('uuid', $data['item_uuid'])->whereNull('deleted_at')->value('id');
         abort_if($itemId === null, 404);
 
@@ -119,10 +125,10 @@ final class RequestController extends Controller
 
         $no = DB::table('pur_requests')->where('id', $number)->value('number');
 
-        return back()->with('success', $approve ? "Request {$no} added to the Production Deficit." : "Request {$no} saved – Purchase adds it to the Production Deficit.");
+        return back()->with('success', $approve ? "Request {$no} approved – it is in the Production Deficit." : "Request {$no} saved – waiting for approval (head of purchase / production).");
     }
 
-    /** Purchase: "Add to Production Deficit" (or take it out again). */
+    /** Approval (head of purchase / production, admin): the request goes to the Production Deficit (or out again). */
     public function approve(Request $request, string $uuid): RedirectResponse
     {
         $data = $request->validate(['on' => ['required', 'boolean']]);
@@ -134,7 +140,7 @@ final class RequestController extends Controller
             'updated_at' => now(),
         ]));
 
-        return back()->with('success', $data['on'] ? "{$row->number} added to the Production Deficit." : "{$row->number} taken out of the Production Deficit.");
+        return back()->with('success', $data['on'] ? "{$row->number} approved – added to the Production Deficit." : "{$row->number} approval withdrawn – taken out of the Production Deficit.");
     }
 
     /** close = done (bought / no longer needed), cancel = entered by mistake */
