@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, ReceiptText, ScanBarcode, Tags, Truck, Users } from 'lucide-vue-next';
+import { ClipboardList, ReceiptText, ScanBarcode, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
 
 const page = usePage();
 const tabs = [
@@ -8,6 +8,7 @@ const tabs = [
     { title: 'Customers', href: '/sales/customers', icon: Users },
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
     { title: 'Delivery notes', href: '/sales/deliveries', icon: Truck },
+    { title: 'Returns (RMA)', href: '/sales/returns', icon: Undo2 },
     { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode },
     { title: 'Invoices', href: null, icon: ReceiptText },
 ];

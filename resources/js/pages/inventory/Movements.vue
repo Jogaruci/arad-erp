@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import CopyText from '@/components/erp/CopyText.vue';
+import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
-import { ImageOff, RotateCcw, Search } from 'lucide-vue-next';
+import { ImageOff, Plus, RotateCcw, Search } from 'lucide-vue-next';
 import { reactive, watch } from 'vue';
 
 interface Row {
@@ -32,6 +33,7 @@ const props = defineProps<{
     hasMore: boolean;
     types: Record<string, string>;
     warehouses: { id: number; code: string; name: string }[];
+    canMove?: boolean;
 }>();
 
 const breadcrumbs = [
@@ -53,6 +55,7 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
     <AppLayout :breadcrumbs="breadcrumbs">
         <Head title="Stock movements" />
         <div class="space-y-3 px-4 py-4">
+            <FlashMessage />
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2">
                 <div class="relative min-w-48 flex-1 basis-56">
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -72,6 +75,8 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
                     <option value="work_order">Work orders</option>
                     <option value="receipt_note">Receipt notes</option>
                     <option value="delivery_note">Delivery notes</option>
+                    <option value="customer_return">Customer returns</option>
+                    <option value="manual">Manual</option>
                     <option value="stock_count">Stock counts</option>
                     <option value="import">Import</option>
                 </select>
@@ -82,6 +87,9 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
                 <label class="flex items-center gap-1 text-sm">From <input v-model="filters.from" type="date" :class="toolbarSelectClass" /></label>
                 <label class="flex items-center gap-1 text-sm">To <input v-model="filters.to" type="date" :class="toolbarSelectClass" /></label>
                 <Button variant="outline" size="sm" @click="reset"><RotateCcw /> Reset</Button>
+                <Button v-if="canMove" size="sm" as-child>
+                    <Link :href="route('inventory.movements.create')"><Plus /> New movement</Link>
+                </Button>
             </div>
 
             <div class="overflow-x-auto rounded-xl border">

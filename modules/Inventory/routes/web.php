@@ -7,6 +7,7 @@ use Modules\Inventory\Http\Controllers\StockCountController;
 use Modules\Inventory\Http\Controllers\SubstituteController;
 use Modules\Inventory\Http\Controllers\LabelController;
 use Modules\Inventory\Http\Controllers\MovementController;
+use Modules\Inventory\Http\Controllers\StockMoveController;
 use Modules\Inventory\Http\Controllers\WhereUsedController;
 use Modules\Inventory\Http\Controllers\Settings\LabelLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
@@ -57,6 +58,11 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
     Route::get('where-used', [WhereUsedController::class, 'index'])->name('where-used.index')->middleware('can:inventory.item.view');
     Route::put('items/{uuid}/min-stock', [WhereUsedController::class, 'minStock'])->name('items.min-stock')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::get('movements', [MovementController::class, 'index'])->name('movements.index')->middleware('can:inventory.stock.view');
+    Route::middleware('can:inventory.stock.move')->group(function (): void {
+        Route::get('movements/new', [StockMoveController::class, 'create'])->name('movements.create');
+        Route::get('movements/lookup', [StockMoveController::class, 'lookup'])->name('movements.lookup');
+        Route::post('movements', [StockMoveController::class, 'store'])->name('movements.store');
+    });
 
     Route::get('items/{uuid}/label', [LabelController::class, 'show'])->name('items.label')
         ->whereUuid('uuid')->middleware('can:inventory.label.print');

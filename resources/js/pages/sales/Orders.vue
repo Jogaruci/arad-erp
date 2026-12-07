@@ -16,6 +16,7 @@ interface Row {
     status: string;
     quantity: string;
     production_quantity: string | null;
+    shipped?: string;
     unit_price: string | null;
     currency_code: string;
     total: string | null;
@@ -134,6 +135,12 @@ const statusClass: Record<string, string> = {
                                 {{ r.quantity }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span>
                                 <div v-if="r.production_quantity && r.production_quantity !== r.quantity" class="text-[11px] text-muted-foreground">
                                     production {{ r.production_quantity }}
+                                </div>
+                                <div
+                                    v-if="r.shipped && Number(r.shipped) > 0"
+                                    :class="['text-[11px]', Number(r.shipped) >= Number(r.quantity) ? 'text-green-700' : 'text-amber-700']"
+                                >
+                                    shipped {{ r.shipped }} / {{ r.quantity }}
                                 </div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.total ? `${r.currency_code} ${r.total}` : '' }}</td>

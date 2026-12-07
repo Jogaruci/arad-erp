@@ -63,7 +63,9 @@ final class OrderController extends Controller
 
         return Inertia::render('sales/Orders', [
             'filters' => ['status' => $status, 'q' => $f['q'] ?? '', 'customer' => $f['customer'] ?? null, 'from' => $f['from'] ?? '', 'to' => $f['to'] ?? ''],
-            'rows' => $query->orderByDesc('o.id')->limit(500)->get([...self::COLUMNS, DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid')])->map(fn ($r) => self::row($r)),
+            'rows' => $query->orderByDesc('o.id')->limit(500)->get([...self::COLUMNS, DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
+                DB::raw("(SELECT COALESCE(sum(dl.quantity), 0) FROM sal_delivery_lines dl JOIN sal_deliveries d ON d.id = dl.delivery_id
+                          WHERE dl.order_id = o.id AND d.status = 'shipped') AS shipped")])->map(fn ($r) => self::row($r)),
             'statuses' => self::STATUSES,
             'customers' => DB::table('sal_customers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
@@ -205,6 +207,9 @@ final class OrderController extends Controller
         $r->total = $r->unit_price !== null ? number_format((float) $r->unit_price * (float) $r->quantity, 2, '.', ',') : null;
         foreach (['quantity', 'production_quantity', 'unit_price', 'wo_completed'] as $k) {
             $r->{$k} = $plain($r->{$k});
+        }
+        if (property_exists($r, 'shipped')) {
+            $r->shipped = $plain($r->shipped);
         }
         $r->done = $r->wo_status === 'done';
         $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;

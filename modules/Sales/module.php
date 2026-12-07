@@ -16,7 +16,7 @@ return [
         'sales.order.manage' => ['Create and edit sales orders, send them to production, cancel them'],
         'sales.customer.manage' => ['Add and edit customers'],
         'sales.price.manage' => ['Edit the price list and customer categories', true],
-        'sales.delivery.manage' => ['Delivery notes: ship goods to customers, scan serial numbers'],
+        'sales.delivery.manage' => ['Delivery notes and customer returns (RMA): ship goods, scan serial numbers, take goods back'],
     ],
 
     'navigation' => [
