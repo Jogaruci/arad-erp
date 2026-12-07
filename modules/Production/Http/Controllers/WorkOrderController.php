@@ -312,19 +312,55 @@ final class WorkOrderController extends Controller
     }
 
     /** "Order parts": the demand of this WO goes to the Production Deficit in Purchase. */
+    /**
+     * "Order parts": the demand goes to Purchase. For linked WOs (product + sub-assemblies) the other
+     * draft WOs of the set can be ordered at the same time ("also" = their uuids, chosen in the popup).
+     */
     public function orderParts(Request $request, string $uuid): RedirectResponse
     {
         $wo = $this->find($uuid);
-        if ($wo->status !== 'draft') {
+        $data = $request->validate([
+            'version' => ['required', 'integer'],
+            'this' => ['nullable', 'boolean'],               // false = only the linked WOs, not this one
+            'also' => ['nullable', 'array', 'max:50'],
+            'also.*' => ['uuid'],
+        ]);
+        $withThis = $data['this'] ?? true;
+        if ($withThis && $wo->status !== 'draft') {
             throw ValidationException::withMessages(['general' => 'Parts were already ordered for this work order.']);
         }
-        $version = (int) $request->validate(['version' => ['required', 'integer']])['version'];
-        $this->guardWrite(function () use ($wo, $version, $request): void {
-            $this->updateVersioned('prd_work_orders', (int) $wo->id, $version, ['status' => 'parts_ordered', 'parts_ordered_at' => now(), 'updated_at' => now()]);
-            $this->wo->event((int) $wo->id, 'parts_ordered', (int) $request->user()->id);
+        $also = collect();
+        if (! empty($data['also'])) {
+            if (! $wo->set_id) {
+                throw ValidationException::withMessages(['general' => 'This work order has no linked work orders.']);
+            }
+            $also = DB::table('prd_work_orders')->whereIn('uuid', $data['also'])->where('set_id', $wo->set_id)->where('id', '<>', $wo->id)
+                ->where('status', 'draft')->get(['id', 'number']);
+            if ($also->count() !== count(array_unique($data['also']))) {
+                throw ValidationException::withMessages(['general' => 'Some linked work order changed in the meantime. Reload the page.']);
+            }
+        }
+        if (! $withThis && $also->isEmpty()) {
+            throw ValidationException::withMessages(['general' => 'Choose at least one work order.']);
+        }
+        $userId = (int) $request->user()->id;
+        $this->guardWrite(function () use ($wo, $data, $withThis, $also, $userId): void {
+            if ($withThis) {
+                $this->updateVersioned('prd_work_orders', (int) $wo->id, (int) $data['version'], ['status' => 'parts_ordered', 'parts_ordered_at' => now(), 'updated_at' => now()]);
+                $this->wo->event((int) $wo->id, 'parts_ordered', $userId, $also->isNotEmpty() ? 'Together with ' . $also->pluck('number')->implode(', ') : null);
+            }
+            foreach ($also as $other) {
+                $changed = DB::table('prd_work_orders')->where('id', $other->id)->where('status', 'draft')
+                    ->update(['status' => 'parts_ordered', 'parts_ordered_at' => now(), 'updated_at' => now()]);
+                if ($changed !== 1) {
+                    throw ValidationException::withMessages(['general' => "{$other->number} changed in the meantime. Reload the page."]);
+                }
+                $this->wo->event((int) $other->id, 'parts_ordered', $userId, "Ordered from {$wo->number}");
+            }
         });
+        $numbers = collect($withThis ? [$wo->number] : [])->merge($also->pluck('number'))->implode(', ');
 
-        return back()->with('success', 'Parts ordered: what is missing is in the Production Deficit list in Purchase now.');
+        return back()->with('success', "Parts ordered ({$numbers}): what is missing is in the Production Deficit list in Purchase now.");
     }
 
     /** Back to draft: the demand is taken back from Purchase (e.g. substitutes must be changed). */

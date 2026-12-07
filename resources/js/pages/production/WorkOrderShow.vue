@@ -5,6 +5,7 @@ import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
 import WoSerials from '@/components/production/WoSerials.vue';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
@@ -143,6 +144,28 @@ function post(name: string, question: string, extra: Record<string, unknown> = {
     if (question && !confirm(question)) return;
     router.post(route(name, props.wo.uuid), { version: props.wo.version, ...extra }, { preserveScroll: true });
 }
+// "Order parts" for linked WOs: popup with all draft WOs of the set, all ticked
+const orderOpen = ref(false);
+const orderPick = ref<Record<string, boolean>>({});
+const linkedDrafts = computed(() => props.set.filter((w) => w.status === 'draft' && !w.is_this));
+function orderParts() {
+    if (!linkedDrafts.value.length) {
+        post('production.wos.order', 'Send the parts of this work order to Purchase (Production Deficit)?');
+        return;
+    }
+    if (form.isDirty && !confirm('There are unsaved changes. Continue without saving?')) return;
+    orderPick.value = Object.fromEntries([[props.wo.uuid, true], ...linkedDrafts.value.map((w) => [w.uuid, true])]);
+    orderOpen.value = true;
+}
+const orderCount = computed(() => Object.values(orderPick.value).filter(Boolean).length);
+function confirmOrder() {
+    const also = linkedDrafts.value.filter((w) => orderPick.value[w.uuid]).map((w) => w.uuid);
+    router.post(
+        route('production.wos.order', props.wo.uuid),
+        { version: props.wo.version, this: !!orderPick.value[props.wo.uuid], also },
+        { preserveScroll: true, onSuccess: () => (orderOpen.value = false) },
+    );
+}
 function cancelWo() {
     const note = prompt(`Cancel ${props.wo.number}? Reason (optional):`);
     if (note !== null) post('production.wos.cancel', '', { note });
@@ -263,7 +286,7 @@ const eventText: Record<string, string> = {
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <Button v-if="can.order" @click="post('production.wos.order', 'Send the parts of this work order to Purchase (Production Deficit)?')">
+                    <Button v-if="can.order" @click="orderParts">
                         <ShoppingCart /> Order parts
                     </Button>
                     <Button v-if="can.edit && wo.status === 'parts_ordered'" variant="outline" @click="post('production.wos.draft', 'Back to draft? The parts disappear from the deficit list until you order them again.')">
@@ -492,5 +515,29 @@ const eventText: Record<string, string> = {
                 </ul>
             </div>
         </div>
+        <Dialog :open="orderOpen" @update:open="(v: boolean) => (orderOpen = v)">
+            <DialogContent class="sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>Order parts</DialogTitle>
+                    <DialogDescription>This work order is linked with others. The parts of the ticked work orders go to Purchase (Production Deficit).</DialogDescription>
+                </DialogHeader>
+                <div class="space-y-1">
+                    <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                        <input v-model="orderPick[wo.uuid]" type="checkbox" class="size-4" />
+                        <span class="font-mono text-xs">{{ wo.number }}</span> {{ product.part_number || product.name }} × {{ wo.quantity }}
+                        <span class="text-xs text-muted-foreground">(this WO)</span>
+                    </label>
+                    <label v-for="w in linkedDrafts" :key="w.uuid" class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                        <input v-model="orderPick[w.uuid]" type="checkbox" class="size-4" />
+                        <span v-if="!w.is_top" class="text-muted-foreground">↳</span>
+                        <span class="font-mono text-xs">{{ w.number }}</span> {{ w.part_number || w.name }} × {{ w.quantity }}
+                    </label>
+                </div>
+                <DialogFooter>
+                    <Button variant="ghost" @click="orderOpen = false">Cancel</Button>
+                    <Button :disabled="!orderCount" @click="confirmOrder"><ShoppingCart /> Order parts ({{ orderCount }} WO)</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>
