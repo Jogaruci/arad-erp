@@ -29,6 +29,7 @@ final class LcscImportController extends Controller
         return Inertia::render('inventory/import/Lcsc', [
             'supplier' => DB::table('inv_suppliers')->where('id', LcscCart::supplierId(false))->value('name'),
             'canPrice' => $this->canPrice($request),
+            'canApprove' => $request->user()->can('finance.price.manage'),
         ]);
     }
 
@@ -36,7 +37,8 @@ final class LcscImportController extends Controller
     {
         $file = $this->file($request);
         try {
-            $result = $this->cart->analyse($file->getRealPath(), LcscCart::supplierId(false), $this->canPrice($request));
+            $approve = $request->boolean('approve') && $request->user()->can('finance.price.manage');
+            $result = $this->cart->analyse($file->getRealPath(), LcscCart::supplierId(false), $this->canPrice($request), $approve);
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['file' => $e->getMessage()]);
         }
@@ -48,16 +50,19 @@ final class LcscImportController extends Controller
     {
         $file = $this->file($request);
         $withPrice = $this->canPrice($request);
+        // approving prices is a Finance right
+        $approve = $request->boolean('approve') && $request->user()->can('finance.price.manage');
         $userId = (int) $request->user()->id;
-        $done = $this->guardWrite(function () use ($file, $withPrice, $userId): array {
+        $done = $this->guardWrite(function () use ($file, $withPrice, $userId, $approve): array {
             $supplierId = LcscCart::supplierId(true);
             try {
-                $analysis = $this->cart->analyse($file->getRealPath(), $supplierId, $withPrice);
+                $analysis = $this->cart->analyse($file->getRealPath(), $supplierId, $withPrice, $approve);
             } catch (RuntimeException $e) {
                 throw ValidationException::withMessages(['file' => $e->getMessage()]);
             }
 
-            return $this->cart->apply($analysis['rows'], $supplierId, $withPrice, $file->getClientOriginalName(), $userId);
+            return $this->cart->apply($analysis['rows'], $supplierId, $withPrice, $file->getClientOriginalName(), $userId, $approve)
+                + ['approved' => $approve ? 1 : 0];
         });
 
         return response()->json(['done' => $done]);

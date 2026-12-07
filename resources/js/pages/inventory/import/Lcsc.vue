@@ -27,7 +27,13 @@ interface Row {
     changes: Change[];
 }
 
-const props = defineProps<{ supplier: string | null; canPrice: boolean }>();
+const props = defineProps<{ supplier: string | null; canPrice: boolean; canApprove: boolean }>();
+// LCSC prices are verified prices: approved (black) by default
+const approve = ref(props.canApprove);
+function toggleApprove() {
+    approve.value = !approve.value;
+    if (file.value) analyse();
+}
 const breadcrumbs = [
     { title: 'Inventory Settings', href: '/inventory/settings' },
     { title: 'LCSC import', href: '/inventory/import/lcsc' },
@@ -50,6 +56,7 @@ function pick(e: Event) {
 const form = () => {
     const f = new FormData();
     f.append('file', file.value as File);
+    f.append('approve', approve.value ? '1' : '0');
     return f;
 };
 async function analyse() {
@@ -95,8 +102,8 @@ const ACTION: Record<Row['action'], string> = {
                 <p class="max-w-3xl text-sm text-muted-foreground">
                     On lcsc.com put the parts into the cart and export it (CSV). Only rows whose <b>MPN is exactly our Part No.</b> are used. Written: LCSC#
                     and the product link (supplier {{ props.supplier ?? 'LCSC – created on the first import' }}), manufacturer and package
-                    <b>only when the item has none</b>, RoHS<template v-if="canPrice">, and the unit price as the item price in <b>USD</b> (not approved,
-                    note “import from LCSC” + date)</template>. Description, quantity, MOQ, multiple and extended price are not used.
+                    <b>only when the item has none</b>, RoHS<template v-if="canPrice">, and the unit price as the item price in <b>USD</b> (note
+                    “import from LCSC” + date)</template>. Description, quantity, MOQ, multiple and extended price are not used.
                 </p>
                 <p v-if="!canPrice" class="text-xs text-amber-700">You have no right to enter prices – prices are skipped.</p>
             </div>
@@ -105,6 +112,23 @@ const ACTION: Record<Row['action'], string> = {
                 <label class="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted">
                     <FileUp class="size-4" /> {{ file ? file.name : 'Choose the LCSC cart CSV…' }}
                     <input type="file" accept=".csv,text/csv" class="hidden" @change="pick" />
+                </label>
+                <label
+                    v-if="canPrice"
+                    class="flex cursor-pointer select-none items-center gap-2 text-sm"
+                    :title="canApprove ? '' : 'Approving prices needs the Finance right to manage prices'"
+                >
+                    <button
+                        type="button"
+                        role="switch"
+                        :aria-checked="approve"
+                        :disabled="!canApprove"
+                        :class="['relative h-5 w-9 rounded-full transition-colors disabled:opacity-50', approve ? 'bg-primary' : 'bg-input']"
+                        @click="toggleApprove"
+                    >
+                        <span :class="['absolute top-0.5 size-4 rounded-full bg-background shadow transition-all', approve ? 'left-[18px]' : 'left-0.5']"></span>
+                    </button>
+                    {{ approve ? 'Prices approved (black – verified LCSC prices)' : 'Prices not approved (grey – approve in Finance)' }}
                 </label>
                 <LoaderCircle v-if="busy" class="size-5 animate-spin text-muted-foreground" />
             </div>
@@ -117,7 +141,8 @@ const ACTION: Record<Row['action'], string> = {
                     manufacturers, {{ done.packages }} packages filled in<template v-if="done.new_dictionary">
                         ({{ done.new_dictionary }} new manufacturer / package names added to the lists)</template
                     >.
-                    <Link v-if="canPrice" href="/finance/prices" class="ml-1 underline">Approve the prices in Finance → Prices</Link>
+                    <span v-if="done.prices && done.approved"> Prices are approved.</span>
+                    <Link v-else-if="done.prices" href="/finance/prices" class="ml-1 underline">Approve the prices in Finance → Prices</Link>
                 </div>
             </div>
 

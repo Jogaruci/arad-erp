@@ -104,7 +104,7 @@ final class LcscCart
      *
      * @return array{rows: list<array<string, mixed>>, summary: array<string, int>}
      */
-    public function analyse(string $path, int $supplierId, bool $withPrice): array
+    public function analyse(string $path, int $supplierId, bool $withPrice, bool $approve = false): array
     {
         $rows = $this->read($path);
         $parts = array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower($r['mpn']), $rows))));
@@ -145,7 +145,7 @@ final class LcscCart
                 $seen[$i->id] = $r['line'];
                 $row['action'] = 'import';
                 $row['item'] = ['id' => (int) $i->id, 'uuid' => $i->uuid, 'code' => $i->code, 'name' => $i->name, 'part_number' => $i->part_number];
-                $row['changes'] = $this->changes($i, $r, $supplierId, $withPrice);
+                $row['changes'] = $this->changes($i, $r, $supplierId, $withPrice, $approve);
                 if ($row['changes'] === []) {
                     $row['message'] = 'nothing new';
                 }
@@ -158,7 +158,7 @@ final class LcscCart
     }
 
     /** @return list<array{field: string, from: ?string, to: string, kind: string}> */
-    private function changes(object $i, array $r, int $supplierId, bool $withPrice): array
+    private function changes(object $i, array $r, int $supplierId, bool $withPrice, bool $approve): array
     {
         $ch = [];
         if ($r['manufacturer'] !== '') {
@@ -181,7 +181,8 @@ final class LcscCart
             $ch[] = ['field' => 'rohs', 'from' => $i->rohs, 'to' => $r['rohs'], 'kind' => 'set'];
         }
         if ($withPrice && $r['price'] !== null
-            && ! ($i->cost_price !== null && ($i->cost_currency ?: 'INR') === 'USD' && abs((float) $i->cost_price - $r['price']) < 0.0000005)) {
+            && ! ($i->cost_price !== null && ($i->cost_currency ?: 'INR') === 'USD' && abs((float) $i->cost_price - $r['price']) < 0.0000005
+                && (! $approve || $i->cost_status === 'approved'))) {
             $ch[] = ['field' => 'price', 'from' => $i->cost_price !== null ? rtrim(rtrim((string) $i->cost_price, '0'), '.') . ' ' . ($i->cost_currency ?: 'INR') : null,
                 'to' => rtrim(rtrim(sprintf('%.6F', $r['price']), '0'), '.') . ' USD', 'kind' => 'set'];
         }
@@ -205,7 +206,7 @@ final class LcscCart
      * @param list<array<string, mixed>> $rows from analyse()
      * @return array<string, int>
      */
-    public function apply(array $rows, int $supplierId, bool $withPrice, string $fileName, int $userId): array
+    public function apply(array $rows, int $supplierId, bool $withPrice, string $fileName, int $userId, bool $approve = false): array
     {
         $today = now()->format('d/m/Y');
         $note = "import from LCSC {$today}";
@@ -244,9 +245,11 @@ final class LcscCart
                         break;
                     case 'price':
                         if ($withPrice) {
+                            // approved = verified distributor price (black); otherwise waits for approval in Finance (grey)
                             $update += [
-                                'cost_price' => sprintf('%.6F', $row['price']), 'cost_currency' => 'USD', 'cost_status' => 'unverified',
-                                'cost_updated_at' => now(), 'cost_approved_at' => null, 'cost_approved_by' => null, 'cost_note' => $note,
+                                'cost_price' => sprintf('%.6F', $row['price']), 'cost_currency' => 'USD', 'cost_status' => $approve ? 'approved' : 'unverified',
+                                'cost_updated_at' => now(), 'cost_approved_at' => $approve ? now() : null, 'cost_approved_by' => $approve ? $userId : null,
+                                'cost_note' => $note,
                             ];
                             $n['prices']++;
                         }

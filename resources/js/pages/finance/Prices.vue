@@ -414,7 +414,10 @@ const statusClass = (s: string | null) =>
                                 <td :class="['px-3 py-1.5 text-xs', statusClass(r.cost_status)]">
                                     <div>{{ r.cost_status ? STATUS[r.cost_status] : 'No price' }}</div>
                                     <div class="text-muted-foreground">
-                                        <template v-if="r.approved_by">{{ r.approved_by }} · {{ dt(r.cost_approved_at) }}</template>
+                                        <template v-if="r.approved_by">
+                                            {{ r.approved_by }} · {{ dt(r.cost_approved_at) }}
+                                            <div v-if="r.cost_note?.startsWith('import from')">{{ r.cost_note }}</div>
+                                        </template>
                                         <template v-else-if="r.cost_note">{{ r.cost_note }}</template>
                                     </div>
                                 </td>
