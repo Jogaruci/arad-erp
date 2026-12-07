@@ -165,7 +165,7 @@ const saveCategories = () => catForm.put(route('sales.categories.save'), { prese
                     </p>
                     <div v-for="(c, i) in catForm.categories" :key="i" class="flex items-center gap-2">
                         <input v-model="c.name" :disabled="!canEdit" class="h-8 flex-1 rounded border border-input bg-background px-2 text-sm" required />
-                        <input v-model="c.price_percent" :disabled="!canEdit" type="number" min="0" step="any" class="h-8 w-20 rounded border border-input bg-background px-2 text-right text-sm" />
+                        <DecimalInput number :decimals="2" v-model="c.price_percent" :disabled="!canEdit" class="h-8 w-20 rounded border border-input bg-background px-2 text-right text-sm" />
                         <span class="text-sm">%</span>
                         <template v-if="canEdit">
                             <label class="flex items-center gap-1 text-xs"><input v-model="c.is_active" type="checkbox" class="size-3.5" /> active</label>

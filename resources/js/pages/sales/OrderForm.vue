@@ -228,7 +228,7 @@ const done = computed(() => props.wo?.status === 'done');
                     <div class="grid grid-cols-2 gap-3">
                         <label class="grid gap-1 text-sm">
                             Quantity
-                            <input v-model="form.quantity" type="number" min="0" step="any" required class="h-9 rounded-md border border-input bg-background px-2" />
+                            <DecimalInput number :decimals="4" v-model="form.quantity" required class="h-9 rounded-md border border-input bg-background px-2" />
                             <InputError :message="form.errors.quantity" />
                         </label>
                         <label class="grid gap-1 text-sm">

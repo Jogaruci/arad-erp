@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -163,7 +164,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                     </div>
                     <div class="space-y-1">
                         <label class="text-sm font-medium">Quantity {{ picked ? `(${picked.unit_code})` : '' }}</label>
-                        <input v-model="form.quantity" type="number" min="0" step="any" required class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                        <DecimalInput number :decimals="4" v-model="form.quantity" required class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
                         <InputError :message="form.errors.quantity" />
                     </div>
                     <div class="space-y-1">

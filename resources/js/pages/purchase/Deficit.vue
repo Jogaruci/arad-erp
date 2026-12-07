@@ -22,6 +22,7 @@ interface Row {
     required: string;
     stock: string;
     on_order: string;
+    in_production: string;
     shortage: string;
     requests: number;
     rfq_vendors: number;
@@ -176,7 +177,7 @@ const num = (v: string) => Number(v);
             </div>
 
             <div class="flex min-h-0 flex-1 gap-4">
-                <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border">
+                <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border [contain:inline-size]">
                     <div class="flex items-center justify-between border-b px-3 py-1.5 text-xs text-muted-foreground">
                         <span>
                             {{ total }} item{{ total === 1 ? '' : 's' }} needed
@@ -190,15 +191,16 @@ const num = (v: string) => Number(v);
                             <thead class="sticky top-0 z-10 bg-muted">
                                 <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                     <th class="w-12 px-2 py-2">Photo</th>
-                                    <th class="px-3 py-2">Part No.</th>
-                                    <th class="px-3 py-2">Name</th>
-                                    <th class="px-3 py-2 text-right">Required</th>
-                                    <th class="px-3 py-2 text-right">Available</th>
-                                    <th class="px-3 py-2 text-right">Shortage</th>
-                                    <th class="px-3 py-2">Manufacturer</th>
-                                    <th class="px-3 py-2">Category</th>
-                                    <th class="px-3 py-2 text-center">RFQ</th>
-                                    <th class="px-3 py-2 text-center">Ordered</th>
+                                    <th class="px-2 py-2">Part No.</th>
+                                    <th class="px-2 py-2">Name</th>
+                                    <th class="px-2 py-2 text-right">Required</th>
+                                    <th class="px-2 py-2 text-right">Available</th>
+                                    <th class="px-2 py-2 text-right" title="Being made by open work orders – not bought">In WO</th>
+                                    <th class="px-2 py-2 text-right">Shortage</th>
+                                    <th class="px-2 py-2">Manufacturer</th>
+                                    <th v-if="!openUuid" class="px-2 py-2">Category</th>
+                                    <th class="px-2 py-2 text-center">RFQ</th>
+                                    <th class="px-2 py-2 text-center">Ordered</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -216,8 +218,8 @@ const num = (v: string) => Number(v);
                                         <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                         <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5">{{ r.part_number || '—' }}<CopyText :text="r.part_number" /></td>
-                                    <td class="px-3 py-1.5 font-medium">
+                                    <td class="max-w-48 break-all px-2 py-1.5">{{ r.part_number || '—' }}<CopyText :text="r.part_number" /></td>
+                                    <td class="min-w-40 px-2 py-1.5 font-medium">
                                         {{ r.name }}
                                         <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">SUPER URGENT</span>
                                         <span v-else-if="r.priority === 1" class="ml-1 rounded bg-amber-500 px-1 text-[10px] font-semibold text-white">URGENT</span>
@@ -228,14 +230,15 @@ const num = (v: string) => Number(v);
                                             </span>
                                         </div>
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.required }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span></td>
-                                    <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.stock }}</td>
-                                    <td :class="['whitespace-nowrap px-3 py-1.5 text-right font-semibold', num(r.shortage) > 0 ? 'text-red-600' : 'text-primary']">
+                                    <td class="whitespace-nowrap px-2 py-1.5 text-right">{{ r.required }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span></td>
+                                    <td class="whitespace-nowrap px-2 py-1.5 text-right">{{ r.stock }}</td>
+                                    <td class="whitespace-nowrap px-2 py-1.5 text-right text-muted-foreground">{{ num(r.in_production) > 0 ? r.in_production : '' }}</td>
+                                    <td :class="['whitespace-nowrap px-2 py-1.5 text-right font-semibold', num(r.shortage) > 0 ? 'text-red-600' : 'text-primary']">
                                         {{ r.shortage }}
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ r.manufacturer }}</td>
-                                    <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ r.category }}</td>
-                                    <td class="px-3 py-1.5 text-center">
+                                    <td class="max-w-40 px-2 py-1.5 text-muted-foreground">{{ r.manufacturer }}</td>
+                                    <td v-if="!openUuid" class="max-w-40 px-2 py-1.5 text-muted-foreground">{{ r.category }}</td>
+                                    <td class="px-2 py-1.5 text-center">
                                         <span
                                             v-if="r.rfq_vendors > 0"
                                             class="inline-flex items-center gap-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs font-medium text-amber-900"
@@ -244,7 +247,7 @@ const num = (v: string) => Number(v);
                                             <FileQuestion class="size-3" /> {{ r.rfq_vendors }}
                                         </span>
                                     </td>
-                                    <td class="px-3 py-1.5 text-center">
+                                    <td class="px-2 py-1.5 text-center">
                                         <span
                                             v-if="num(r.on_order) > 0"
                                             class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary"
@@ -255,7 +258,7 @@ const num = (v: string) => Number(v);
                                     </td>
                                 </tr>
                                 <tr v-if="!loading && !rows.length">
-                                    <td colspan="10" class="px-3 py-8 text-center text-muted-foreground">
+                                    <td colspan="11" class="px-3 py-8 text-center text-muted-foreground">
                                         Nothing to buy.
                                         <span v-if="activeFilterCount"><button type="button" class="underline" @click="reset">Reset filters</button></span>
                                         <span v-else>Add a purchase request or set a minimum stock on items.</span>
@@ -269,7 +272,7 @@ const num = (v: string) => Number(v);
                     </div>
                 </div>
 
-                <div v-if="openUuid" class="w-[460px] shrink-0">
+                <div v-if="openUuid" class="w-[420px] shrink-0 2xl:w-[460px]">
                     <DeficitPanel :uuid="openUuid" @close="openUuid = null" @changed="search(false)" />
                 </div>
             </div>

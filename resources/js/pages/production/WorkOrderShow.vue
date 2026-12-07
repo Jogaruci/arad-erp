@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -262,7 +263,7 @@ const eventText: Record<string, string> = {
                 v-if="rnd.required && rnd.status"
                 :class="[
                     'flex flex-wrap items-center gap-x-2 rounded-xl border px-3 py-2 text-sm',
-                    rnd.status === 'approved' ? 'border-green-300 bg-green-50 text-green-900' : rnd.status === 'returned' ? 'border-red-300 bg-red-50 text-red-900' : 'border-blue-300 bg-blue-50 text-blue-900',
+                    rnd.status === 'approved' ? 'border-green-300 bg-green-50 text-green-900' : rnd.status === 'returned' ? 'border-red-300 bg-red-50 text-red-900' : 'border-[#57ace9]/50 bg-[#57ace9]/10 text-[#1f6a9e]',
                 ]"
             >
                 <FlaskConical class="size-4" />
@@ -332,14 +333,14 @@ const eventText: Record<string, string> = {
                     <!-- product needs R & D approval before the parts go to Purchase -->
                     <Button
                         v-if="can.rndSend && rndBlocks && rnd.status !== 'pending'"
-                        class="bg-blue-600 text-white hover:bg-blue-700"
+                        class="bg-[#57ace9] text-white hover:bg-[#3f9ad9]"
                         @click="post('production.wos.rnd', rnd.is_top ? 'Send this work order to R & D for approval?' : `Send ${rnd.top_number} with its linked work orders to R & D for approval?`)"
                     >
                         <FlaskConical /> Send to R &amp; D approval
                     </Button>
                     <span
                         v-if="rnd.required && rnd.status === 'pending'"
-                        class="inline-flex items-center gap-1.5 rounded-md bg-blue-100 px-3 py-2 text-sm font-medium text-blue-800"
+                        class="inline-flex items-center gap-1.5 rounded-md bg-[#57ace9]/15 px-3 py-2 text-sm font-medium text-[#2b7cb5]"
                     >
                         <FlaskConical class="size-4" /> Waiting for R &amp; D approval
                     </span>
@@ -370,12 +371,9 @@ const eventText: Record<string, string> = {
                             <p class="text-sm">You can produce <b>{{ startCheck.max }}</b> units now with the parts in stock.</p>
                             <Button @click="start(String(startCheck.max), true)"><Play /> Start {{ startCheck.max }} units</Button>
                             <div class="flex items-center gap-2">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-model="partialQty"
-                                    type="number"
-                                    min="1"
                                     :max="startCheck.max"
-                                    step="any"
                                     :placeholder="`fewer, max ${startCheck.max}`"
                                     class="h-9 w-32 rounded-md border border-input bg-background px-2 text-sm"
                                 />
@@ -405,13 +403,13 @@ const eventText: Record<string, string> = {
                 <div v-if="can.complete" class="space-y-3">
                     <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Finished products ({{ open }} in production)</h4>
                     <div class="flex items-center gap-2">
-                        <input v-model="partQty" type="number" min="0" :max="open" step="any" placeholder="quantity" class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm" />
+                        <DecimalInput number :decimals="4" v-model="partQty" :max="open" placeholder="quantity" class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm" />
                         <Button variant="outline" :disabled="!(Number(partQty) > 0)" @click="donePartial">Done partial</Button>
                     </div>
                     <div class="space-y-2 rounded-md border border-dashed p-2">
                         <label class="flex items-center gap-2 text-sm">
                             Good products
-                            <input v-model="doneQty" type="number" min="0" :max="open" step="any" class="h-8 w-24 rounded-md border border-input bg-background px-2" />
+                            <DecimalInput number :decimals="4" v-model="doneQty" :max="open" class="h-8 w-24 rounded-md border border-input bg-background px-2" />
                         </label>
                         <template v-if="Number(doneQty) < open">
                             <p class="text-xs">Parts for the other {{ open - Number(doneQty) }} units:</p>
@@ -428,7 +426,7 @@ const eventText: Record<string, string> = {
             <div class="grid gap-3 rounded-xl border p-4 sm:grid-cols-4">
                 <label class="grid gap-1 text-sm">
                     Quantity ({{ product.unit }})
-                    <input v-model="form.quantity" type="number" min="0" step="any" :disabled="!can.edit" class="h-9 rounded-md border border-input bg-background px-2" />
+                    <DecimalInput number :decimals="4" v-model="form.quantity" :disabled="!can.edit" class="h-9 rounded-md border border-input bg-background px-2" />
                 </label>
                 <label class="grid gap-1 text-sm">
                     Due date

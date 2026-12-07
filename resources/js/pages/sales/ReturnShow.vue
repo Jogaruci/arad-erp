@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -230,11 +231,8 @@ const statusClass: Record<string, string> = {
                                 <div v-else class="text-xs text-muted-foreground">{{ l.part_number ? l.name : '' }} · <span class="font-mono">{{ l.code }}</span></div>
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-model="l.quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!can.edit || !!l.serial"
                                     class="h-8 w-20 rounded border border-input bg-background px-2 text-right"
                                 />

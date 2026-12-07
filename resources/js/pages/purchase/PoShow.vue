@@ -340,11 +340,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             <td class="whitespace-nowrap px-3 py-1.5 text-right text-xs text-muted-foreground">{{ l.pack_quantity ?? '—' }} / {{ l.moq ?? '—' }}</td>
                             <td class="px-3 py-1.5 text-right">
                                 <div class="flex items-center justify-end gap-1">
-                                    <input
+                                    <DecimalInput number :decimals="4"
                                         v-model="l.quantity"
-                                        type="number"
-                                        min="0"
-                                        step="any"
                                         :disabled="!can.edit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />

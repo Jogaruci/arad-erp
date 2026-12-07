@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -217,23 +218,17 @@ const countErrors = computed(() => [...new Set(Object.entries(count.errors).filt
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right text-muted-foreground">{{ l.ordered ?? '–' }} / {{ l.received ?? 0 }} {{ l.unit }}</td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-if="can.edit"
                                     v-model="l.expected_quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                 />
                                 <span v-else class="whitespace-nowrap">{{ l.expected_quantity }} {{ l.unit }}</span>
                             </td>
                             <template v-if="can.confirm">
                                 <td class="px-3 py-1.5 text-right">
-                                    <input
+                                    <DecimalInput number :decimals="4"
                                         v-model="count.lines[i].counted"
-                                        type="number"
-                                        min="0"
-                                        step="any"
                                         :class="[
                                             'h-8 w-24 rounded border bg-background px-2 text-right',
                                             count.lines[i].counted === '' ? 'border-amber-400' : 'border-input',
@@ -241,11 +236,8 @@ const countErrors = computed(() => [...new Set(Object.entries(count.errors).filt
                                     />
                                 </td>
                                 <td class="px-3 py-1.5 text-right">
-                                    <input
+                                    <DecimalInput number :decimals="4"
                                         v-model="count.lines[i].rejected"
-                                        type="number"
-                                        min="0"
-                                        step="any"
                                         placeholder="0"
                                         class="h-8 w-20 rounded border border-input bg-background px-2 text-right"
                                     />

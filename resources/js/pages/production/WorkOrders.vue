@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -125,7 +126,7 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                     </div>
                     <div class="space-y-1">
                         <label class="text-sm font-medium">Quantity</label>
-                        <input v-model="form.quantity" type="number" min="0" step="any" required class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                        <DecimalInput number :decimals="4" v-model="form.quantity" required class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
                         <InputError :message="form.errors.quantity" />
                     </div>
                     <div class="space-y-1">
@@ -189,7 +190,7 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                             <td class="px-3 py-1.5">
                                 <span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span>
                                 <div v-if="r.stage" class="text-xs text-muted-foreground">{{ r.stage }}</div>
-                                <div v-if="r.rnd_status === 'pending'" class="mt-0.5 text-[11px] font-medium text-blue-700">waiting for R &amp; D</div>
+                                <div v-if="r.rnd_status === 'pending'" class="mt-0.5 text-[11px] font-medium text-[#2b7cb5]">waiting for R &amp; D</div>
                                 <div v-else-if="r.rnd_status === 'returned'" class="mt-0.5 text-[11px] font-medium text-red-600">returned by R &amp; D</div>
                             </td>
                             <td class="px-3 py-1.5">

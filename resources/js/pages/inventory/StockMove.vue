@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -174,11 +175,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             </td>
                             <td class="px-3 py-1.5 text-right text-muted-foreground">{{ l.stock }} {{ l.unit }}</td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-model="l.quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :class="['h-8 w-28 rounded border bg-background px-2 text-right', tooMuch(l) ? 'border-destructive' : 'border-input']"
                                 />
                             </td>

@@ -90,7 +90,7 @@ final class DeficitController extends Controller
             ->offset((int) ($f['offset'] ?? 0))->limit(self::PAGE)
             ->get([
                 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'c.name as category', 'm.name as manufacturer',
-                'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests', 'd.priority',
+                'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests', 'd.priority', 'd.in_production',
                 DB::raw("({$openRfq}) AS rfq_vendors"),
                 DB::raw("(SELECT string_agg(DISTINCT pd.kind, ',') FROM pur_demand pd WHERE pd.item_id = d.item_id) AS sources"),
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
@@ -98,7 +98,7 @@ final class DeficitController extends Controller
             ->map(function ($r) {
                 $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;
                 unset($r->image_uuid);
-                foreach (['required', 'stock', 'on_order', 'shortage'] as $k) {
+                foreach (['required', 'stock', 'on_order', 'shortage', 'in_production'] as $k) {
                     $r->{$k} = Num::plain($r->{$k});
                 }
 

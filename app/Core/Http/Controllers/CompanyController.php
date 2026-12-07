@@ -30,7 +30,7 @@ final class CompanyController extends Controller
             $rules[$key] = ['nullable', 'string', in_array($key, ['address', 'delivery_address', 'document_footer'], true) ? 'max:1000' : 'max:200'];
         }
         $rules['email'][] = 'email';
-        $rules['logo'] = ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:512'];
+        $rules['logo'] = ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:512'];
         $rules['remove_logo'] = ['boolean'];
         $data = $request->validate($rules);
 
@@ -43,7 +43,16 @@ final class CompanyController extends Controller
         }
         if ($request->hasFile('logo')) {
             $file = $request->file('logo');
-            $company['logo'] = 'data:' . $file->getMimeType() . ';base64,' . base64_encode((string) file_get_contents($file->getRealPath()));
+            $content = (string) file_get_contents($file->getRealPath());
+            $mime = (string) $file->getMimeType();
+            if (strtolower($file->getClientOriginalExtension()) === 'svg' || str_contains($mime, 'svg')) {
+                // SVG (e.g. the full logo with text): no scripts or event handlers
+                if (preg_match('/<script|\son[a-z]+\s*=|javascript:|<foreignObject/i', $content)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['logo' => 'This SVG contains scripts – export it again as a plain SVG.']);
+                }
+                $mime = 'image/svg+xml';
+            }
+            $company['logo'] = 'data:' . $mime . ';base64,' . base64_encode($content);
         }
 
         $this->guardWrite(fn () => Settings::put('core', 'company', $company, (int) $request->user()->id));

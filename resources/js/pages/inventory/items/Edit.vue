@@ -395,12 +395,12 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('pack_quantity')" class="grid gap-2">
                             <Label>Quantity per package</Label>
-                            <Input v-model="form.pack_quantity" type="number" min="0" step="any" placeholder="e.g. 5000" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.pack_quantity" placeholder="e.g. 5000" />
                             <InputError :message="form.errors.pack_quantity" />
                         </div>
                         <div v-if="show('production_moq')" class="grid gap-2">
                             <Label>Production MOQ</Label>
-                            <Input v-model="form.production_moq" type="number" min="0" step="any" placeholder="minimum for the machine" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.production_moq" placeholder="minimum for the machine" />
                             <InputError :message="form.errors.production_moq" />
                         </div>
                         <div v-if="show('rohs')" class="grid gap-2">
@@ -423,12 +423,12 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('min_stock')" class="grid gap-2">
                             <Label>Minimum stock</Label>
-                            <Input v-model="form.min_stock" type="number" min="0" step="any" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.min_stock" />
                             <InputError :message="form.errors.min_stock" />
                         </div>
                         <div v-if="show('reorder_qty')" class="grid gap-2">
                             <Label>Reorder quantity</Label>
-                            <Input v-model="form.reorder_qty" type="number" min="0" step="any" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.reorder_qty" />
                             <InputError :message="form.errors.reorder_qty" />
                         </div>
                         <div v-if="show('lead_time_days')" class="grid gap-2">
@@ -461,7 +461,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('weight_g')" class="grid gap-2">
                             <Label>Weight (g)</Label>
-                            <Input v-model="form.weight_g" type="number" min="0" step="any" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.weight_g" />
                             <InputError :message="form.errors.weight_g" />
                         </div>
                         <div v-if="show('barcode')" class="grid gap-2">
@@ -515,7 +515,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="grid gap-2">
                             <Label>Quantity ({{ form.unit_code }})</Label>
-                            <Input v-model="form.initial_quantity" type="number" min="0" step="any" placeholder="0" />
+                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.initial_quantity" placeholder="0" />
                             <InputError :message="form.errors.initial_quantity" />
                         </div>
                         <div class="grid gap-2">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -173,12 +174,12 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                     <label v-if="bom && (can.rndFlag || bom.requires_rnd_approval)" class="inline-flex cursor-pointer items-center gap-2 text-sm">
                         <input
                             type="checkbox"
-                            class="size-4 accent-blue-600"
+                            class="size-4 accent-[#57ace9]"
                             :checked="bom.requires_rnd_approval"
                             :disabled="!can.rndFlag"
                             @change="toggleRnd"
                         />
-                        <FlaskConical class="size-4 text-blue-600" /> Requires R &amp; D approval before production
+                        <FlaskConical class="size-4 text-[#57ace9]" /> Requires R &amp; D approval before production
                     </label>
                     <div class="text-sm text-muted-foreground"><span class="font-mono">{{ product.code }}</span> · {{ product.part_number || 'no part number' }}<CopyText :text="product.part_number" /> · {{ product.category }}</div>
                     <div v-if="revisions.length" class="flex flex-wrap items-center gap-1 pt-2 text-sm">
@@ -280,7 +281,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                     <span v-else class="text-xs">{{ l.designators }}</span>
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-1 text-right">
-                                    <input v-if="editing" v-model="l.quantity" type="number" min="0" step="any" class="h-8 w-20 rounded border border-input bg-background px-2 text-right" />
+                                    <DecimalInput number :decimals="4" v-if="editing" v-model="l.quantity" class="h-8 w-20 rounded border border-input bg-background px-2 text-right" />
                                     <template v-else>{{ l.quantity }}</template>
                                     <span class="text-xs text-muted-foreground"> {{ l.unit_code }}</span>
                                 </td>

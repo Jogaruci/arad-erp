@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -157,11 +158,8 @@ const below = (r: Row) => Number(r.min_stock) > 0 && Number(r.stock) < Number(r.
                             <td :class="['whitespace-nowrap px-3 py-1.5 text-right', below(r) ? 'font-semibold text-red-600' : '']">{{ r.stock }} <span class="text-xs font-normal text-muted-foreground">{{ r.unit }}</span></td>
                             <td class="px-3 py-1.5">
                                 <div class="flex items-center justify-end gap-1">
-                                    <input
+                                    <DecimalInput number :decimals="4"
                                         v-model="edits[r.uuid]"
-                                        type="number"
-                                        min="0"
-                                        step="any"
                                         :disabled="!canEdit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                         @keydown.enter.prevent="save(r)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -158,7 +159,7 @@ const statusClass: Record<string, string> = {
                             <td class="px-3 py-1.5 text-right">
                                 <template v-if="['sent', 'approved'].includes(r.status) && can.approve">
                                     <div class="flex items-center justify-end gap-1">
-                                        <input v-model="qty[r.uuid]" type="number" min="0" step="any" class="h-8 w-24 rounded border border-input bg-background px-2 text-right" />
+                                        <DecimalInput number :decimals="4" v-model="qty[r.uuid]" class="h-8 w-24 rounded border border-input bg-background px-2 text-right" />
                                         <Button size="sm" variant="outline" :disabled="!(Number(qty[r.uuid]) > 0)" @click="approve(r)">
                                             {{ r.status === 'approved' ? 'Change' : 'Approve' }}
                                         </Button>

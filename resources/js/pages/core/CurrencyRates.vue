@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { selectClass, tableClass, tdClass, thClass } from '@/components/erp/ui';
 import Heading from '@/components/Heading.vue';
@@ -99,7 +100,7 @@ const num = (v: string | null) => (v === null ? '–' : String(Number(v)));
                         <span>{{ reverse ? `${form.currency_code} for 1 INR` : `INR for 1 ${form.currency_code}` }}</span>
                         <button type="button" class="text-xs font-normal text-primary hover:underline" @click="reverse = !reverse">⇄ other way</button>
                     </Label>
-                    <Input v-model="form.rate" type="number" step="any" min="0" required />
+                    <DecimalInput number :decimals="6" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.rate" required />
                     <p v-if="reverse && storedRate" class="text-xs text-muted-foreground">= {{ storedRate.toFixed(4) }} INR for 1 {{ form.currency_code }}</p>
                     <InputError :message="form.errors.rate" />
                 </div>

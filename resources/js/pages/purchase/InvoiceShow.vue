@@ -320,11 +320,8 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                                 <div v-if="l.po_price">PO price {{ l.po_price }}</div>
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-model="l.quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!can.edit"
                                     class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                 />
@@ -340,12 +337,9 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                                 />
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="2"
                                     v-model="l.tax_rate"
-                                    type="number"
-                                    min="0"
                                     max="100"
-                                    step="any"
                                     :disabled="!can.edit || form.tax_mode === 'none'"
                                     class="h-8 w-16 rounded border border-input bg-background px-2 text-right"
                                 />

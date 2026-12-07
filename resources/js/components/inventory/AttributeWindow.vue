@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
@@ -306,11 +307,8 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                         <select v-model="countForm.warehouse_id" class="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
                             <option v-for="w in data.warehouses" :key="w.id" :value="w.id">{{ w.name }}</option>
                         </select>
-                        <input
+                        <DecimalInput number :decimals="4"
                             v-model="countForm.counted_qty"
-                            type="number"
-                            min="0"
-                            step="any"
                             required
                             placeholder="Counted"
                             class="h-9 w-28 rounded-md border border-input bg-background px-2 text-sm"

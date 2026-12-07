@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -178,11 +179,8 @@ function destroy() {
                                 </div>
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput number :decimals="4"
                                     v-model="l.quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!canEdit"
                                     class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                 />

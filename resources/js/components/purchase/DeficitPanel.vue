@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
@@ -257,7 +258,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                     <Button v-if="suggested.production" size="sm" variant="outline" @click="qty = suggested.production">Production MOQ {{ suggested.production }}</Button>
                 </div>
                 <div class="flex items-center gap-2">
-                    <input v-model="qty" type="number" min="0" step="any" class="h-9 w-32 rounded-md border border-input bg-background px-2 text-right" />
+                    <DecimalInput number :decimals="4" v-model="qty" class="h-9 w-32 rounded-md border border-input bg-background px-2 text-right" />
                     <span class="text-muted-foreground">{{ data.item.unit }}</span>
                 </div>
                 <p class="text-xs text-muted-foreground">A vendor with a higher MOQ gets its MOQ. Changing the quantity updates the draft RFQs.</p>

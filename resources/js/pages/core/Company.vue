@@ -53,8 +53,8 @@ const submit = () => form.post(route('admin.company.update'), { forceFormData: t
                         <span v-else class="text-xs text-muted-foreground">no logo</span>
                     </div>
                     <div class="space-y-2">
-                        <input type="file" accept="image/png,image/jpeg,image/webp" class="text-sm" @change="pickLogo" />
-                        <p class="text-xs text-muted-foreground">PNG / JPEG / WebP up to 512 KB.</p>
+                        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" class="text-sm" @change="pickLogo" />
+                        <p class="text-xs text-muted-foreground">PNG / JPEG / WebP / SVG up to 512 KB.</p>
                         <Button v-if="logoPreview" type="button" size="sm" variant="outline" @click="removeLogo">Remove logo</Button>
                         <InputError :message="form.errors.logo" />
                     </div>
