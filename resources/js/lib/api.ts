@@ -56,7 +56,7 @@ export function getJson<T>(url: string, params: Record<string, unknown> = {}, si
     return request<T>('GET', qs ? `${url}?${qs}` : url, undefined, signal);
 }
 
-export function sendJson<T>(method: 'POST' | 'PUT' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
+export function sendJson<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
     return request<T>(method, url, body);
 }
 

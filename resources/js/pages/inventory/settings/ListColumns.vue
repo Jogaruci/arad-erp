@@ -39,7 +39,9 @@ const submit = () => form.put(route('inventory.settings.list-columns.update'), {
             <div>
                 <h3 class="text-lg font-medium">List columns</h3>
                 <p class="text-sm text-muted-foreground">
-                    Always shown: Code, icon, Name, Part No., Category, Image. Choose additional columns for the item list.
+                    Default columns: Code, icon, Name, Part No., Category, Image. Choose additional columns for the item list. A section or category can
+                    have its own columns in
+                    <Link :href="route('inventory.settings.list-layouts.index')" class="underline">List layouts</Link>; this page sets the default.
                 </p>
             </div>
 

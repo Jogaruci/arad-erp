@@ -21,7 +21,7 @@ interface Row {
     thumb: string | null;
 }
 
-const props = defineProps<{ tabs: { key: string; name: string }[]; filters: { tab: string; q: string; eol: boolean }; rows: Row[] }>();
+const props = defineProps<{ tabs: { key: string; name: string }[]; filters: { tab: string; q: string; eol: boolean; has_bom: '' | 'yes' | 'no' }; rows: Row[] }>();
 const breadcrumbs = [{ title: 'Production', href: '/production' }];
 
 const filters = reactive({ ...props.filters });
@@ -58,6 +58,11 @@ watch(filters, () => {
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input v-model="filters.q" type="search" placeholder="Search product: code, name, part no.…" class="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm" />
                 </div>
+                <select v-model="filters.has_bom" class="h-9 w-40 rounded-md border border-input bg-background px-2 text-sm" title="BOM">
+                    <option value="">BOM: all</option>
+                    <option value="no">Without BOM</option>
+                    <option value="yes">With BOM</option>
+                </select>
                 <label class="flex cursor-pointer items-center gap-2 text-sm">
                     <span class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors" :class="filters.eol ? 'bg-primary' : 'bg-input'">
                         <input v-model="filters.eol" type="checkbox" class="peer sr-only" />
@@ -99,13 +104,17 @@ watch(filters, () => {
                                 <span v-if="r.is_eol" class="ml-1 rounded bg-muted-foreground px-1 text-[10px] font-semibold text-white">EOL</span>
                             </td>
                             <td class="px-3 py-1.5 text-muted-foreground">{{ r.category }}</td>
-                            <td class="px-3 py-1.5">{{ r.revision ?? '' }}<span v-if="!r.revision" class="text-xs text-amber-700">no BOM yet</span></td>
+                            <td class="px-3 py-1.5">
+                                {{ r.revision ?? '' }}<span v-if="!r.revision" class="text-xs text-amber-700">no BOM yet</span
+                                ><span v-else-if="!Number(r.lines)" class="ml-1 text-xs text-amber-700">no parts yet</span>
+                            </td>
                             <td class="px-3 py-1.5 text-right">{{ r.revision ? r.lines : '' }}</td>
                             <td class="px-3 py-1.5 text-right">{{ r.open_wos || '' }}</td>
                         </tr>
                         <tr v-if="!rows.length">
                             <td colspan="8" class="px-3 py-8 text-center text-muted-foreground">
-                                No products. Products appear here when "Enable Assembly" is ticked in Inventory.
+                                <template v-if="filters.has_bom || filters.q">No products match the filters.</template>
+                                <template v-else>No products. Products appear here when "Enable Assembly" is ticked in Inventory.</template>
                             </td>
                         </tr>
                     </tbody>

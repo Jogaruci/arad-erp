@@ -17,6 +17,7 @@ use Inertia\Response;
 use Modules\Inventory\Services\CategorySchema;
 use Modules\Inventory\Services\ItemAttributes;
 use Modules\Inventory\Services\ItemImages;
+use Modules\Inventory\Services\ListLayouts;
 use Modules\Inventory\Support\ItemFields;
 
 /**
@@ -32,6 +33,7 @@ final class ItemController extends Controller
         private readonly CategorySchema $schemas,
         private readonly ItemAttributes $values,
         private readonly ItemImages $images,
+        private readonly ListLayouts $layouts,
     ) {
     }
 
@@ -54,8 +56,8 @@ final class ItemController extends Controller
             'manufacturers' => DB::table('inv_manufacturers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'packages' => DB::table('inv_packages')->where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name']),
             'preferences' => $preferences ? json_decode((string) $preferences, true) : null,
-            'extraColumns' => $this->extraColumns(),
-            'columnLabels' => ItemFields::LIST_COLUMNS,
+            // "Edit" view switch (top right): only with layouts on and the right to edit items
+            'editView' => $this->layouts->enabled() && $request->user()->can('inventory.item.edit'),
         ]);
     }
 
@@ -72,6 +74,7 @@ final class ItemController extends Controller
             'sort' => ['nullable', Rule::in(['code', 'name'])],
             'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'counted' => ['nullable', Rule::in(['never', '30', '90', '180', '365'])],
+            'view' => ['nullable', Rule::in(ListLayouts::VIEWS)],
         ]);
 
         $base = DB::table('inv_items as i')
@@ -120,8 +123,22 @@ final class ItemController extends Controller
 
         $total = (clone $query)->count();
 
-        $attributeColumns = $this->attributeColumns((int) $f['section']);
-        $extra = $this->extraColumns();
+        // columns: layout of the category of the found items (or the filter), else of the section
+        $view = ($f['view'] ?? 'list') === 'edit' && $request->user()->can('inventory.item.edit') ? 'edit' : 'list';
+        $layoutsOn = $this->layouts->enabled();
+        if (! $layoutsOn) {
+            $view = 'list';
+        }
+        $layoutCategory = null;
+        if ($layoutsOn) {
+            $paths = (clone $query)->distinct()->pluck('c.path')->map(fn ($p) => (string) $p)->all();
+            $layoutCategory = $paths !== [] ? ListLayouts::commonCategory($paths) : (! empty($f['category']) ? (int) $f['category'] : null);
+            $resolved = $this->layouts->resolve((int) $f['section'], $layoutCategory, $view);
+        } else {
+            $resolved = ['columns' => $this->layouts->defaultColumns((int) $f['section'], null, 'list'), 'source' => ['type' => 'default', 'id' => null, 'name' => 'Default']];
+        }
+        $columns = $this->layouts->describe($resolved['columns'], $view === 'edit');
+        $keys = array_column($columns, 'key');
         $page = (int) ($f['page'] ?? 1);
 
         $query->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
@@ -134,21 +151,40 @@ final class ItemController extends Controller
                 'i.rohs', 'i.min_stock', 'i.unit_code', 'i.lifecycle', 'i.pack_quantity',
                 'c.name as category', 'm.name as manufacturer', 'p.name as package',
                 'mt.name as mounting', 'pt.name as packing', 'fl.uuid as image_uuid',
+                'i.manufacturer_id', 'i.package_id', 'i.mounting_type_id', 'i.packing_type_id', 'i.msl',
             ]);
 
         // own photo, otherwise the default photo of the package in this category
         $query->selectRaw('inv_default_image_uuid(i.package_id, i.category_id) AS default_image_uuid');
 
-        if (in_array('stock', $extra, true)) {
+        if (in_array('stock', $keys, true)) {
             $query->selectRaw('(SELECT COALESCE(sum(sl.quantity), 0) FROM inv_stock_levels sl WHERE sl.item_id = i.id) AS stock');
         }
-        foreach ($attributeColumns as $col) {
+        foreach (['hs_code', 'country_of_origin', 'datasheet_url', 'description'] as $field) {
+            if (in_array($field, $keys, true)) {
+                $query->addSelect('i.' . $field);
+            }
+        }
+        foreach ($columns as $col) {
+            if ($col['kind'] !== 'attr') {
+                continue;
+            }
+            $id = (int) substr($col['key'], 2);
             $query->selectRaw(
-                '(SELECT COALESCE(o.value, v.value_text) FROM inv_item_attribute_values v '
+                '(SELECT COALESCE(o.value, v.value_text, CASE WHEN v.value_bool IS NULL THEN NULL WHEN v.value_bool THEN \'Yes\' ELSE \'No\' END, '
+                . "to_char(v.value_date, 'DD/MM/YYYY')) FROM inv_item_attribute_values v "
                 . 'LEFT JOIN inv_attribute_options o ON o.id = v.option_id '
                 . 'WHERE v.item_id = i.id AND v.attribute_id = ?) AS ' . $col['key'],
-                [$col['id']]
+                [$id]
             );
+            if ($view === 'edit') {
+                // the parameter does not belong to the category of this item: grey cell, not "missing"
+                $query->selectRaw(
+                    'NOT EXISTS (SELECT 1 FROM inv_attribute_assignments aa LEFT JOIN inv_categories ac ON ac.id = aa.category_id '
+                    . 'WHERE aa.attribute_id = ? AND (aa.section_id = i.section_id OR ac.path @> c.path)) AS ' . $col['key'] . '__na',
+                    [$id]
+                );
+            }
         }
 
         if (($f['sort'] ?? 'code') === 'name') {
@@ -171,7 +207,14 @@ final class ItemController extends Controller
             'total' => $total,
             'page' => $page,
             'pageSize' => self::PAGE_SIZE,
-            'attributeColumns' => $attributeColumns,
+            'columns' => $columns,
+            'layout' => [
+                'enabled' => $layoutsOn,
+                'view' => $view,
+                'source' => $resolved['source'],
+                'category' => $layoutCategory ? DB::table('inv_categories')->where('id', $layoutCategory)->value('name') : null,
+                'category_id' => $layoutCategory,
+            ],
             'sectionCounts' => $sectionCounts,
         ]);
     }
@@ -308,20 +351,7 @@ final class ItemController extends Controller
         }
 
         if ($user->can('inventory.supplier.view')) {
-            $withPrice = $user->can('inventory.price.view');
-            $result['suppliers'] = DB::table('inv_item_suppliers as isup')
-                ->join('inv_suppliers as s', 's.id', '=', 'isup.supplier_id')
-                ->leftJoin('inv_item_supplier_last_price as lp', 'lp.item_supplier_id', '=', 'isup.id')
-                ->where('isup.item_id', $item->id)
-                ->orderByDesc('isup.is_preferred')->orderBy('s.name')
-                ->get(['s.name', 'isup.supplier_part_number', 'isup.product_url', 'isup.is_preferred', 'lp.price', 'lp.currency_code', 'lp.price_date'])
-                ->map(function ($r) use ($withPrice) {
-                    if (! $withPrice) {
-                        $r->price = $r->currency_code = $r->price_date = null;
-                    }
-
-                    return $r;
-                });
+            $result['suppliers'] = ItemSupplierController::listFor((int) $item->id, $user->can('inventory.price.view'));
         }
 
         return response()->json($result);
@@ -441,6 +471,105 @@ final class ItemController extends Controller
         });
 
         return redirect('/inventory?item=' . $uuid)->with('success', "Item {$item->code} saved.");
+    }
+
+    /**
+     * One cell of the "Edit" view of the list: a technical parameter (a_<id>) or a simple item field.
+     * Returns the value as shown in the list and the (possibly rebuilt) name.
+     */
+    public function updateCell(Request $request, string $uuid): JsonResponse
+    {
+        abort_unless($this->layouts->enabled(), 404);
+        $item = $this->findItem($uuid);
+        $data = $request->validate(['key' => ['required', 'string', 'max:30'], 'value' => ['nullable']]);
+        $key = (string) $data['key'];
+        $value = $data['value'] ?? null;
+        if (is_array($value) || is_object($value)) {
+            throw ValidationException::withMessages(['value' => 'Wrong value.']);
+        }
+        $value = $value === null ? '' : trim((string) $value);
+        $schema = $this->schemas->for((int) $item->category_id);
+        $userId = (int) $request->user()->id;
+
+        if (preg_match('/^a_(\d+)$/', $key, $m)) {
+            $attr = collect($schema['attributes'])->first(fn ($a) => (int) $a['id'] === (int) $m[1]);
+            if ($attr === null) {
+                throw ValidationException::withMessages(['value' => 'This parameter is not used in the category of this item.']);
+            }
+            try {
+                $rows = $this->values->parse([$attr], [(int) $attr['id'] => $value]);
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(['value' => (string) collect($e->errors())->flatten()->first()]);
+            }
+            $this->guardWrite(function () use ($item, $attr, $rows, $schema, $userId): void {
+                $this->values->save((int) $item->id, [$attr], $rows);
+                DB::table('inv_items')->where('id', $item->id)->update(['updated_by' => $userId, 'updated_at' => now()]);
+                $this->refreshAutoName((int) $item->id, $schema);
+            });
+            $display = $this->values->display($attr, $this->values->load((int) $item->id)[(int) $attr['id']] ?? null);
+        } else {
+            $field = ListLayouts::FIELDS[$key][1] ?? null;
+            if ($field === null) {
+                throw ValidationException::withMessages(['value' => 'This column cannot be edited here.']);
+            }
+            if (in_array($field, $schema['hidden'], true)) {
+                throw ValidationException::withMessages(['value' => 'This field is hidden in the category of this item.']);
+            }
+            if ($field === 'country_of_origin') {
+                $value = strtoupper($value);
+            }
+            $rules = match ($field) {
+                'part_number' => ['nullable', 'string', 'max:100', function (string $a, mixed $v, \Closure $fail) use ($item): void {
+                    $other = DB::table('inv_items')->whereNull('deleted_at')->whereRaw('lower(trim(part_number)) = lower(?)', [trim((string) $v)])
+                        ->where('id', '<>', $item->id)->first(['code', 'name']);
+                    if ($other) {
+                        $fail("This part number is already used by {$other->code} {$other->name}.");
+                    }
+                }],
+                'manufacturer_id' => ['nullable', 'integer', Rule::exists('inv_manufacturers', 'id')],
+                'package_id' => ['nullable', 'integer', Rule::exists('inv_packages', 'id')],
+                'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],
+                'packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
+                'pack_quantity' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
+                'min_stock' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+                'rohs', 'lifecycle', 'msl' => ['nullable', Rule::in(array_keys(ItemFields::CHOICES[$field]))],
+                'hs_code' => ['nullable', 'regex:/^[0-9.]{4,14}$/'],
+                'country_of_origin' => ['nullable', 'regex:/^[A-Z]{2}$/'],
+                'datasheet_url' => ['nullable', 'url:http,https', 'max:1000'],
+                'description' => ['nullable', 'string', 'max:5000'],
+                default => ['prohibited'],
+            };
+            $validator = \Illuminate\Support\Facades\Validator::make(['value' => $value === '' ? null : $value], ['value' => $rules], [
+                'value.regex' => $field === 'hs_code' ? 'HS code: digits and dots only (e.g. 8533.21).' : 'Use the 2-letter country code, e.g. IN, CN, DE.',
+            ]);
+            $validator->validate();
+            $new = $value === '' ? null : $value;
+            if ($new === null && in_array($field, ['rohs', 'lifecycle'], true)) {
+                $new = 'unknown';
+            }
+            if ($new === null && $field === 'min_stock') {
+                $new = 0;
+            }
+            $this->guardWrite(function () use ($item, $field, $new, $schema, $userId): void {
+                DB::table('inv_items')->where('id', $item->id)->update([$field => $new, 'updated_by' => $userId, 'updated_at' => now()]);
+                $this->refreshAutoName((int) $item->id, $schema);
+            });
+            $display = match (true) {
+                $new === null => null,
+                isset(ItemFields::CHOICES[$field]) => ItemFields::CHOICES[$field][$new] ?? (string) $new,
+                $field === 'manufacturer_id' => DB::table('inv_manufacturers')->where('id', $new)->value('name'),
+                $field === 'package_id' => DB::table('inv_packages')->where('id', $new)->value('name'),
+                $field === 'mounting_type_id' => DB::table('inv_mounting_types')->where('id', $new)->value('name'),
+                $field === 'packing_type_id' => DB::table('inv_packing_types')->where('id', $new)->value('name'),
+                default => (string) $new,
+            };
+        }
+
+        return response()->json([
+            'value' => $display,                     // as shown in the list
+            'raw' => isset($new) ? $new : null,      // stored value of an item field (id of a dictionary, code of a choice)
+            'name' => DB::table('inv_items')->where('id', $item->id)->value('name'),
+        ]);
     }
 
     /** "Delete" archives the item; its history (stock, prices, audit) stays. */
@@ -619,6 +748,11 @@ final class ItemController extends Controller
             'defaultWarehouseId' => $defaultWarehouse,
             'choices' => ItemFields::CHOICES,
             'fieldLabels' => collect(ItemFields::FIELDS)->map(fn ($f) => $f[0]),
+            // suppliers with catalogue numbers (existing items; edited at once, not with "Save")
+            'supplierLinks' => $item && request()->user()->can('inventory.supplier.view')
+                ? ItemSupplierController::listFor((int) $item->id, request()->user()->can('inventory.price.view')) : null,
+            'supplierOptions' => $item && request()->user()->can('inventory.supplier.manage')
+                ? DB::table('inv_suppliers')->whereNull('deleted_at')->where('is_active', true)->orderBy('name')->get(['id', 'name']) : [],
         ];
     }
 
@@ -648,29 +782,28 @@ final class ItemController extends Controller
         return $result;
     }
 
-    /** @return list<string> optional list columns switched on in Inventory Settings */
-    private function extraColumns(): array
+    /**
+     * Name built again from the template after a cell edit (only items with an automatic name).
+     *
+     * @param array<string, mixed> $schema
+     */
+    private function refreshAutoName(int $itemId, array $schema): void
     {
-        $value = DB::table('settings')->where('module_code', 'inventory')->where('key', 'list.extra_columns')->value('value');
-        $columns = $value ? (array) json_decode((string) $value, true) : [];
-
-        return array_values(array_intersect($columns, array_keys(ItemFields::LIST_COLUMNS)));
-    }
-
-    /** @return list<array{id: int, key: string, label: string}> attribute columns of a section */
-    private function attributeColumns(int $sectionId): array
-    {
-        return DB::table('inv_attribute_assignments as a')
-            ->join('inv_attribute_definitions as d', 'd.id', '=', 'a.attribute_id')
-            ->leftJoin('inv_categories as c', 'c.id', '=', 'a.category_id')
-            ->where('a.show_in_list', true)
-            ->where(fn ($q) => $q->where('a.section_id', $sectionId)->orWhere('c.section_id', $sectionId))
-            ->groupBy('d.id', 'd.name')
-            ->orderByRaw('min(a.sort)')
-            ->limit(6)
-            ->get(['d.id', 'd.name'])
-            ->map(fn ($r) => ['id' => (int) $r->id, 'key' => 'a_' . (int) $r->id, 'label' => $r->name])
-            ->all();
+        $item = DB::table('inv_items')->where('id', $itemId)->first();
+        if (! $item->name_is_auto || $schema['name_template'] === null) {
+            return;
+        }
+        $rows = [];
+        foreach ($this->values->load($itemId) as $attrId => $v) {
+            $rows[(int) $attrId] = [
+                'value_text' => $v->option ?? $v->value_text, 'value_num' => $v->value_num,
+                'value_bool' => $v->value_bool, 'value_date' => $v->value_date, 'option_id' => $v->option_id,
+            ];
+        }
+        $name = $this->values->buildName($schema['name_template'], $schema['attributes'], $rows, (array) $item);
+        if ($name !== null && $name !== $item->name) {
+            DB::table('inv_items')->where('id', $itemId)->update(['name' => $name]);
+        }
     }
 
     private function number(mixed $value): ?string

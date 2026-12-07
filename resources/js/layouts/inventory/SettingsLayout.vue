@@ -17,6 +17,7 @@ const groups = [
             { title: 'Attributes', href: '/inventory/settings/attributes' },
             { title: 'Labels', href: '/inventory/settings/labels' },
             { title: 'List columns', href: '/inventory/settings/list-columns' },
+            { title: 'List layouts', href: '/inventory/settings/list-layouts' },
         ],
     },
     {

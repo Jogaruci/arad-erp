@@ -12,12 +12,14 @@ use Modules\Inventory\Http\Controllers\WhereUsedController;
 use Modules\Inventory\Http\Controllers\Settings\LabelLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
 use Modules\Inventory\Http\Controllers\ItemController;
+use Modules\Inventory\Http\Controllers\ItemSupplierController;
 use Modules\Inventory\Http\Controllers\PreferenceController;
 use Modules\Inventory\Http\Controllers\Settings\AssignmentController;
 use Modules\Inventory\Http\Controllers\Settings\AttributeController;
 use Modules\Inventory\Http\Controllers\Settings\CategoryController;
 use Modules\Inventory\Http\Controllers\Settings\DictionaryController;
 use Modules\Inventory\Http\Controllers\Settings\ListColumnsController;
+use Modules\Inventory\Http\Controllers\Settings\ListLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\SectionController;
 
 Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->group(function (): void {
@@ -35,6 +37,12 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
     Route::post('items', [ItemController::class, 'store'])->name('items.store')->middleware('can:inventory.item.create');
     Route::get('items/{uuid}/edit', [ItemController::class, 'edit'])->name('items.edit')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::put('items/{uuid}', [ItemController::class, 'update'])->name('items.update')->whereUuid('uuid')->middleware('can:inventory.item.edit');
+    Route::middleware('can:inventory.supplier.manage')->group(function (): void {
+        Route::post('items/{uuid}/suppliers', [ItemSupplierController::class, 'store'])->name('items.suppliers.store')->whereUuid('uuid');
+        Route::put('item-suppliers/{link}', [ItemSupplierController::class, 'update'])->name('item-suppliers.update')->whereNumber('link');
+        Route::delete('item-suppliers/{link}', [ItemSupplierController::class, 'destroy'])->name('item-suppliers.destroy')->whereNumber('link');
+    });
+    Route::patch('items/{uuid}/cell',[ItemController::class, 'updateCell'])->name('items.cell')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::delete('items/{uuid}', [ItemController::class, 'destroy'])->name('items.destroy')->whereUuid('uuid')->middleware('can:inventory.item.delete');
     Route::post('items/{uuid}/count', [StockCountController::class, 'store'])->name('items.count')->whereUuid('uuid')->middleware('can:inventory.stock.count');
     Route::get('items/{uuid}/history', [StockCountController::class, 'history'])->name('items.history')->whereUuid('uuid')->middleware('can:inventory.stock.view');
@@ -107,6 +115,12 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
 
         Route::get('list-columns', [ListColumnsController::class, 'index'])->name('list-columns.index');
         Route::put('list-columns', [ListColumnsController::class, 'update'])->name('list-columns.update');
+
+        Route::get('list-layouts', [ListLayoutController::class, 'index'])->name('list-layouts.index');
+        Route::get('list-layouts/scope', [ListLayoutController::class, 'show'])->name('list-layouts.show');
+        Route::put('list-layouts/scope', [ListLayoutController::class, 'update'])->name('list-layouts.update');
+        Route::delete('list-layouts/scope', [ListLayoutController::class, 'destroy'])->name('list-layouts.destroy');
+        Route::put('list-layouts/enabled', [ListLayoutController::class, 'toggle'])->name('list-layouts.toggle');
 
         $lists = implode('|', array_keys(DictionaryController::lists()));
         Route::get('lists/{list}', [DictionaryController::class, 'index'])->name('lists.index')->where('list', $lists);

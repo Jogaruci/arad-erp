@@ -88,5 +88,6 @@ return [
         'list.default_sort' => 'code',            // 'code' (order added) or 'name'
         'list.default_columns' => ['code', 'icon', 'name', 'part_number', 'category', 'image'],
         'list.page_size' => 50,
+        'list.layouts_enabled' => true,           // column layouts per section / category + Edit view (off = list as before)
     ],
 ];

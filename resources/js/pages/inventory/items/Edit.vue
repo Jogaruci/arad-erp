@@ -3,6 +3,8 @@ import DecimalInput from '@/components/erp/DecimalInput.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { checkboxClass, fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
+import ItemSuppliers from '@/components/inventory/ItemSuppliers.vue';
+import type { SupplierLink } from '@/types/suppliers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -58,6 +60,8 @@ const props = defineProps<{
     defaultWarehouseId: number | null;
     choices: Record<string, Record<string, string>>;
     fieldLabels: Record<string, string>;
+    supplierLinks: SupplierLink[] | null;
+    supplierOptions: Option[];
 }>();
 
 const { can } = usePermissions();
@@ -496,6 +500,14 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                     </div>
                 </section>
+
+                <ItemSuppliers
+                    v-if="item && supplierLinks"
+                    :item-uuid="item.uuid"
+                    :links="supplierLinks"
+                    :suppliers="supplierOptions"
+                    :can-manage="can('inventory.supplier.manage')"
+                />
 
                 <!-- initial stock (new items only) -->
                 <section v-if="isNew && can('inventory.stock.move')" class="space-y-3">

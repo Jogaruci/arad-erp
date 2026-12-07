@@ -473,13 +473,19 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                 <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Suppliers</h4>
                 <ul v-if="data.suppliers.length" class="divide-y rounded-lg border">
                     <li v-for="(s, i) in data.suppliers" :key="i" class="px-3 py-1.5">
-                        <div class="flex justify-between gap-2">
-                            <span class="font-medium">{{ s.name }} <Star v-if="s.is_preferred" class="inline size-3.5 fill-amber-400 text-amber-500" /></span>
-                            <span v-if="s.price">{{ s.price }} {{ s.currency_code }} <span class="text-xs text-muted-foreground">({{ formatDate(s.price_date) }})</span></span>
+                        <!-- catalogue number first and big, the rest small -->
+                        <div class="flex items-center font-mono text-sm font-semibold">
+                            <span v-if="s.supplier_part_number">{{ s.supplier_part_number }}</span>
+                            <span v-else class="font-sans text-xs font-normal text-muted-foreground">no catalogue number</span>
+                            <CopyText v-if="s.supplier_part_number" :text="s.supplier_part_number" />
                         </div>
-                        <div class="text-xs text-muted-foreground">
-                            <a v-if="s.product_url" :href="s.product_url" target="_blank" rel="noopener" class="underline">{{ s.supplier_part_number || 'link' }}</a>
-                            <span v-else>{{ s.supplier_part_number }}</span>
+                        <div class="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                            <span>{{ s.name }}</span>
+                            <Star v-if="s.is_preferred" class="size-3 fill-amber-400 text-amber-500" />
+                            <a v-if="s.product_url" :href="s.product_url" target="_blank" rel="noopener" class="inline-flex items-center gap-0.5 underline">
+                                <ExternalLink class="size-3" /> link
+                            </a>
+                            <span v-if="s.price">{{ s.price }} {{ s.currency_code }} ({{ formatDate(s.price_date) }})</span>
                         </div>
                     </li>
                 </ul>

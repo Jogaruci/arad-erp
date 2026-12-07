@@ -9,7 +9,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { getJson, sendJson } from '@/lib/api';
 import { Head, Link } from '@inertiajs/vue3';
-import { ImageOff, LoaderCircle, Plus, RotateCcw, Search, Settings2, Star } from 'lucide-vue-next';
+import { ImageOff, LoaderCircle, PencilLine, Plus, RotateCcw, Search, Star } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 interface Section {
@@ -45,12 +45,20 @@ interface Row {
     thumb: string | null;
     [key: string]: unknown;
 }
+interface Column {
+    key: string;
+    label: string;
+    kind: 'field' | 'attr';
+    unit?: string | null;
+    edit: null | { type: 'text' | 'number' | 'select' | 'date'; field?: string; options?: { value: string; label: string }[]; placeholder?: string | null };
+}
 interface SearchResult {
     rows: Row[];
     total: number;
     page: number;
     pageSize: number;
-    attributeColumns: { id: number; key: string; label: string }[];
+    columns: Column[];
+    layout: { enabled: boolean; view: 'list' | 'edit'; source: { type: string; name: string }; category: string | null; category_id: number | null };
     sectionCounts: Record<string, number>;
 }
 
@@ -59,9 +67,8 @@ const props = defineProps<{
     categories: CategoryOption[];
     manufacturers: { id: number; name: string }[];
     packages: { id: number; name: string }[];
-    preferences: { section: number | null; filters: Record<string, Partial<Filters>> } | null;
-    extraColumns: string[];
-    columnLabels: Record<string, string>;
+    preferences: { section: number | null; view?: 'list' | 'edit'; filters: Record<string, Partial<Filters>> } | null;
+    editView: boolean;
 }>();
 
 const { can } = usePermissions();
@@ -105,7 +112,9 @@ const rows = ref<Row[]>([]);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
-const attributeColumns = ref<SearchResult['attributeColumns']>([]);
+const columns = ref<Column[]>([]);
+const layout = ref<SearchResult['layout'] | null>(null);
+const view = ref<'list' | 'edit'>(props.editView && props.preferences?.view === 'edit' ? 'edit' : 'list');
 const sectionCounts = ref<Record<string, number>>({});
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -130,6 +139,7 @@ async function search(append = false) {
                 inactive: f.inactive,
                 sort: f.sort,
                 counted: f.counted,
+                view: view.value,
                 page: append ? page.value + 1 : 1,
             },
             controller.signal,
@@ -138,7 +148,9 @@ async function search(append = false) {
         total.value = result.total;
         page.value = result.page;
         pageSize.value = result.pageSize;
-        attributeColumns.value = result.attributeColumns;
+        columns.value = result.columns;
+        layout.value = result.layout;
+        editing.value = null;
         sectionCounts.value = result.sectionCounts ?? {};
     } catch (e) {
         if ((e as Error).name !== 'AbortError') error.value = (e as Error).message;
@@ -153,7 +165,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function savePreferences() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-        sendJson('PUT', route('inventory.preferences.update'), { section: sectionId.value, filters: filtersBySection }).catch(() => {
+        sendJson('PUT', route('inventory.preferences.update'), { section: sectionId.value, view: view.value, filters: filtersBySection }).catch(() => {
             /* not critical */
         });
     }, 800);
@@ -217,12 +229,102 @@ onBeforeUnmount(() => {
 });
 
 // --- columns ---------------------------------------------------------------------
-const cell = (row: Row, key: string) => {
+const LIFECYCLE: Record<string, string> = { unknown: '', active: 'Active', nrnd: 'NRND', eol: 'EOL', obsolete: 'Obsolete' };
+const cell = (row: Row, key: string): string => {
     const v = row[key];
     if (key === 'rohs') return v === 'yes' ? 'Yes' : v === 'no' ? 'No' : '';
+    if (key === 'lifecycle') return LIFECYCLE[v as string] ?? '';
     if (key === 'unit') return row.unit_code as string;
+    if (key === 'status') return v === 'inactive' ? 'Inactive' : 'Active';
     if (key === 'min_stock' || key === 'stock' || key === 'pack_quantity') return v === null || v === undefined ? '' : String(Number(v));
-    return (v as string) ?? '';
+    return v === null || v === undefined ? '' : String(v);
+};
+const isEdit = computed(() => view.value === 'edit');
+/** parameter does not belong to the category of the item (Edit view) */
+const notApplicable = (row: Row, col: Column) => col.kind === 'attr' && !!row[`${col.key}__na`];
+const isMissing = (row: Row, col: Column) => isEdit.value && !!col.edit && !notApplicable(row, col) && cell(row, col.key) === '';
+
+function setView(v: 'list' | 'edit') {
+    if (v === view.value) return;
+    view.value = v;
+    search(false);
+    savePreferences();
+}
+
+// --- editing in the cell (Edit view) --------------------------------------------
+const editing = ref<{ uuid: string; key: string; value: string; error: string | null; saving: boolean } | null>(null);
+
+/** value put into the editor: ids for dictionaries / choices, the shown text otherwise */
+function editValue(row: Row, col: Column): string {
+    const e = col.edit!;
+    if (col.kind === 'field') {
+        if (e.field && e.field !== col.key && row[e.field] !== undefined) return row[e.field] === null ? '' : String(row[e.field]);
+        if (col.key === 'rohs' || col.key === 'lifecycle') return row[col.key] === 'unknown' ? '' : String(row[col.key] ?? '');
+        return row[col.key] === null || row[col.key] === undefined ? '' : String(row[col.key]);
+    }
+    const shown = cell(row, col.key);
+    if (e.type === 'select') return e.options?.find((o) => o.label === shown)?.value ?? '';
+    if (e.type === 'date' && shown) {
+        const [d, m, y] = shown.split('/');
+        return `${y}-${m}-${d}`;
+    }
+    return shown;
+}
+
+function startEdit(row: Row, col: Column) {
+    if (!isEdit.value || !col.edit || notApplicable(row, col)) return;
+    editing.value = { uuid: row.uuid, key: col.key, value: editValue(row, col), error: null, saving: false };
+}
+
+/** Edit view: a click on an editable cell edits it; other cells open the attribute window */
+function onCellClick(e: MouseEvent, row: Row, col: Column) {
+    if (!isEdit.value || !col.edit || notApplicable(row, col)) return;
+    e.stopPropagation();
+    startEdit(row, col);
+}
+
+async function saveEdit(row: Row, col: Column, next = false) {
+    const ed = editing.value;
+    // a late blur of an editor that is already closed / moved on must not save another cell
+    if (!ed || ed.saving || ed.uuid !== row.uuid || ed.key !== col.key) return;
+    if (ed.value === editValue(row, col)) {
+        editing.value = null;
+        if (next) editNext(row, col);
+        return;
+    }
+    ed.saving = true;
+    ed.error = null;
+    try {
+        const res = await sendJson<{ value: string | null; raw: string | number | null; name: string }>('PATCH', route('inventory.items.cell', row.uuid), {
+            key: col.key,
+            value: ed.value,
+        });
+        if (col.kind === 'attr') {
+            row[col.key] = res.value;
+        } else if (col.edit?.field && col.edit.field !== col.key) {
+            row[col.edit.field] = res.raw;
+            row[col.key] = res.value;
+        } else {
+            row[col.key] = res.raw;
+        }
+        row.name = res.name;
+        editing.value = null;
+        if (next) editNext(row, col);
+    } catch (e) {
+        ed.saving = false;
+        ed.error = (e as Error).message;
+    }
+}
+
+/** Tab: the next cell to fill in the same row */
+function editNext(row: Row, col: Column) {
+    const i = columns.value.findIndex((c) => c.key === col.key);
+    const nextCol = columns.value.slice(i + 1).find((c) => c.edit && !notApplicable(row, c));
+    if (nextCol) startEdit(row, nextCol);
+}
+
+const focusEditor = (el: unknown) => {
+    if (el instanceof HTMLElement && document.activeElement !== el) el.focus();
 };
 
 const currentSection = computed(() => props.sections.find((s) => s.id === sectionId.value) ?? null);
@@ -309,9 +411,22 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                 <Button variant="outline" size="sm" class="shrink-0" :disabled="!activeFilterCount" title="Reset search and filters" @click="reset">
                     <RotateCcw /> Reset
                 </Button>
-                <Button v-if="can('inventory.settings.manage')" variant="ghost" size="icon" class="shrink-0" as-child title="Inventory Settings">
-                    <Link href="/inventory/settings"><Settings2 /></Link>
-                </Button>
+                <label
+                    v-if="editView"
+                    class="flex shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-sm"
+                    title="Edit view: second set of columns; empty parameters are marked and can be filled in the cell"
+                >
+                    <button
+                        type="button"
+                        role="switch"
+                        :aria-checked="isEdit"
+                        :class="['relative h-5 w-9 rounded-full transition-colors', isEdit ? 'bg-amber-500' : 'bg-input']"
+                        @click="setView(isEdit ? 'list' : 'edit')"
+                    >
+                        <span :class="['absolute top-0.5 size-4 rounded-full bg-background shadow transition-all', isEdit ? 'left-[18px]' : 'left-0.5']"></span>
+                    </button>
+                    <PencilLine class="size-4" /> Edit view
+                </label>
                 <Button v-if="can('inventory.item.create')" variant="secondary" size="sm" class="shrink-0" as-child>
                     <Link :href="route('inventory.items.create', filters.category ? { category: filters.category } : {})"><Plus /> New item</Link>
                 </Button>
@@ -324,6 +439,12 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                         <span>
                             {{ total }} item{{ total === 1 ? '' : 's' }} in {{ currentSection?.name }}
                             <span v-if="activeFilterCount"> · {{ activeFilterCount }} filter{{ activeFilterCount === 1 ? '' : 's' }} active</span>
+                            <span v-if="layout?.enabled" class="ml-2">
+                                · <span :class="isEdit ? 'font-medium text-amber-700' : ''">{{ isEdit ? 'Edit view' : 'Columns' }}</span>:
+                                {{ layout.source.type === 'default' ? 'default' : layout.source.name }}
+                                <span v-if="isEdit"> · click a cell to fill it in (Enter = save, Tab = next, Esc = cancel)</span>
+                                <Link v-if="can('inventory.settings.manage')" href="/inventory/settings/list-layouts" class="ml-1 underline">change</Link>
+                            </span>
                         </span>
                         <LoaderCircle v-if="loading" class="size-4 animate-spin" />
                     </div>
@@ -335,11 +456,13 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                     <th class="px-3 py-2 font-medium">Code</th>
                                     <th class="w-8 px-1 py-2"></th>
                                     <th class="px-3 py-2 font-medium">Name</th>
-                                    <th class="px-3 py-2 font-medium">Part No.</th>
-                                    <th class="px-3 py-2 font-medium">Category</th>
-                                    <th v-for="col in attributeColumns" :key="col.key" class="px-3 py-2 font-medium">{{ col.label }}</th>
-                                    <th v-for="col in extraColumns" :key="col" class="px-3 py-2 font-medium">{{ columnLabels[col] }}</th>
-                                    <th class="w-14 px-3 py-2 font-medium">Image</th>
+                                    <th
+                                        v-for="col in columns"
+                                        :key="col.key"
+                                        :class="['whitespace-nowrap px-3 py-2 font-medium', col.key === 'image' ? 'w-14' : '', isEdit && col.edit ? 'text-amber-800' : '']"
+                                    >
+                                        {{ col.label }}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -361,19 +484,75 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                         {{ row.name }}
                                         <Star v-if="row.is_preferred" class="ml-1 inline size-3.5 fill-amber-400 text-amber-500" />
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-1.5">{{ row.part_number }}<CopyText :text="row.part_number" /></td>
-                                    <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ row.category }}</td>
-                                    <td v-for="col in attributeColumns" :key="col.key" class="whitespace-nowrap px-3 py-1.5">{{ row[col.key] ?? '' }}</td>
-                                    <td v-for="col in extraColumns" :key="col" class="whitespace-nowrap px-3 py-1.5">{{ cell(row, col) }}</td>
-                                    <td class="px-3 py-1">
-                                        <div :class="['flex size-9 items-center justify-center overflow-hidden rounded border bg-muted', row.status === 'inactive' ? 'grayscale' : '']">
-                                            <img v-if="row.thumb" :src="row.thumb" alt="" class="size-full object-cover" loading="lazy" />
-                                            <ImageOff v-else class="size-4 text-muted-foreground" />
-                                        </div>
-                                    </td>
+                                    <template v-for="col in columns" :key="col.key">
+                                        <td v-if="col.key === 'image'" class="px-3 py-1">
+                                            <div :class="['flex size-9 items-center justify-center overflow-hidden rounded border bg-muted', row.status === 'inactive' ? 'grayscale' : '']">
+                                                <img v-if="row.thumb" :src="row.thumb" alt="" class="size-full object-cover" loading="lazy" />
+                                                <ImageOff v-else class="size-4 text-muted-foreground" />
+                                            </div>
+                                        </td>
+                                        <!-- cell being edited -->
+                                        <td
+                                            v-else-if="editing && editing.uuid === row.uuid && editing.key === col.key"
+                                            class="relative min-w-32 bg-amber-50 px-1 py-0.5 dark:bg-amber-950/40"
+                                            @click.stop
+                                        >
+                                            <select
+                                                v-if="col.edit?.type === 'select'"
+                                                :ref="focusEditor"
+                                                v-model="editing.value"
+                                                class="h-8 w-full rounded border border-amber-400 bg-background px-1 text-sm"
+                                                :disabled="editing.saving"
+                                                @change="saveEdit(row, col)"
+                                                @blur="saveEdit(row, col)"
+                                                @keydown.esc.prevent="editing = null"
+                                                @keydown.tab.prevent="saveEdit(row, col, true)"
+                                            >
+                                                <option value="">—</option>
+                                                <option v-for="o in col.edit.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+                                            </select>
+                                            <input
+                                                v-else
+                                                :ref="focusEditor"
+                                                v-model="editing.value"
+                                                :type="col.edit?.type === 'date' ? 'date' : 'text'"
+                                                :inputmode="col.edit?.type === 'number' ? 'decimal' : undefined"
+                                                :placeholder="col.edit?.placeholder ?? ''"
+                                                class="h-8 w-full rounded border border-amber-400 bg-background px-2 text-sm"
+                                                :disabled="editing.saving"
+                                                @keydown.enter.prevent="saveEdit(row, col)"
+                                                @keydown.esc.prevent="editing = null"
+                                                @keydown.tab.prevent="saveEdit(row, col, true)"
+                                                @blur="saveEdit(row, col)"
+                                            />
+                                            <div
+                                                v-if="editing.error"
+                                                class="absolute left-1 top-full z-20 mt-0.5 w-64 rounded border border-red-300 bg-red-50 px-2 py-1 text-xs text-red-700 shadow"
+                                            >
+                                                {{ editing.error }}
+                                            </div>
+                                        </td>
+                                        <td
+                                            v-else
+                                            :class="[
+                                                'whitespace-nowrap px-3 py-1.5',
+                                                col.key === 'category' ? 'text-muted-foreground' : '',
+                                                isEdit && col.edit && !notApplicable(row, col) ? 'cursor-text hover:outline hover:outline-1 hover:outline-amber-400' : '',
+                                                isMissing(row, col) ? 'bg-red-50 dark:bg-red-950/40' : '',
+                                                isEdit && notApplicable(row, col) ? 'bg-muted/50 text-center text-muted-foreground' : '',
+                                            ]"
+                                            :title="isMissing(row, col) ? `${col.label}: missing` : isEdit && notApplicable(row, col) ? 'Not used in this category' : undefined"
+                                            @click="onCellClick($event, row, col)"
+                                        >
+                                            <template v-if="isEdit && notApplicable(row, col)">–</template>
+                                            <template v-else>
+                                                {{ cell(row, col.key) }}<CopyText v-if="col.key === 'part_number' && !isEdit" :text="row.part_number" />
+                                            </template>
+                                        </td>
+                                    </template>
                                 </tr>
                                 <tr v-if="!loading && !rows.length">
-                                    <td :colspan="7 + attributeColumns.length + extraColumns.length" class="px-3 py-8 text-center text-muted-foreground">
+                                    <td :colspan="3 + columns.length" class="px-3 py-8 text-center text-muted-foreground">
                                         No items found.
                                         <button v-if="activeFilterCount" type="button" class="underline" @click="reset">Reset filters</button>
                                     </td>

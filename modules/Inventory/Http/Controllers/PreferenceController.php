@@ -20,6 +20,7 @@ final class PreferenceController extends Controller
     {
         $data = $request->validate([
             'section' => ['nullable', 'integer'],
+            'view' => ['nullable', Rule::in(['list', 'edit'])],
             'filters' => ['required', 'array'],
             'filters.*.q' => ['nullable', 'string', 'max:200'],
             'filters.*.manufacturer' => ['nullable', 'integer'],

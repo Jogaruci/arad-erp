@@ -75,16 +75,21 @@ final class BomController extends Controller
 
     public function index(Request $request): Response
     {
-        $f = $request->validate(['tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'string', 'max:5']]);
+        $f = $request->validate([
+            'tab' => ['nullable', 'string', 'max:20'], 'q' => ['nullable', 'string', 'max:100'], 'eol' => ['nullable', 'string', 'max:5'],
+            'has_bom' => ['nullable', Rule::in(['', 'yes', 'no'])],
+        ]);
         $f['eol'] = $request->boolean('eol');
-        // remember the last tab (and "Show EOL") until changed: coming back to the list keeps it
+        // remember the last tab, "Show EOL" and the BOM filter until changed: coming back to the list keeps them
         $session = $request->session();
         if ($request->has('tab')) {
             $session->put('production.bom.tab', (string) $f['tab']);
             $session->put('production.bom.eol', $f['eol']);
+            $session->put('production.bom.has_bom', (string) ($f['has_bom'] ?? ''));
         } else {
             $f['tab'] = $session->get('production.bom.tab');
             $f['eol'] = (bool) $session->get('production.bom.eol', false);
+            $f['has_bom'] = (string) $session->get('production.bom.has_bom', '');
         }
         $tabs = self::tabs();
         $tab = collect($tabs)->firstWhere('key', $f['tab'] ?? '') ?? $tabs[0];
@@ -100,6 +105,13 @@ final class BomController extends Controller
             : $query->whereIn('i.category_id', $tab['categories'] ?: [0]);
         if (! ($f['eol'] ?? false)) {
             $query->where(fn ($w) => $w->whereNull('b.is_eol')->orWhere('b.is_eol', false));
+        }
+        // "without BOM" = no revision yet or the current revision has no parts
+        $hasParts = 'EXISTS (SELECT 1 FROM prd_bom_lines bl WHERE bl.revision_id = r.id)';
+        if (($f['has_bom'] ?? '') === 'no') {
+            $query->whereRaw("NOT {$hasParts}");
+        } elseif (($f['has_bom'] ?? '') === 'yes') {
+            $query->whereRaw($hasParts);
         }
         $words = preg_split('/\s+/u', trim((string) ($f['q'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         if ($words !== []) {
@@ -125,7 +137,7 @@ final class BomController extends Controller
 
         return Inertia::render('production/Boms', [
             'tabs' => array_map(fn ($t) => ['key' => $t['key'], 'name' => $t['name']], $tabs),
-            'filters' => ['tab' => $tab['key'], 'q' => $f['q'] ?? '', 'eol' => (bool) ($f['eol'] ?? false)],
+            'filters' => ['tab' => $tab['key'], 'q' => $f['q'] ?? '', 'eol' => (bool) ($f['eol'] ?? false), 'has_bom' => (string) ($f['has_bom'] ?? '')],
             'rows' => $rows,
         ]);
     }
