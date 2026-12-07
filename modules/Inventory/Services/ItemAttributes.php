@@ -172,6 +172,31 @@ final class ItemAttributes
         };
     }
 
+    /**
+     * Name built again from the template (items with an automatic name only), e.g. after a cell edit
+     * or when the way values are written changes.
+     *
+     * @param array<string, mixed> $schema CategorySchema::for() of the item's category
+     */
+    public function refreshName(int $itemId, array $schema): void
+    {
+        $item = DB::table('inv_items')->where('id', $itemId)->first();
+        if ($item === null || ! $item->name_is_auto || $schema['name_template'] === null) {
+            return;
+        }
+        $rows = [];
+        foreach ($this->load($itemId) as $attrId => $v) {
+            $rows[(int) $attrId] = [
+                'value_text' => $v->option ?? $v->value_text, 'value_num' => $v->value_num,
+                'value_bool' => $v->value_bool, 'value_date' => $v->value_date, 'option_id' => $v->option_id,
+            ];
+        }
+        $name = $this->buildName($schema['name_template'], $schema['attributes'], $rows, (array) $item);
+        if ($name !== null && $name !== $item->name) {
+            DB::table('inv_items')->where('id', $itemId)->update(['name' => $name]);
+        }
+    }
+
     /** unit as a symbol: "Ohm" -> Ω, "deg C" -> °C, "u" -> µ */
     public static function symbol(?string $unit): string
     {

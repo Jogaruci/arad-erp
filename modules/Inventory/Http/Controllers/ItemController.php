@@ -807,21 +807,7 @@ final class ItemController extends Controller
      */
     private function refreshAutoName(int $itemId, array $schema): void
     {
-        $item = DB::table('inv_items')->where('id', $itemId)->first();
-        if (! $item->name_is_auto || $schema['name_template'] === null) {
-            return;
-        }
-        $rows = [];
-        foreach ($this->values->load($itemId) as $attrId => $v) {
-            $rows[(int) $attrId] = [
-                'value_text' => $v->option ?? $v->value_text, 'value_num' => $v->value_num,
-                'value_bool' => $v->value_bool, 'value_date' => $v->value_date, 'option_id' => $v->option_id,
-            ];
-        }
-        $name = $this->values->buildName($schema['name_template'], $schema['attributes'], $rows, (array) $item);
-        if ($name !== null && $name !== $item->name) {
-            DB::table('inv_items')->where('id', $itemId)->update(['name' => $name]);
-        }
+        $this->values->refreshName($itemId, $schema);
     }
 
     private function number(mixed $value): ?string

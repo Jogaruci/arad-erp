@@ -76,10 +76,18 @@ final class SiValue
         }
     }
 
-    public static function format(float $value, string $unit = '', int $maxDecimals = 3): string
+    public static function format(float $value, string $unit = '', int $maxDecimals = 3, ?string $quantity = null): string
     {
         if ($value == 0.0) {
             return '0' . $unit;
+        }
+        // capacitance as used in electronics: pF / nF below 1 µF, µF up to 10 000 µF, above that farads (0.022F, 1F, 5.5F) – never mF
+        if (($quantity ?? $unit) === 'F' && abs($value) >= 1e-6 * 0.9999995) {
+            if (abs($value) <= 0.01 * 1.0000005) {
+                return rtrim(rtrim(number_format($value * 1e6, $maxDecimals, '.', ''), '0'), '.') . 'µ' . $unit;
+            }
+
+            return rtrim(rtrim(number_format($value, max($maxDecimals, 4), '.', ''), '0'), '.') . $unit;
         }
 
         $exp = (int) floor(log10(abs($value)) / 3) * 3;

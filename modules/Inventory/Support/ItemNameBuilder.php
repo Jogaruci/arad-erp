@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Inventory\Support;
 
+use Modules\Inventory\Services\ItemAttributes;
+
 /**
  * Builds an item name from a category template, e.g.
  *
@@ -54,7 +56,7 @@ final class ItemNameBuilder
         switch ($a['data_type']) {
             case 'quantity':
                 if (isset($a['value_num']) && $a['value_num'] !== '') {
-                    return SiValue::format((float) $a['value_num'], $showUnit ? $unit : '');
+                    return SiValue::format((float) $a['value_num'], $showUnit ? $unit : '', 3, ItemAttributes::symbol($unit));
                 }
 
                 return trim((string) ($a['value_text'] ?? ''));
