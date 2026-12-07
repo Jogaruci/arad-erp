@@ -219,24 +219,24 @@ const flashError = computed(() => (page.props.errors as Record<string, string>)?
                 <!-- inputs + summary -->
                 <div class="space-y-3">
                     <div v-if="!viewing" class="space-y-3 rounded-xl border p-4">
-                        <div class="grid grid-cols-2 gap-3 [&>label]:min-w-0">
-                            <label class="grid gap-1 text-sm">
+                        <div class="grid grid-cols-2 gap-3">
+                            <label class="flex min-w-0 flex-col justify-between gap-1 text-sm">
                                 BOM revision
                                 <select v-model="form.revision_id" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2">
                                     <option v-for="r in revisions" :key="r.id" :value="r.id">{{ r.revision }}{{ r.is_current ? ' (current)' : '' }}</option>
                                 </select>
                             </label>
-                            <label class="grid gap-1 text-sm">
+                            <label class="flex min-w-0 flex-col justify-between gap-1 text-sm">
                                 Currency
                                 <select v-model="form.currency" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2">
                                     <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
                                 </select>
                             </label>
-                            <label class="grid gap-1 text-sm">
+                            <label class="flex min-w-0 flex-col justify-between gap-1 text-sm">
                                 Assembly cost / unit ({{ form.currency }})
                                 <DecimalInput v-model="form.assembly_cost" placeholder="0" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-right" />
                             </label>
-                            <label class="grid gap-1 text-sm">
+                            <label class="flex min-w-0 flex-col justify-between gap-1 text-sm">
                                 Price change buffer %
                                 <DecimalInput
                                     v-model="form.price_change_percent"
