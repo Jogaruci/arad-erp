@@ -33,7 +33,10 @@ const groups = [
     },
     {
         label: 'Data',
-        items: [{ title: 'Import', href: '/inventory/import' }],
+        items: [
+            { title: 'Import', href: '/inventory/import' },
+            { title: 'LCSC import', href: '/inventory/import/lcsc' },
+        ],
     },
 ];
 

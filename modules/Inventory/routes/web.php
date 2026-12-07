@@ -13,6 +13,7 @@ use Modules\Inventory\Http\Controllers\Settings\LabelLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\PackageImageController;
 use Modules\Inventory\Http\Controllers\ItemController;
 use Modules\Inventory\Http\Controllers\ItemSupplierController;
+use Modules\Inventory\Http\Controllers\LcscImportController;
 use Modules\Inventory\Http\Controllers\PreferenceController;
 use Modules\Inventory\Http\Controllers\Settings\AssignmentController;
 use Modules\Inventory\Http\Controllers\Settings\AttributeController;
@@ -51,6 +52,9 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
         Route::get('/', [ImportController::class, 'index'])->name('index');
         Route::post('/', [ImportController::class, 'store'])->name('store');
         Route::post('manufacturers', [ImportController::class, 'manufacturers'])->name('manufacturers');
+        Route::get('lcsc', [LcscImportController::class, 'index'])->name('lcsc');
+        Route::post('lcsc/preview', [LcscImportController::class, 'preview'])->name('lcsc.preview');
+        Route::post('lcsc', [LcscImportController::class, 'apply'])->name('lcsc.apply');
         Route::get('{batch}', [ImportController::class, 'show'])->name('show')->whereNumber('batch');
         Route::put('{batch}', [ImportController::class, 'update'])->name('update')->whereNumber('batch');
         Route::post('{batch}/run', [ImportController::class, 'run'])->name('run')->whereNumber('batch');
