@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -218,31 +219,31 @@ const flashError = computed(() => (page.props.errors as Record<string, string>)?
                 <!-- inputs + summary -->
                 <div class="space-y-3">
                     <div v-if="!viewing" class="space-y-3 rounded-xl border p-4">
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-2 gap-3 [&>label]:min-w-0">
                             <label class="grid gap-1 text-sm">
                                 BOM revision
-                                <select v-model="form.revision_id" class="h-9 rounded-md border border-input bg-background px-2">
+                                <select v-model="form.revision_id" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2">
                                     <option v-for="r in revisions" :key="r.id" :value="r.id">{{ r.revision }}{{ r.is_current ? ' (current)' : '' }}</option>
                                 </select>
                             </label>
                             <label class="grid gap-1 text-sm">
                                 Currency
-                                <select v-model="form.currency" class="h-9 rounded-md border border-input bg-background px-2">
+                                <select v-model="form.currency" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2">
                                     <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
                                 </select>
                             </label>
                             <label class="grid gap-1 text-sm">
                                 Assembly cost / unit ({{ form.currency }})
-                                <input v-model="form.assembly_cost" type="number" min="0" step="any" class="h-9 rounded-md border border-input bg-background px-2 text-right" />
+                                <DecimalInput v-model="form.assembly_cost" placeholder="0" class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-right" />
                             </label>
                             <label class="grid gap-1 text-sm">
                                 Price change buffer %
-                                <input
+                                <DecimalInput
                                     v-model="form.price_change_percent"
-                                    type="number"
-                                    min="-100"
-                                    step="any"
-                                    class="h-9 rounded-md border border-input bg-background px-2 text-right"
+                                    negative
+                                    :decimals="2"
+                                    placeholder="0"
+                                    class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-right"
                                 />
                             </label>
                         </div>
@@ -255,7 +256,7 @@ const flashError = computed(() => (page.props.errors as Record<string, string>)?
                                     placeholder="e.g. Transport, Duty"
                                     class="h-8 min-w-0 flex-1 rounded border border-input bg-background px-2 text-sm"
                                 />
-                                <input v-model="e.amount" type="number" min="0" step="any" class="h-8 w-28 rounded border border-input bg-background px-2 text-right text-sm" />
+                                <DecimalInput v-model="e.amount" class="h-8 w-28 rounded border border-input bg-background px-2 text-right text-sm" />
                                 <button type="button" class="rounded p-1 text-muted-foreground hover:bg-accent" @click="removeExtra(i)"><Trash2 class="size-4" /></button>
                             </div>
                             <button type="button" class="flex items-center gap-1 text-sm text-primary hover:underline" @click="addExtra">
@@ -315,11 +316,8 @@ const flashError = computed(() => (page.props.errors as Record<string, string>)?
                             <div class="font-mono text-xs">{{ m.part_number || m.code }}<CopyText v-if="m.part_number" :text="m.part_number" /></div>
                             <div class="text-xs text-muted-foreground">{{ m.name }} – {{ m.reason }}</div>
                             <div v-if="can.prices && !viewing && missingEdit[m.uuid]" class="mt-1 flex items-center gap-1">
-                                <input
+                                <DecimalInput
                                     v-model="missingEdit[m.uuid].price"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     placeholder="price"
                                     class="h-7 w-24 rounded border border-input bg-background px-2 text-right text-xs"
                                     @keydown.enter.prevent="saveMissing(m.uuid)"

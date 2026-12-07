@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { checkboxClass, fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
@@ -466,7 +467,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="can('inventory.price.edit')" class="grid gap-2">
                             <Label>Cost price ({{ item?.cost_currency || 'INR' }})</Label>
-                            <Input v-model="form.cost_price" type="number" min="0" step="any" />
+                            <DecimalInput v-model="form.cost_price" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" />
                             <InputError :message="form.errors.cost_price" />
                         </div>
                         <div v-if="show('datasheet_url')" class="grid gap-2 sm:col-span-2">

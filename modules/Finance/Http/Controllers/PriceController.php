@@ -101,7 +101,7 @@ final class PriceController extends Controller
         $this->guardWrite(fn () => DB::table('inv_items')->where('id', $item->id)->update($price === null
             ? ['cost_price' => null, 'cost_currency' => null, 'cost_status' => null, 'cost_approved_at' => null, 'cost_approved_by' => null,
                 'cost_note' => 'removed', 'cost_updated_at' => now()]
-            : ['cost_price' => sprintf('%.4F', $price), 'cost_currency' => $data['currency'], 'cost_status' => 'approved',
+            : ['cost_price' => sprintf('%.6F', $price), 'cost_currency' => $data['currency'], 'cost_status' => 'approved',
                 'cost_approved_at' => now(), 'cost_approved_by' => $request->user()->id,
                 'cost_note' => $changed ? 'corrected and approved' : 'approved'] + ($changed ? ['cost_updated_at' => now()] : [])));
 

@@ -53,8 +53,23 @@ Odpowiedź 200:
 {
   "work_order": "WO/26-27/0001",
   "serials": [
-    { "serial": "AG-221-LT4-IN-0000000001", "attributes": { "MAC": "AA:BB:CC:DD:EE:01", "IMEI": "356938035643809", "FW": "1.4.2" } },
-    { "serial": "AG-221-LT4-IN-0000000002", "attributes": { "MAC": "AA:BB:CC:DD:EE:02", "IMEI": "356938035643810", "FW": "1.4.2" } }
+    {
+      "serial": "AG-221-LT4-IN-0000000001",
+      "attributes": {
+        "imei1": "356938035643809",
+        "eth_mac1": "AA:BB:CC:DD:EE:01",
+        "wifi_mac": "AA:BB:CC:DD:EE:02",
+        "internal_serial": "X0012345",
+        "unique_number": "113044-008410-0850FC-1BA280-A280-00A5",
+        "pcb_number": "PCB-221-004512",
+        "model": "AG-221-LT4-IN",
+        "firmware_version": "1.4.2",
+        "boot_version": "0.9.1",
+        "lan_ip": "192.168.1.10",
+        "test_date": "2026-12-07T10:15:00+05:30",
+        "tester_id": "T05"
+      }
+    }
   ]
 }
 ```
@@ -62,12 +77,38 @@ Odpowiedź 200:
 Zasady:
 
 - do **5000** numerów w jednym zapytaniu;
-- `attributes` to proste pary „nazwa”: „wartość” (nazwa do 40 znaków, wartość do 500), maks. 50 par. Docelowa lista pól zostanie ustalona;
+- `serial` = **PID number**, czyli właściwy numer seryjny produktu (model + kolejny numer). Zamiast `serial` można wysłać `attributes.pid` – ERP potraktuje go jako numer seryjny;
+- `attributes` to proste pary „nazwa”: „wartość” (nazwa do 40 znaków, wartość do 500), maks. 50 par – lista pól poniżej (3a);
 - numer jest zapisywany wielkimi literami, bez spacji;
 - numer musi pasować do formatu produktu (prefiks + liczba cyfr), jeśli jest ustawiony;
 - liczba numerów WO nie może przekroczyć ilości WO;
 - numer jest unikalny w całej firmie;
 - **ponowne wysłanie tego samego numeru do tego samego WO nie tworzy duplikatu**, tylko uzupełnia lub nadpisuje `attributes`. Można więc bezpiecznie ponawiać wysyłkę po błędzie sieci.
+
+### 3a. Pola `attributes`
+
+| Klucz | Pole | Uwagi |
+|---|---|---|
+| `imei1` | IMEI 1 | zapisywane same cyfry; **unikalne** |
+| `imei2` | IMEI 2 | przyszłe modele; **unikalne** |
+| `eth_mac1` | ETH MAC 1 | zapis `AA:BB:CC:DD:EE:FF`; **unikalne** |
+| `eth_mac2` | ETH MAC 2 | przyszłe modele; **unikalne** |
+| `wifi_mac` | WiFi MAC | zapis `AA:BB:CC:DD:EE:FF`; **unikalne** |
+| `internal_serial` | SERIAL NUMBER (wewnętrzny) | |
+| `unique_number` | UNIQUE number | np. `113044-008410-0850FC-1BA280-A280-00A5`, wielkie litery; **unikalne** |
+| `pcb_number` | PCB number | |
+| `model` | Model | |
+| `firmware_version` | Firmware version | |
+| `boot_version` | Boot version | |
+| `lan_ip` | LAN IP | |
+| `test_date` | Test date | najlepiej ISO 8601, np. `2026-12-07T10:15:00+05:30` |
+| `tester_id` | Tester ID | |
+
+- Nazwy są rozpoznawane elastycznie: wielkość liter, spacje i myślniki nie mają znaczenia (`"ETH MAC 1"`, `"eth-mac-1"` → `eth_mac1`; `"IMEI"` → `imei1`; `"FW"` → `firmware_version`; `"SERIAL NUMBER"` → `internal_serial`; `"PID number"` → `pid`).
+- MAC może przyjść w dowolnym zapisie (`aabbccddeeff`, `AA-BB-…`) – ERP zapisze `AA:BB:CC:DD:EE:FF`.
+- Inne pola, spoza listy, są zapisywane tak jak przyszły (klucz zamieniony na małe litery z `_`). Można więc dodać nowe pole bez zmian w ERP.
+- Puste wartości są pomijane.
+- **Unikalność:** jeśli IMEI, MAC albo unique number jest już przypisany do innego numeru seryjnego, ten numer zostanie odrzucony z błędem, np. `"WiFi MAC AA:BB:CC:DD:EE:02 already belongs to AG-221-LT4-IN-0000000007"`.
 
 Odpowiedź **200** (wszystko przyjęte) albo **207** (część odrzucona):
 
@@ -101,7 +142,7 @@ Inne odpowiedzi:
 {
   "serial": "AG-221-LT4-IN-0000000001",
   "status": "in_stock",
-  "attributes": { "MAC": "AA:BB:CC:DD:EE:01" },
+  "attributes": { "imei1": "356938035643809", "eth_mac1": "AA:BB:CC:DD:EE:01", "firmware_version": "1.4.2" },
   "produced_at": "2026-12-06 10:15:00+05:30",
   "shipped_at": null,
   "part_number": "AG-221-LT4-IN",
@@ -117,7 +158,7 @@ Statusy numeru: `in_stock`, `shipped`, `returned`, `scrapped`.
 curl -X POST https://erp.example.com/api/v1/serials \
   -H "Authorization: Bearer erp_xxxxxxxx" \
   -H "Accept: application/json" -H "Content-Type: application/json" \
-  -d '{"work_order":"WO/26-27/0001","serials":[{"serial":"AG-221-LT4-IN-0000000001","attributes":{"MAC":"AA:BB:CC:DD:EE:01"}}]}'
+  -d '{"work_order":"WO/26-27/0001","serials":[{"serial":"AG-221-LT4-IN-0000000001","attributes":{"eth_mac1":"AA:BB:CC:DD:EE:01","imei1":"356938035643809"}}]}'
 ```
 
 ## 6. Zalecenia dla Aster Data

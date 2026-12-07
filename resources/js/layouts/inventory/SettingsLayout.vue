@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,8 @@ const isActive = (href: string) => page.url === href || page.url.startsWith(`${h
 </script>
 
 <template>
-    <div class="px-4 py-6">
+    <div class="px-4 py-4">
+        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><InventoryTabs /></div>
         <Heading title="Inventory Settings" description="Structure of the inventory and the lists used in item fields" />
 
         <div class="flex flex-col space-y-8 lg:flex-row lg:space-x-10 lg:space-y-0">

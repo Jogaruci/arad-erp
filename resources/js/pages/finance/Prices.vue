@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { Button } from '@/components/ui/button';
@@ -375,12 +376,9 @@ const statusClass = (s: string | null) =>
                                 <td class="px-3 py-1.5 text-xs text-muted-foreground">{{ r.last_supplier_price ?? '–' }}</td>
                                 <td class="px-3 py-1.5">
                                     <div class="flex items-center justify-end gap-1">
-                                        <input
+                                        <DecimalInput
                                             :id="`price-${r.uuid}`"
                                             v-model="edit[r.uuid].price"
-                                            type="number"
-                                            min="0"
-                                            step="any"
                                             :disabled="!canEdit"
                                             placeholder="—"
                                             :class="[

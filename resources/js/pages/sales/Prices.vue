@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -122,11 +123,8 @@ const saveCategories = () => catForm.put(route('sales.categories.save'), { prese
                                     <td class="px-3 py-1.5 text-muted-foreground">{{ r.category }}</td>
                                     <td class="px-3 py-1.5">
                                         <div class="flex items-center justify-end gap-1">
-                                            <input
+                                            <DecimalInput
                                                 v-model="edit[r.uuid].price"
-                                                type="number"
-                                                min="0"
-                                                step="any"
                                                 :disabled="!canEdit"
                                                 placeholder="—"
                                                 class="h-8 w-28 rounded border border-input bg-background px-2 text-right"

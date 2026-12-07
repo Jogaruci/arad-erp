@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
@@ -91,6 +92,7 @@ const below = (r: Row) => Number(r.min_stock) > 0 && Number(r.stock) < Number(r.
     <AppLayout :breadcrumbs="breadcrumbs">
         <Head title="Min. stock & Where used" />
         <div class="space-y-3 px-4 py-4">
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><InventoryTabs /></div>
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2">
                 <div class="relative min-w-48 flex-1 basis-56">
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

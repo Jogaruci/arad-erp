@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, FileQuestion, FileText, PackageCheck, PackageMinus, ReceiptText, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
+import { ClipboardList, FileQuestion, FileText, PackageCheck, PackageMinus, ReceiptText, Settings, TriangleAlert, Truck, Undo2 } from 'lucide-vue-next';
 
 const page = usePage();
 const { can } = usePermissions();
@@ -16,6 +16,7 @@ const tabs = [
     { title: 'Returns', href: '/purchase/returns', icon: Undo2 },
     { title: 'Invoices', href: '/purchase/invoices', icon: ReceiptText, permission: 'purchase.price.view' },
     { title: 'Vendors', href: '/purchase/vendors', icon: Truck },
+    { title: 'Settings', href: '/purchase/settings', icon: Settings, permission: 'purchase.settings.manage' },
 ];
 const path = () => page.url.split('?')[0];
 const active = (href: string) => (href === '/purchase' ? path() === '/purchase' : path().startsWith(href));

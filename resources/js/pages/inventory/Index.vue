@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -233,6 +234,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
 
         <div class="flex h-[calc(100vh-4rem)] flex-col gap-3 px-4 py-4">
             <FlashMessage />
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><InventoryTabs /></div>
 
             <!-- one toolbar row: section tabs, search, filters, actions -->
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2">

@@ -21,6 +21,97 @@ final class SerialService
 {
     public const MAX_BATCH = 5000;
 
+    /** Data sent by Aster Data with a serial number (key => label), in display order. Other keys are kept as sent. */
+    public const ATTRIBUTES = [
+        'imei1' => 'IMEI 1',
+        'imei2' => 'IMEI 2',
+        'eth_mac1' => 'ETH MAC 1',
+        'eth_mac2' => 'ETH MAC 2',
+        'wifi_mac' => 'WiFi MAC',
+        'internal_serial' => 'Internal serial no.',
+        'unique_number' => 'Unique number',
+        'pcb_number' => 'PCB number',
+        'model' => 'Model',
+        'firmware_version' => 'Firmware',
+        'boot_version' => 'Boot version',
+        'lan_ip' => 'LAN IP',
+        'test_date' => 'Test date',
+        'tester_id' => 'Tester ID',
+    ];
+
+    /** values that must not repeat on two products */
+    public const UNIQUE_ATTRIBUTES = ['imei1', 'imei2', 'eth_mac1', 'eth_mac2', 'wifi_mac', 'unique_number'];
+
+    private const ALIASES = [
+        'imei' => 'imei1', 'imei_1' => 'imei1', 'imei_2' => 'imei2',
+        'mac' => 'eth_mac1', 'eth_mac' => 'eth_mac1', 'eth_mac_1' => 'eth_mac1', 'ethmac1' => 'eth_mac1', 'eth_mac_2' => 'eth_mac2', 'ethmac2' => 'eth_mac2',
+        'wifi' => 'wifi_mac', 'wifimac' => 'wifi_mac', 'wlan_mac' => 'wifi_mac',
+        'serial' => 'internal_serial', 'serial_number' => 'internal_serial', 'sn' => 'internal_serial', 'internal_sn' => 'internal_serial',
+        'unique' => 'unique_number', 'uid' => 'unique_number', 'unique_no' => 'unique_number', 'unique_id' => 'unique_number',
+        'pid_number' => 'pid', 'pid_no' => 'pid',
+        'pcb' => 'pcb_number', 'pcb_no' => 'pcb_number', 'pcb_serial' => 'pcb_number',
+        'fw' => 'firmware_version', 'firmware' => 'firmware_version', 'fw_version' => 'firmware_version', 'firmware_ver' => 'firmware_version',
+        'boot' => 'boot_version', 'bootloader' => 'boot_version', 'boot_ver' => 'boot_version',
+        'ip' => 'lan_ip', 'lan' => 'lan_ip', 'ip_address' => 'lan_ip',
+        'tester' => 'tester_id', 'testdate' => 'test_date', 'tested_at' => 'test_date',
+    ];
+
+    /**
+     * Same names and formats every time: "ETH MAC 1" -> eth_mac1, MAC -> AA:BB:CC:DD:EE:FF, IMEI -> digits only.
+     *
+     * @param array<string, mixed> $attrs
+     * @return array<string, string>
+     */
+    public function normalizeAttributes(array $attrs): array
+    {
+        $out = [];
+        foreach ($attrs as $k => $v) {
+            if ($v === null || is_array($v) || is_object($v)) {
+                continue;
+            }
+            $key = trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower(trim((string) $k))), '_');
+            $key = self::ALIASES[$key] ?? $key;
+            if ($key === '') {
+                continue;
+            }
+            $val = trim((string) $v);
+            if ($val === '') {
+                continue;
+            }
+            if (str_contains($key, 'mac')) {
+                $hex = strtoupper((string) preg_replace('/[^0-9A-Fa-f]/', '', $val));
+                if (strlen($hex) === 12) {
+                    $val = implode(':', str_split($hex, 2));
+                }
+            } elseif (str_starts_with($key, 'imei')) {
+                $digits = (string) preg_replace('/\D/', '', $val);
+                $val = $digits !== '' ? $digits : $val;
+            } elseif ($key === 'unique_number' || $key === 'pid') {
+                $val = strtoupper($val);
+            }
+            $out[$key] = mb_substr($val, 0, 500);
+        }
+
+        return $out;
+    }
+
+    /** IMEI / MAC / unique number already on another serial number? */
+    public function duplicateAttribute(array $attrs, ?int $exceptSerialId): ?string
+    {
+        foreach (self::UNIQUE_ATTRIBUTES as $key) {
+            if (! isset($attrs[$key])) {
+                continue;
+            }
+            $other = DB::table('prd_serials')->whereRaw('attributes ->> ? = ?', [$key, $attrs[$key]])
+                ->when($exceptSerialId, fn ($q) => $q->where('id', '<>', $exceptSerialId))->value('serial');
+            if ($other) {
+                return (self::ATTRIBUTES[$key] ?? $key) . " {$attrs[$key]} already belongs to {$other}";
+            }
+        }
+
+        return null;
+    }
+
     public static function requiredOnDone(): bool
     {
         return (bool) Settings::get('production', 'serials.require_on_done', false);
@@ -118,7 +209,12 @@ final class SerialService
         $seen = [];
 
         foreach ($rows as $r) {
-            $serial = $this->normalize((string) ($r['serial'] ?? ''));
+            $attrs = isset($r['attributes']) && is_array($r['attributes']) ? $this->normalizeAttributes($r['attributes']) : null;
+            // the PID is the product's serial number
+            $serial = $this->normalize((string) (($r['serial'] ?? '') !== '' ? $r['serial'] : ($attrs['pid'] ?? '')));
+            if ($attrs !== null && isset($attrs['pid']) && $this->normalize($attrs['pid']) === $serial) {
+                unset($attrs['pid']);
+            }
             if ($serial === '') {
                 continue;
             }
@@ -128,11 +224,15 @@ final class SerialService
                 continue;
             }
             $seen[$serial] = true;
-            $attrs = isset($r['attributes']) && is_array($r['attributes']) ? $r['attributes'] : null;
 
             $existing = DB::table('prd_serials')->whereRaw('upper(serial) = ?', [$serial])->first(['id', 'wo_id', 'item_id', 'attributes']);
             if ($existing) {
                 if ((int) $existing->wo_id === (int) $wo->id) {
+                    if ($attrs && ($dup = $this->duplicateAttribute($attrs, (int) $existing->id))) {
+                        $errors[] = ['serial' => $serial, 'error' => $dup];
+
+                        continue;
+                    }
                     if ($attrs) {
                         $merged = array_merge(json_decode((string) $existing->attributes, true) ?: [], $attrs);
                         DB::table('prd_serials')->where('id', $existing->id)->update(['attributes' => json_encode($merged), 'updated_at' => now()]);
@@ -148,6 +248,11 @@ final class SerialService
             }
             if ($err = $this->formatError($item, $serial)) {
                 $errors[] = ['serial' => $serial, 'error' => $err];
+
+                continue;
+            }
+            if ($attrs && ($dup = $this->duplicateAttribute($attrs, null))) {
+                $errors[] = ['serial' => $serial, 'error' => $dup];
 
                 continue;
             }

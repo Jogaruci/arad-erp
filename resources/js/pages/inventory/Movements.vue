@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -56,6 +57,7 @@ const time = (v: string) => `${v.slice(0, 10).split('-').reverse().join('/')} ${
         <Head title="Stock movements" />
         <div class="space-y-3 px-4 py-4">
             <FlashMessage />
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><InventoryTabs /></div>
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2">
                 <div class="relative min-w-48 flex-1 basis-56">
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

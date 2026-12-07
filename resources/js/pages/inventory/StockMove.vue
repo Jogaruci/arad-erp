@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryTabs from '@/layouts/inventory/InventoryTabs.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
@@ -85,7 +86,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
 <template>
     <AppLayout :breadcrumbs="breadcrumbs">
         <Head title="New stock movement" />
-        <div class="max-w-5xl space-y-4 px-4 py-4">
+        <div class="space-y-4 px-4 py-4">
+            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><InventoryTabs /></div>
             <Link :href="route('inventory.movements.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
                 <ArrowLeft class="size-4" /> Stock movements
             </Link>

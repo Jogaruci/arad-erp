@@ -126,7 +126,7 @@ final class PriceImport
                     continue;
                 }
                 $n += DB::table('inv_items')->where('id', $r['item']['id'])->update([
-                    'cost_price' => sprintf('%.4F', (float) $r['price']),
+                    'cost_price' => sprintf('%.6F', (float) $r['price']),
                     'cost_currency' => $r['currency'],
                     'cost_status' => 'unverified',
                     'cost_updated_at' => now(),

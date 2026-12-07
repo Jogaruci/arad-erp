@@ -14,6 +14,7 @@ return [
     'permissions' => [
         'purchase.list.view' => ['View purchase: deficit, requests, RFQs, POs, vendors'],
         'purchase.price.view' => ['See purchase prices (RFQ, PO, vendor invoices)', true],
+        'purchase.settings.manage' => ['Purchase settings (PO defaults, GST rate)'],
         'purchase.request.create' => ['Create purchase requests (what has to be bought)'],
         'purchase.request.manage' => ['Close / cancel purchase requests of others'],
         'purchase.rfq.manage' => ['Create and edit requests for quotation (RFQ)'],

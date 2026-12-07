@@ -82,6 +82,7 @@ final class SerialController extends Controller
             'serials' => $rows,
             'statuses' => self::STATUSES,
             'sources' => self::SOURCES,
+            'attributeLabels' => SerialService::ATTRIBUTES,
         ]);
     }
 
@@ -157,7 +158,10 @@ final class SerialController extends Controller
             ->leftJoin('sal_deliveries as d', 'd.id', '=', 's.delivery_id');
         $q = trim((string) ($f['q'] ?? ''));
         if ($q !== '') {
-            $like = '%' . addcslashes(mb_strtoupper($q), '%_\\') . '%';
+            // a MAC typed without separators: aabbccddeeff -> AA:BB:CC:DD:EE:FF
+            $hex = strtoupper((string) preg_replace('/[^0-9A-Fa-f]/', '', $q));
+            $term = strlen($hex) === 12 && preg_match('/^[0-9A-F:\-. ]+$/i', $q) && ! ctype_digit($hex) ? implode(':', str_split($hex, 2)) : $q;
+            $like = '%' . addcslashes(mb_strtoupper($term), '%_\\') . '%';
             $query->where(fn ($w) => $w->whereRaw('upper(s.serial) LIKE ?', [$like])->orWhereRaw('upper(COALESCE(i.part_number, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('upper(w.number) LIKE ?', [$like])->orWhereRaw('upper(COALESCE(c.name, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('upper(s.attributes::text) LIKE ?', [$like]));
@@ -170,6 +174,7 @@ final class SerialController extends Controller
             'filters' => ['q' => $q, 'status' => $f['status'] ?? ''],
             'statuses' => self::STATUSES,
             'sources' => self::SOURCES,
+            'attributeLabels' => SerialService::ATTRIBUTES,
             'total' => (clone $query)->count(),
             'rows' => $query->orderByDesc('s.id')->limit(300)->get([
                 's.uuid', 's.serial', 's.status', 's.source', 's.attributes', 's.produced_at', 's.shipped_at', 'i.uuid as item_uuid', 'i.part_number', 'i.name',

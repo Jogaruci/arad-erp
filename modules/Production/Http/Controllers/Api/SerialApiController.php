@@ -59,7 +59,7 @@ final class SerialApiController extends Controller
         $data = $request->validate([
             'work_order' => ['required', 'string', 'max:40'],
             'serials' => ['required', 'array', 'min:1', 'max:' . SerialService::MAX_BATCH],
-            'serials.*.serial' => ['required', 'string', 'max:60'],
+            'serials.*.serial' => ['nullable', 'string', 'max:60'],
             'serials.*.attributes' => ['nullable', 'array', 'max:50'],
             'serials.*.attributes.*' => ['nullable'],
         ]);
@@ -70,11 +70,16 @@ final class SerialApiController extends Controller
         if ($wo->status === 'cancelled') {
             throw ValidationException::withMessages(['work_order' => "Work order {$wo->number} is cancelled."]);
         }
-        foreach ($data['serials'] as $s) {
+        foreach ($data['serials'] as $i => $s) {
+            $name = $s['serial'] ?? '#' . ($i + 1);
             foreach ((array) ($s['attributes'] ?? []) as $k => $v) {
                 if (is_array($v) || is_object($v) || strlen((string) $k) > 40 || strlen((string) $v) > 500) {
-                    throw ValidationException::withMessages(['serials' => "Attributes must be simple \"name\": \"value\" pairs ({$s['serial']})."]);
+                    throw ValidationException::withMessages(['serials' => "Attributes must be simple \"name\": \"value\" pairs ({$name})."]);
                 }
+            }
+            // the serial number may also come as attributes.pid (PID = product serial number)
+            if (trim((string) ($s['serial'] ?? '')) === '' && ! isset($this->serials->normalizeAttributes((array) ($s['attributes'] ?? []))['pid'])) {
+                throw ValidationException::withMessages(['serials' => "Serial number (serial or PID) missing in item {$name}."]);
             }
         }
 

@@ -7,6 +7,7 @@ use Modules\Purchase\Http\Controllers\MinStockController;
 use Modules\Purchase\Http\Controllers\PoController;
 use Modules\Purchase\Http\Controllers\ReceiptController;
 use Modules\Purchase\Http\Controllers\ReturnController;
+use Modules\Purchase\Http\Controllers\SettingsController;
 use Modules\Purchase\Http\Controllers\RequestController;
 use Modules\Purchase\Http\Controllers\RfqController;
 use Modules\Purchase\Http\Controllers\VendorController;
@@ -50,6 +51,11 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('invoices/{uuid}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel')->whereUuid('uuid');
         Route::post('invoices/{uuid}/files', [InvoiceController::class, 'upload'])->name('invoices.files.store')->whereUuid('uuid');
         Route::delete('invoices/{uuid}/files/{file}', [InvoiceController::class, 'detach'])->name('invoices.files.destroy')->whereUuid('uuid')->whereUuid('file');
+    });
+
+    Route::middleware('can:purchase.settings.manage')->group(function (): void {
+        Route::get('settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('settings', [SettingsController::class, 'update'])->name('settings.update');
     });
 
     Route::middleware('can:purchase.receipt.confirm')->group(function (): void {

@@ -32,6 +32,7 @@ const props = defineProps<{
     filters: { q: string; status: string };
     statuses: Record<string, string>;
     sources: Record<string, string>;
+    attributeLabels: Record<string, string>;
 }>();
 
 const breadcrumbs = [
@@ -45,6 +46,10 @@ watch(filters, () => {
     timer = setTimeout(() => router.get(route('production.serials.index'), { ...filters }, { preserveState: true, preserveScroll: true, replace: true }), 300);
 });
 const open = ref<string | null>(null);
+const ordered = (a: Record<string, string>) => {
+    const known = Object.keys(props.attributeLabels).filter((k) => k in a);
+    return [...known, ...Object.keys(a).filter((k) => !known.includes(k))].map((k) => ({ key: k, label: props.attributeLabels[k] ?? k, value: a[k] }));
+};
 const dt = (v: string | null) => (v ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const statusClass: Record<string, string> = {
     in_stock: 'bg-blue-100 text-blue-800',
@@ -68,7 +73,7 @@ const statusClass: Record<string, string> = {
                         v-model="filters.q"
                         type="search"
                         autofocus
-                        placeholder="Scan or type a serial number, MAC, IMEI, WO, customer…"
+                        placeholder="Scan or type a serial number (PID), MAC, IMEI, unique no., WO, customer…"
                         class="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 font-mono text-sm"
                     />
                 </div>
@@ -122,8 +127,8 @@ const statusClass: Record<string, string> = {
                             <tr v-if="open === r.uuid" class="border-b bg-muted/30">
                                 <td colspan="5" class="px-3 py-2 text-xs">
                                     <div v-if="Object.keys(r.attributes).length" class="grid gap-x-6 gap-y-1 sm:grid-cols-3">
-                                        <div v-for="(v, k) in r.attributes" :key="k">
-                                            <span class="text-muted-foreground">{{ k }}:</span> <span class="font-mono">{{ v }}</span>
+                                        <div v-for="a in ordered(r.attributes)" :key="a.key">
+                                            <span class="text-muted-foreground">{{ a.label }}:</span> <span class="font-mono">{{ a.value }}</span><CopyText :text="a.value" />
                                         </div>
                                     </div>
                                     <span v-else class="text-muted-foreground">No extra data (MAC, IMEI…) for this number.</span>

@@ -28,6 +28,7 @@ interface Data {
     serials: Serial[];
     statuses: Record<string, string>;
     sources: Record<string, string>;
+    attributeLabels: Record<string, string>;
 }
 
 const data = ref<Data | null>(null);
@@ -104,7 +105,13 @@ const shown = computed(() => {
     const list = data.value?.serials ?? [];
     return f ? list.filter((s) => s.serial.includes(f) || Object.values(s.attributes).some((v) => String(v).toUpperCase().includes(f))) : list;
 });
-const attrKeys = computed(() => [...new Set((data.value?.serials ?? []).flatMap((s) => Object.keys(s.attributes)))].slice(0, 4));
+// columns: the known fields that this WO has (in fixed order), first 5
+const attrKeys = computed(() => {
+    const present = new Set((data.value?.serials ?? []).flatMap((s) => Object.keys(s.attributes)));
+    const known = Object.keys(data.value?.attributeLabels ?? {}).filter((k) => present.has(k));
+    return [...known, ...[...present].filter((k) => !known.includes(k))].slice(0, 5);
+});
+const label = (k: string) => data.value?.attributeLabels[k] ?? k;
 const missing = computed(() => (data.value ? Math.max(0, Math.ceil(Number(data.value.completed)) - data.value.serials.length) : 0));
 </script>
 
@@ -189,7 +196,7 @@ const missing = computed(() => (data.value ? Math.max(0, Math.ceil(Number(data.v
                     <thead class="sticky top-0 bg-muted">
                         <tr class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             <th class="px-3 py-1.5">Serial number</th>
-                            <th v-for="k in attrKeys" :key="k" class="px-3 py-1.5">{{ k }}</th>
+                            <th v-for="k in attrKeys" :key="k" class="whitespace-nowrap px-3 py-1.5">{{ label(k) }}</th>
                             <th class="px-3 py-1.5">Status</th>
                             <th class="px-3 py-1.5">Entered</th>
                             <th class="w-8"></th>

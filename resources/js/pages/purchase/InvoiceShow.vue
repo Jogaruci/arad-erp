@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -329,11 +330,8 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                                 />
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput
                                     v-model="l.unit_price"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!can.edit"
                                     :class="[
                                         'h-8 w-28 rounded border bg-background px-2 text-right',
@@ -379,11 +377,8 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                         <tr>
                             <td colspan="6" class="px-3 py-1.5 text-right">Shipping / freight</td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput
                                     v-model="form.shipping_cost"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!can.edit"
                                     class="h-8 w-28 rounded border border-input bg-background px-2 text-right"
                                 />
@@ -401,10 +396,9 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                                 />
                             </td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput
                                     v-model="form.other_charges"
-                                    type="number"
-                                    step="any"
+                                    negative
                                     :disabled="!can.edit"
                                     class="h-8 w-28 rounded border border-input bg-background px-2 text-right"
                                 />
@@ -476,7 +470,7 @@ const taxLabel = computed(() => (form.tax_mode === 'cgst_sgst' ? 'CGST + SGST' :
                         </label>
                         <label class="grid gap-1 text-xs">
                             Amount <button type="button" class="text-left text-primary hover:underline" @click="payAll">(all)</button>
-                            <input v-model="pay.amount" type="number" step="any" class="h-9 w-32 rounded-md border border-input bg-background px-2 text-right text-sm" />
+                            <DecimalInput v-model="pay.amount" negative class="h-9 w-32 rounded-md border border-input bg-background px-2 text-right text-sm" />
                         </label>
                         <label class="grid flex-1 gap-1 text-xs">
                             Bank reference / UTR

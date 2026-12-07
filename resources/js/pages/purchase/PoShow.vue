@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
@@ -360,11 +361,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                 {{ l.received_quantity ?? 0 }}
                             </td>
                             <td v-if="can.prices" class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput
                                     v-model="l.unit_price"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     placeholder="price"
                                     :disabled="!can.edit"
                                     :class="[
@@ -393,11 +391,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                         <tr class="bg-muted/40">
                             <td :colspan="showReceived ? 9 : 8" class="px-3 py-1.5 text-right">Shipping / freight</td>
                             <td class="px-3 py-1.5 text-right">
-                                <input
+                                <DecimalInput
                                     v-model="form.shipping_cost"
-                                    type="number"
-                                    min="0"
-                                    step="any"
                                     :disabled="!can.edit"
                                     class="h-8 w-28 rounded border border-input bg-background px-2 text-right"
                                 />

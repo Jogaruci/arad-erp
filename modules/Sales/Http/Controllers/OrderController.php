@@ -169,10 +169,10 @@ final class OrderController extends Controller
         $from = $rate($list->currency_code);
         $to = $rate($currency);
         if ($from === null || $to === null) {
-            return $list->currency_code === $currency ? round((float) $list->price * $percent / 100, 4) : null;
+            return $list->currency_code === $currency ? round((float) $list->price * $percent / 100, 6) : null;
         }
 
-        return round((float) $list->price * $from / $to * $percent / 100, 4);
+        return round((float) $list->price * $from / $to * $percent / 100, 6);
     }
 
     public function suggestion(Request $request): JsonResponse

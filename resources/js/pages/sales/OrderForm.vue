@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
@@ -256,7 +257,7 @@ const done = computed(() => props.wo?.status === 'done');
                     <div class="flex flex-wrap items-end gap-3">
                         <label class="grid gap-1 text-sm">
                             Unit price ({{ form.currency_code }})
-                            <input v-model="form.unit_price" type="number" min="0" step="any" class="h-9 w-40 rounded-md border border-input bg-background px-2" />
+                            <DecimalInput v-model="form.unit_price" class="h-9 w-40 rounded-md border border-input bg-background px-2" />
                         </label>
                         <div class="text-sm">
                             <div class="text-muted-foreground">

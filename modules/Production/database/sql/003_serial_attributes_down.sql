@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS prd_serials_imei1_idx, prd_serials_imei2_idx, prd_serials_eth_mac1_idx, prd_serials_eth_mac2_idx, prd_serials_wifi_mac_idx, prd_serials_unique_idx;
