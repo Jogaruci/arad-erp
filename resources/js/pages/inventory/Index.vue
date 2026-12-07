@@ -239,6 +239,14 @@ const cell = (row: Row, key: string): string => {
     if (key === 'min_stock' || key === 'stock' || key === 'pack_quantity') return v === null || v === undefined ? '' : String(Number(v));
     return v === null || v === undefined ? '' : String(v);
 };
+// short column headers (full name in the tooltip)
+const SHORT: Record<string, string> = {
+    capacitance: 'Cap.', voltage: 'Volt.', 'voltage rating': 'Volt.', mounting: 'Mount.', tolerance: 'Tol.', resistance: 'Res.', dielectric: 'Diel.',
+    inductance: 'Ind.', manufacturer: 'Mfr.', 'qty / package': 'Qty/pkg', 'min. stock': 'Min.', 'country of origin': 'Origin', 'datasheet url': 'Datasheet',
+    'power rating': 'Power', power: 'Power', temperature: 'Temp.', 'operating temperature': 'Temp.', current: 'Curr.', frequency: 'Freq.',
+};
+const shortLabel = (label: string) => SHORT[label.trim().toLowerCase()] ?? label;
+const WRAP = ['manufacturer', 'category', 'description', 'datasheet_url', 'package', 'mounting', 'packing'];
 const isEdit = computed(() => view.value === 'edit');
 /** parameter does not belong to the category of the item (Edit view) */
 const notApplicable = (row: Row, col: Column) => col.kind === 'attr' && !!row[`${col.key}__na`];
@@ -438,7 +446,8 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
 
             <!-- list + attribute window -->
             <div class="flex min-h-0 flex-1 gap-4">
-                <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border">
+                <!-- the table does not widen the page: it scrolls inside its own box -->
+                <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border [contain:inline-size]">
                     <div class="flex items-center justify-between border-b px-3 py-1.5 text-xs text-muted-foreground">
                         <span>
                             {{ total }} item{{ total === 1 ? '' : 's' }} in {{ currentSection?.name }}
@@ -456,16 +465,17 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     <div class="flex-1 overflow-auto">
                         <table class="w-full text-left text-sm">
                             <thead class="sticky top-0 z-10 bg-muted">
-                                <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                    <th class="px-3 py-2 font-medium">Code</th>
-                                    <th class="w-8 px-1 py-2"></th>
-                                    <th class="px-3 py-2 font-medium">Name</th>
+                                <tr class="border-b text-[11px] font-semibold uppercase text-muted-foreground">
+                                    <th class="px-2 py-2 font-medium">Code</th>
+                                    <th class="w-7 px-0.5 py-2"></th>
+                                    <th class="px-2 py-2 font-medium">Name</th>
                                     <th
                                         v-for="col in columns"
                                         :key="col.key"
-                                        :class="['whitespace-nowrap px-3 py-2 font-medium', col.key === 'image' ? 'w-14' : '', isEdit && col.edit ? 'text-amber-800' : '']"
+                                        :title="col.label + (col.unit ? ` (${col.unit})` : '')"
+                                        :class="['whitespace-nowrap px-2 py-2 font-medium', col.key === 'image' ? 'w-12' : '', isEdit && col.edit ? 'text-amber-800' : '']"
                                     >
-                                        {{ col.label }}
+                                        {{ shortLabel(col.label) }}
                                     </th>
                                 </tr>
                             </thead>
@@ -480,16 +490,16 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                     ]"
                                     @click="open(row.uuid)"
                                 >
-                                    <td class="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{{ row.code }}</td>
-                                    <td class="px-1 py-1.5">
+                                    <td class="whitespace-nowrap px-2 py-1.5 font-mono text-xs">{{ row.code }}</td>
+                                    <td class="px-0.5 py-1.5">
                                         <span :class="['flex size-5 items-center [&>svg]:size-4', row.status === 'inactive' ? 'opacity-40' : '']" v-html="currentSection?.icon_svg"></span>
                                     </td>
-                                    <td class="px-3 py-1.5 font-medium">
+                                    <td class="min-w-44 px-2 py-1.5 font-medium">
                                         {{ row.name }}
                                         <Star v-if="row.is_preferred" class="ml-1 inline size-3.5 fill-amber-400 text-amber-500" />
                                     </td>
                                     <template v-for="col in columns" :key="col.key">
-                                        <td v-if="col.key === 'image'" class="px-3 py-1">
+                                        <td v-if="col.key === 'image'" class="px-2 py-1">
                                             <div :class="['flex size-9 items-center justify-center overflow-hidden rounded border bg-muted', row.status === 'inactive' ? 'grayscale' : '']">
                                                 <img v-if="row.thumb" :src="row.thumb" alt="" class="size-full object-cover" loading="lazy" />
                                                 <ImageOff v-else class="size-4 text-muted-foreground" />
@@ -539,7 +549,10 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                         <td
                                             v-else
                                             :class="[
-                                                'whitespace-nowrap px-3 py-1.5',
+                                                'px-2 py-1.5',
+                                                // long texts wrap, values stay on one line
+                                                WRAP.includes(col.key) ? 'max-w-48' : 'whitespace-nowrap',
+                                                col.key === 'part_number' ? 'max-w-48 break-all' : '',
                                                 col.key === 'category' ? 'text-muted-foreground' : '',
                                                 isEdit && col.edit && !notApplicable(row, col) ? 'cursor-text hover:outline hover:outline-1 hover:outline-amber-400' : '',
                                                 isMissing(row, col) ? 'bg-red-50 dark:bg-red-950/40' : '',
@@ -569,7 +582,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     </div>
                 </div>
 
-                <div v-if="openUuid" class="w-[440px] shrink-0">
+                <div v-if="openUuid" class="w-[380px] shrink-0 2xl:w-[420px]">
                     <AttributeWindow :uuid="openUuid" @close="close" @open="open" @changed="search(false)" />
                 </div>
             </div>
