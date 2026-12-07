@@ -125,6 +125,111 @@ final class WoService
         return $id;
     }
 
+    /**
+     * Sub-assemblies of a product (multi-level BOM): BOM parts that have their own BOM with parts,
+     * e.g. the board in a finished product. Flat list in tree order; "parent" = index of the node
+     * the part goes into (null = the product itself).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function plan(int $itemId): array
+    {
+        $nodes = [];
+        $walk = function (int $productId, ?int $parent, int $depth, array $seen) use (&$walk, &$nodes): void {
+            if ($depth > 5) {
+                return;
+            }
+            $lines = DB::table('prd_bom_lines as l')
+                ->join('prd_bom_revisions as r', 'r.id', '=', 'l.revision_id')
+                ->join('prd_boms as b', 'b.id', '=', 'r.bom_id')
+                ->join('inv_items as i', 'i.id', '=', 'l.item_id')
+                ->where('b.item_id', $productId)->where('r.is_current', true)->where('l.is_optional', false)
+                // the part has its own BOM with parts = it is made here
+                ->whereExists(fn ($q) => $q->from('prd_boms as sb')->join('prd_bom_revisions as sr', fn ($j) => $j->on('sr.bom_id', '=', 'sb.id')->where('sr.is_current', true))
+                    ->join('prd_bom_lines as sl', 'sl.revision_id', '=', 'sr.id')->whereColumn('sb.item_id', 'l.item_id'))
+                ->groupBy('i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code')
+                ->orderByRaw('min(l.sort)')
+                ->get(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', DB::raw('sum(l.quantity) AS quantity_per'),
+                    DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
+                    DB::raw('COALESCE((SELECT quantity FROM prd_in_production p WHERE p.item_id = i.id), 0) AS in_production')]);
+            foreach ($lines as $l) {
+                if (in_array((int) $l->id, $seen, true)) {
+                    continue;   // a BOM that contains itself
+                }
+                $nodes[] = [
+                    'index' => count($nodes), 'parent' => $parent, 'depth' => $depth, 'item_id' => (int) $l->id, 'uuid' => $l->uuid,
+                    'code' => $l->code, 'name' => $l->name, 'part_number' => $l->part_number, 'unit_code' => $l->unit_code,
+                    'quantity_per' => self::plain($l->quantity_per), 'stock' => self::plain($l->stock), 'in_production' => self::plain($l->in_production),
+                ];
+                $walk((int) $l->id, count($nodes) - 1, $depth + 1, [...$seen, (int) $l->id]);
+            }
+        };
+        $walk($itemId, null, 1, [$itemId]);
+
+        return $nodes;
+    }
+
+    /**
+     * Product WO plus the chosen sub-assembly WOs, linked as one set (same source / SO reference).
+     *
+     * @param array<int|string, mixed> $subs plan index => quantity (only the WOs to create)
+     * @return int id of the product WO
+     */
+    public function createSet(int $itemId, string $quantity, array $subs, ?string $dueDate, int $priority, ?string $instructions, int $userId,
+        string $source = 'manual', ?string $sourceRef = null): int
+    {
+        $rootId = $this->create($itemId, $quantity, $dueDate, $priority, $instructions, $userId, $source, $sourceRef);
+        if ($subs === []) {
+            return $rootId;
+        }
+        $plan = $this->plan($itemId);
+        $root = DB::table('prd_work_orders as w')->join('inv_items as i', 'i.id', '=', 'w.item_id')->where('w.id', $rootId)->first(['w.number', 'i.name']);
+        $created = [];   // plan index => WO id
+        foreach ($plan as $node) {
+            $qty = $subs[$node['index']] ?? null;
+            if ($qty === null || (float) $qty <= 0) {
+                continue;
+            }
+            if ($node['parent'] !== null && ! isset($created[$node['parent']])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['subs' => "{$node['name']}: create the WO of the part it goes into first."]);
+            }
+            $parentWo = $node['parent'] === null ? $rootId : $created[$node['parent']];
+            $parentNumber = (string) DB::table('prd_work_orders')->where('id', $parentWo)->value('number');
+            $note = trim(implode("\n", array_filter(["Sub-assembly for {$parentNumber}" . ($parentWo === $rootId ? " ({$root->name})" : ''), $instructions])));
+            $id = $this->create($node['item_id'], (string) $qty, $dueDate, $priority, $note, $userId, $source, $sourceRef);
+            DB::table('prd_work_orders')->where('id', $id)->update(['parent_wo_id' => $parentWo, 'set_id' => $rootId]);
+            $created[$node['index']] = $id;
+        }
+        if ($created !== []) {
+            DB::table('prd_work_orders')->where('id', $rootId)->update(['set_id' => $rootId]);
+            $numbers = DB::table('prd_work_orders')->whereIn('id', array_values($created))->orderBy('id')->pluck('number')->implode(', ');
+            $this->event($rootId, 'edited', $userId, "Sub-assembly WOs: {$numbers}");
+        }
+
+        return $rootId;
+    }
+
+    /**
+     * Validation rules + clean-up of the sub-assembly quantities sent from the planner.
+     *
+     * @return array<int, string> plan index => quantity
+     */
+    public static function cleanSubs(mixed $subs): array
+    {
+        $out = [];
+        foreach ((array) $subs as $index => $qty) {
+            if ($qty === null || $qty === '' || ! is_numeric($qty) || (float) $qty <= 0) {
+                continue;
+            }
+            if ((float) $qty > 99999999) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['subs' => 'Quantity too large.']);
+            }
+            $out[(int) $index] = (string) $qty;
+        }
+
+        return $out;
+    }
+
     public function event(int $woId, string $event, ?int $userId, ?string $note = null, ?string $quantity = null, ?int $stageId = null): void
     {
         DB::table('prd_wo_events')->insert([
@@ -153,8 +258,15 @@ final class WoService
             ]);
         $candidates = $this->candidates($lines->pluck('bom_item_id')->map(fn ($v) => (int) $v)->all());
         $remaining = (float) $wo->quantity - (float) $wo->started_quantity;
+        // parts made by a linked sub-assembly WO (e.g. the board)
+        $subWos = DB::table('prd_work_orders')->where('parent_wo_id', $wo->id)->where('status', '<>', 'cancelled')
+            ->get(['item_id', 'uuid', 'number', 'status', 'quantity', 'completed_quantity'])->groupBy('item_id');
 
-        return $lines->map(function ($l) use ($candidates, $remaining, $withPrice) {
+        return $lines->map(function ($l) use ($candidates, $remaining, $withPrice, $subWos) {
+            $l->sub_wos = ($subWos[$l->item_id] ?? collect())->map(fn ($w) => [
+                'uuid' => $w->uuid, 'number' => $w->number, 'status' => $w->status,
+                'quantity' => self::plain($w->quantity), 'completed' => self::plain($w->completed_quantity),
+            ])->values()->all();
             $l->thumb = $l->image_uuid ? route('inventory.files.show', [$l->image_uuid, 'thumb']) : null;
             $l->required = self::plain((float) $l->quantity_per * $remaining);
             $l->short = ! $l->is_skipped && (float) $l->stock < (float) $l->quantity_per * $remaining;

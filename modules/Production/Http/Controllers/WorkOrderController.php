@@ -78,12 +78,15 @@ final class WorkOrderController extends Controller
             ->orderByDesc('w.priority')->orderByRaw('w.due_date NULLS LAST')->orderByDesc('w.id')->limit(500)
             ->get([
                 'w.uuid', 'w.number', 'w.status', 'w.priority', 'w.quantity', 'w.started_quantity', 'w.completed_quantity', 'w.due_date',
-                'w.created_at', 'r.revision', 'st.name as stage', 'u.name as created_by',
+                'w.created_at', 'r.revision', 'st.name as stage', 'u.name as created_by', 'w.id', 'w.set_id', 'w.source_ref',
+                DB::raw('(SELECT pw.number FROM prd_work_orders pw WHERE pw.id = w.parent_wo_id) AS parent_number'),
                 'i.code', 'i.name', 'i.part_number',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
                 DB::raw('(SELECT count(*) FROM prd_wo_lines l WHERE l.wo_id = w.id AND NOT l.is_skipped
                            AND COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = l.item_id), 0)
-                               < l.quantity_per * (w.quantity - w.started_quantity)) AS short_lines'),
+                               < l.quantity_per * (w.quantity - w.started_quantity)
+                           -- made by a linked sub-assembly WO: not "missing"
+                           AND NOT EXISTS (SELECT 1 FROM prd_work_orders c WHERE c.parent_wo_id = w.id AND c.item_id = l.item_id AND c.status <> \'cancelled\')) AS short_lines'),
             ])->map(function ($r) {
                 $r->thumb = $r->image_uuid ? route('inventory.files.show', [$r->image_uuid, 'thumb']) : null;
                 foreach (['quantity', 'started_quantity', 'completed_quantity'] as $k) {
@@ -93,6 +96,9 @@ final class WorkOrderController extends Controller
 
                 return $r;
             });
+
+        // linked WOs (product + sub-assemblies) next to each other, the product WO first
+        $rows = $this->groupSets($rows->all());
 
         return Inertia::render('production/WorkOrders', [
             'filters' => ['status' => $status, 'q' => $f['q'] ?? '', 'priority' => $f['priority'] ?? '', 'from' => $f['from'] ?? '', 'to' => $f['to'] ?? ''],
@@ -110,13 +116,15 @@ final class WorkOrderController extends Controller
             'due_date' => ['nullable', 'date'],
             'priority' => ['required', Rule::in([0, 1, 2])],
             'instructions' => ['nullable', 'string', 'max:20000'],
+            'subs' => ['nullable', 'array', 'max:50'],
         ]);
         $product = DB::table('inv_items')->where('uuid', $data['item_uuid'])->whereNull('deleted_at')->first(['id', 'name', 'is_assembly']);
         abort_if($product === null, 404);
+        $subs = WoService::cleanSubs($data['subs'] ?? []);
 
-        $uuid = $this->guardWrite(function () use ($data, $product, $request): string {
+        $uuid = $this->guardWrite(function () use ($data, $product, $request, $subs): string {
             try {
-                $id = $this->wo->create((int) $product->id, (string) $data['quantity'], $data['due_date'] ?? null, (int) $data['priority'],
+                $id = $this->wo->createSet((int) $product->id, (string) $data['quantity'], $subs, $data['due_date'] ?? null, (int) $data['priority'],
                     $data['instructions'] ?? null, (int) $request->user()->id);
             } catch (ValidationException $e) {
                 throw ValidationException::withMessages(['item_uuid' => $e->errors()['general'][0] ?? 'No BOM.']);
@@ -125,7 +133,58 @@ final class WorkOrderController extends Controller
             return (string) DB::table('prd_work_orders')->where('id', $id)->value('uuid');
         });
 
-        return redirect()->route('production.wos.show', $uuid)->with('success', 'Work order created. Check the substitutes, then "Order parts".');
+        return redirect()->route('production.wos.show', $uuid)->with('success', $subs
+            ? 'Work orders created (product + sub-assemblies, linked). Check the substitutes, then "Order parts" in each.'
+            : 'Work order created. Check the substitutes, then "Order parts".');
+    }
+
+    /** Sub-assemblies (parts with their own BOM) of a product, for the quantities of linked WOs. */
+    public function plan(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $uuid = (string) $request->validate(['item' => ['required', 'uuid']])['item'];
+        $item = DB::table('inv_items')->where('uuid', $uuid)->whereNull('deleted_at')->first(['id']);
+        abort_if($item === null, 404);
+
+        return response()->json(['nodes' => $this->wo->plan((int) $item->id)]);
+    }
+
+    /**
+     * @param list<object> $rows
+     * @return list<object>
+     */
+    private function groupSets(array $rows): array
+    {
+        $bySet = [];
+        foreach ($rows as $r) {
+            if ($r->set_id) {
+                $bySet[(int) $r->set_id][] = $r;
+            }
+        }
+        $out = [];
+        $done = [];
+        foreach ($rows as $r) {
+            if (! $r->set_id) {
+                $out[] = $r;
+                continue;
+            }
+            $set = (int) $r->set_id;
+            if (isset($done[$set])) {
+                continue;
+            }
+            $done[$set] = true;
+            $members = $bySet[$set];
+            usort($members, fn ($a, $b) => [(int) $a->id !== $set, (int) $a->id] <=> [(int) $b->id !== $set, (int) $b->id]);
+            $n = count($members);
+            foreach ($members as $i => $m) {
+                $m->set_pos = $n === 1 ? 'single' : ($i === 0 ? 'first' : ($i === $n - 1 ? 'last' : 'middle'));
+                $out[] = $m;
+            }
+        }
+        foreach ($out as $r) {
+            unset($r->id);
+        }
+
+        return $out;
     }
 
     public function show(Request $request, string $uuid): Response
@@ -158,6 +217,16 @@ final class WorkOrderController extends Controller
                 'image' => $product->image_uuid ? route('inventory.files.show', [$product->image_uuid, 'large']) : null,
             ],
             'lines' => $this->wo->lines($wo, $user->can('inventory.price.view')),
+            // linked WOs: the product WO and its sub-assembly WOs
+            'set' => $wo->set_id ? DB::table('prd_work_orders as w')->join('inv_items as i', 'i.id', '=', 'w.item_id')
+                ->where('w.set_id', $wo->set_id)->orderByRaw('w.id <> ?', [$wo->set_id])->orderBy('w.id')
+                ->get(['w.uuid', 'w.number', 'w.status', 'w.quantity', 'w.completed_quantity', 'i.name', 'i.part_number',
+                    DB::raw('w.id = w.set_id AS is_top'), DB::raw('w.id = ' . (int) $wo->id . ' AS is_this'),
+                    DB::raw('w.parent_wo_id = ' . (int) $wo->id . ' AS is_child'), DB::raw('w.id = ' . (int) ($wo->parent_wo_id ?? 0) . ' AS is_parent')])
+                ->map(fn ($r) => tap($r, function () use ($r): void {
+                    $r->quantity = WoService::plain($r->quantity);
+                    $r->completed_quantity = WoService::plain($r->completed_quantity);
+                })) : [],
             'bomInstructions' => $bom->instructions,
             'bomFiles' => Attachments::list('prd_bom_files', 'bom_id', (int) $bom->id),
             'files' => Attachments::list('prd_wo_files', 'wo_id', (int) $wo->id),

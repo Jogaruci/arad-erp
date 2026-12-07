@@ -47,6 +47,20 @@ interface Line {
     required: string;
     short: boolean;
     candidates: Candidate[];
+    sub_wos: { uuid: string; number: string; status: string; quantity: string; completed: string }[];
+}
+interface SetWo {
+    uuid: string;
+    number: string;
+    status: string;
+    quantity: string;
+    completed_quantity: string;
+    name: string;
+    part_number: string | null;
+    is_top: boolean;
+    is_this: boolean;
+    is_child: boolean;
+    is_parent: boolean;
 }
 type FileRow = { uuid: string; name: string; mime: string; size: number };
 
@@ -83,6 +97,7 @@ const props = defineProps<{
         remaining: string;
         missing: { code: string; name: string; part_number: string | null; unit: string; needed: string; stock: string; missing: string }[];
     } | null;
+    set: SetWo[];
     can: {
         edit: boolean;
         serials: boolean;
@@ -200,6 +215,27 @@ const eventText: Record<string, string> = {
         <div class="space-y-3 px-4 py-4">
             <FlashMessage />
             <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><ProductionTabs /></div>
+
+            <!-- linked work orders: product + sub-assemblies -->
+            <div v-if="set.length > 1" class="rounded-xl border border-sky-300 bg-sky-50/60 px-3 py-2 text-sm dark:bg-sky-950/30">
+                <div class="mb-1 text-xs font-semibold uppercase tracking-wide text-sky-800 dark:text-sky-300">Linked work orders</div>
+                <div class="flex flex-wrap gap-x-5 gap-y-1">
+                    <component
+                        :is="w.is_this ? 'span' : Link"
+                        v-for="w in set"
+                        :key="w.uuid"
+                        :href="w.is_this ? undefined : route('production.wos.show', w.uuid)"
+                        :class="['inline-flex items-center gap-1', w.is_this ? 'font-semibold' : 'text-primary hover:underline']"
+                    >
+                        <span v-if="!w.is_top" class="text-muted-foreground">↳</span>
+                        <span class="font-mono text-xs">{{ w.number }}</span>
+                        {{ w.part_number || w.name }} × {{ w.quantity }}
+                        <span class="text-xs text-muted-foreground">
+                            ({{ statuses[w.status] }}{{ w.is_parent ? ' · uses this WO' : w.is_child ? ' · made for this WO' : '' }}{{ w.is_this ? ' · this WO' : '' }})
+                        </span>
+                    </component>
+                </div>
+            </div>
 
             <div class="flex flex-wrap items-start gap-4 rounded-xl border p-4">
                 <div class="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
@@ -388,7 +424,13 @@ const eventText: Record<string, string> = {
                             <td class="max-w-48 truncate px-3 py-1 text-xs" :title="l.designators ?? ''">{{ l.designators }}</td>
                             <td class="whitespace-nowrap px-3 py-1 text-right">{{ l.quantity_per }} <span class="text-xs text-muted-foreground">{{ l.unit_code }}</span></td>
                             <td class="whitespace-nowrap px-3 py-1 text-right font-medium">{{ fmt(Number(l.quantity_per) * qty) }}</td>
-                            <td :class="['whitespace-nowrap px-3 py-1 text-right', lineShort(l) ? 'font-semibold text-red-600' : '']">{{ chosen(l)?.stock ?? l.stock }}</td>
+                            <td :class="['whitespace-nowrap px-3 py-1 text-right', lineShort(l) ? 'font-semibold text-red-600' : '']">{{ chosen(l)?.stock ?? l.stock }}
+                                <div v-for="sw in l.sub_wos" :key="sw.uuid" class="text-[11px] font-normal">
+                                    <Link :href="route('production.wos.show', sw.uuid)" class="text-sky-700 hover:underline" @click.stop>
+                                        made by {{ sw.number }} ({{ sw.completed }}/{{ sw.quantity }})
+                                    </Link>
+                                </div>
+                            </td>
                             <td class="px-3 py-1 text-muted-foreground">{{ l.manufacturer }}</td>
                             <td class="px-3 py-1 text-center">
                                 <input

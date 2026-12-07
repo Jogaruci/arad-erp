@@ -4,6 +4,7 @@ import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
 import SerialSettings from '@/components/production/SerialSettings.vue';
+import WoPlanner from '@/components/production/WoPlanner.vue';
 import ItemPicker, { type PickedItem } from '@/components/production/ItemPicker.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -133,7 +134,7 @@ function toggleEol() {
 
 // --- new work order ---
 const woOpen = ref(false);
-const woForm = useForm({ item_uuid: props.product.uuid, quantity: '', due_date: '', priority: 0, instructions: '' });
+const woForm = useForm({ item_uuid: props.product.uuid, quantity: '', due_date: '', priority: 0, instructions: '', subs: {} as Record<number, string> });
 const createWo = () => woForm.post(route('production.wos.store'));
 
 const rows = computed(() => (editing.value ? form.lines : props.lines));
@@ -197,8 +198,17 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 </div>
             </div>
 
-            <form v-if="woOpen" class="grid gap-3 rounded-xl border border-primary/40 bg-accent/30 p-4 md:grid-cols-[1fr_1fr_1fr_auto]" @submit.prevent="createWo">
-                <label class="grid gap-1 text-sm">Quantity <input v-model="woForm.quantity" type="number" min="0" step="any" required class="h-9 rounded-md border border-input bg-background px-2" /></label>
+            <form v-if="woOpen" class="grid gap-3 rounded-xl border border-primary/40 bg-accent/30 p-4 md:grid-cols-[1fr_1fr_auto]" @submit.prevent="createWo">
+                <!-- quantity of the product and of the linked sub-assembly WOs -->
+                <WoPlanner
+                    v-model:quantity="woForm.quantity"
+                    v-model:subs="woForm.subs"
+                    class="md:col-span-3"
+                    :item-uuid="product.uuid"
+                    :product-name="product.part_number || product.name"
+                    unit=""
+                    quantity-editable
+                />
                 <label class="grid gap-1 text-sm">Due date (optional) <input v-model="woForm.due_date" type="date" class="h-9 rounded-md border border-input bg-background px-2" /></label>
                 <label class="grid gap-1 text-sm">
                     Priority
@@ -208,8 +218,10 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <option :value="2">Super urgent</option>
                     </select>
                 </label>
-                <div class="flex items-end"><Button type="submit" :disabled="woForm.processing">Create work order</Button></div>
-                <InputError class="md:col-span-4" :message="woForm.errors.item_uuid || woForm.errors.quantity" />
+                <div class="flex items-end"><Button type="submit" :disabled="woForm.processing || !Number(woForm.quantity)">
+                        {{ Object.keys(woForm.subs).length ? `Create ${Object.keys(woForm.subs).length + 1} work orders` : 'Create work order' }}
+                    </Button></div>
+                <InputError class="md:col-span-3" :message="woForm.errors.item_uuid || woForm.errors.quantity || (woForm.errors as Record<string, string>).subs" />
             </form>
 
             <div v-if="!bom" class="rounded-xl border px-3 py-8 text-center text-muted-foreground">This product has no BOM yet.</div>

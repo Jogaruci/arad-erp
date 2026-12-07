@@ -30,6 +30,10 @@ interface Row {
     part_number: string | null;
     thumb: string | null;
     short_lines: number;
+    set_id: number | null;
+    set_pos?: 'single' | 'first' | 'middle' | 'last';
+    parent_number: string | null;
+    source_ref: string | null;
 }
 
 const props = defineProps<{
@@ -62,6 +66,8 @@ function pick(i: PickedItem) {
 }
 const submit = () => form.post(route('production.wos.store'));
 
+const BRACKETS = ['border-sky-500', 'border-violet-500', 'border-emerald-500', 'border-orange-500', 'border-pink-500', 'border-teal-500'];
+const bracket = (setId: number) => BRACKETS[setId % BRACKETS.length];
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
 const statusClass: Record<string, string> = {
     draft: 'bg-muted text-foreground',
@@ -148,18 +154,27 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                             <th class="px-3 py-2">Status / stage</th>
                             <th class="px-3 py-2">Parts</th>
                             <th class="px-3 py-2">Created</th>
+                            <th class="w-3 p-0"></th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="r in rows" :key="r.uuid" class="cursor-pointer border-b hover:bg-muted/40" @click="router.visit(route('production.wos.show', r.uuid))">
+                        <tr
+                            v-for="r in rows"
+                            :key="r.uuid"
+                            :class="['cursor-pointer hover:bg-muted/40', r.set_id && r.set_pos !== 'last' && r.set_pos !== 'single' ? '' : 'border-b']"
+                            @click="router.visit(route('production.wos.show', r.uuid))"
+                        >
                             <td class="px-2 py-1">
                                 <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                 <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5">
+                                <span v-if="r.parent_number" class="mr-1 text-muted-foreground">↳</span>
                                 <span class="font-mono text-xs">{{ r.number }}</span>
                                 <span v-if="r.priority === 2" class="ml-1 rounded bg-red-600 px-1 text-[10px] font-semibold text-white">SUPER URGENT</span>
                                 <span v-else-if="r.priority === 1" class="ml-1 rounded bg-amber-500 px-1 text-[10px] font-semibold text-white">URGENT</span>
+                                <div v-if="r.parent_number" class="text-[11px] text-muted-foreground">sub-assembly for {{ r.parent_number }}</div>
+                                <div v-else-if="r.source_ref" class="text-[11px] text-muted-foreground">{{ r.source_ref }}</div>
                             </td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ r.name }}</div>
@@ -181,9 +196,22 @@ const overdue = (r: Row) => r.due_date && ['draft', 'parts_ordered', 'in_product
                                 <span v-else-if="['draft', 'parts_ordered'].includes(r.status)" class="text-xs text-primary">all in stock</span>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{{ date(r.created_at) }} · {{ r.created_by }}</td>
+                            <!-- bracket joining linked WOs (product + sub-assemblies) -->
+                            <td class="relative w-3 p-0">
+                                <div
+                                    v-if="r.set_id"
+                                    :class="[
+                                        'absolute right-1 w-2 border-r-4',
+                                        bracket(r.set_id),
+                                        r.set_pos === 'first' || r.set_pos === 'single' ? 'top-2 rounded-tr-md border-t-4' : 'top-0',
+                                        r.set_pos === 'last' || r.set_pos === 'single' ? 'bottom-2 rounded-br-md border-b-4' : 'bottom-0',
+                                    ]"
+                                    :title="r.parent_number ? `Linked with ${r.parent_number}` : 'Product WO with linked sub-assembly WOs'"
+                                ></div>
+                            </td>
                         </tr>
                         <tr v-if="!rows.length">
-                            <td colspan="8" class="px-3 py-8 text-center text-muted-foreground">No work orders.</td>
+                            <td colspan="9" class="px-3 py-8 text-center text-muted-foreground">No work orders.</td>
                         </tr>
                     </tbody>
                 </table>

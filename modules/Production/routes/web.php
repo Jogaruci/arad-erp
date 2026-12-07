@@ -37,6 +37,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
 
     Route::middleware('can:production.wo.view')->group(function (): void {
         Route::get('work-orders', [WorkOrderController::class, 'index'])->name('wos.index');
+        Route::get('work-orders/plan', [WorkOrderController::class, 'plan'])->name('wos.plan');   // sub-assemblies of a product
         Route::get('work-orders/{uuid}', [WorkOrderController::class, 'show'])->name('wos.show')->whereUuid('uuid');
         Route::get('work-orders/{uuid}/export', [BomImportController::class, 'exportWo'])->name('wos.export')->whereUuid('uuid');
         Route::put('work-orders/{uuid}', [WorkOrderController::class, 'update'])->name('wos.update')->whereUuid('uuid'); // checks create / execute

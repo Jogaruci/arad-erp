@@ -2,12 +2,14 @@
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
+import WoPlanner from '@/components/production/WoPlanner.vue';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ArrowRightLeft, CheckCircle2, ImageOff, Search, TriangleAlert } from 'lucide-vue-next';
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 interface Row {
     uuid: string;
@@ -63,10 +65,23 @@ function approve(r: Row) {
         router.post(route('production.sos.approve', r.uuid), { version: r.version, production_quantity: qty[r.uuid] }, { preserveScroll: true });
     }
 }
+// "Change to WO": product WO + optional linked WOs for sub-assemblies (e.g. the board)
+const converting = ref<Row | null>(null);
+const plan = reactive({ quantity: '', subs: {} as Record<number, string>, processing: false });
 function convert(r: Row) {
-    if (confirm(`Change ${r.number} to a work order for ${r.production_quantity} ${r.unit_code}?`)) {
-        router.post(route('production.sos.convert', r.uuid), { version: r.version }, { preserveScroll: true });
-    }
+    plan.quantity = r.production_quantity ?? r.quantity;
+    plan.subs = {};
+    converting.value = r;
+}
+function doConvert() {
+    const r = converting.value;
+    if (!r) return;
+    plan.processing = true;
+    router.post(
+        route('production.sos.convert', r.uuid),
+        { version: r.version, quantity: plan.quantity, subs: plan.subs },
+        { preserveScroll: true, onSuccess: () => (converting.value = null), onFinish: () => (plan.processing = false) },
+    );
 }
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
 const statusText: Record<string, string> = { sent: 'To approve', approved: 'Approved', converted: 'Work order', cancelled: 'Cancelled' };
@@ -170,5 +185,31 @@ const statusClass: Record<string, string> = {
                 </table>
             </div>
         </div>
+        <Dialog :open="!!converting" @update:open="(v: boolean) => !v && (converting = null)">
+            <DialogContent v-if="converting" class="sm:max-w-3xl">
+                <DialogHeader>
+                    <DialogTitle>Change {{ converting.number }} to work orders</DialogTitle>
+                    <DialogDescription>
+                        {{ converting.customer }} · {{ converting.part_number || converting.name }}. Sub-assemblies (parts with their own BOM) can get their own
+                        work order, linked to the product WO with the same SO reference.
+                    </DialogDescription>
+                </DialogHeader>
+                <WoPlanner
+                    v-model:quantity="plan.quantity"
+                    v-model:subs="plan.subs"
+                    :item-uuid="converting.item_uuid"
+                    :product-name="converting.part_number || converting.name"
+                    :unit="converting.unit_code"
+                    :quantity-editable="can.approve"
+                />
+                <InputError :message="errors.general || errors.subs || errors.quantity" />
+                <DialogFooter>
+                    <Button variant="ghost" @click="converting = null">Cancel</Button>
+                    <Button :disabled="plan.processing || !Number(plan.quantity)" @click="doConvert">
+                        <ArrowRightLeft /> {{ Object.keys(plan.subs).length ? `Create ${Object.keys(plan.subs).length + 1} work orders` : 'Create work order' }}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>

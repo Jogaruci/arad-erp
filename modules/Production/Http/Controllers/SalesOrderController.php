@@ -96,28 +96,43 @@ final class SalesOrderController extends Controller
     /** "Change to WO": a work order with the approved quantity; the SO leaves the list. */
     public function convert(Request $request, string $uuid): RedirectResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer']]);
+        $data = $request->validate([
+            'version' => ['required', 'integer'],
+            'subs' => ['nullable', 'array', 'max:50'],          // plan index => quantity of the sub-assembly WO
+            'quantity' => ['nullable', 'numeric', 'gt:0', 'max:99999999'],   // product quantity: only who approves may change it
+        ]);
+        $subs = WoService::cleanSubs($data['subs'] ?? []);
         $order = DB::table('sal_orders')->where('uuid', $uuid)->first();
         abort_if($order === null, 404);
+        $quantity = (string) ($order->production_quantity ?? $order->quantity);
+        if (isset($data['quantity']) && (float) $data['quantity'] !== (float) $quantity) {
+            if (! $request->user()->can('production.so.approve')) {
+                throw ValidationException::withMessages(['general' => 'Only the head of production can change the approved quantity.']);
+            }
+            $quantity = (string) $data['quantity'];
+        }
         if ($order->status !== 'approved') {
             throw ValidationException::withMessages(['general' => 'The head of production has to approve the quantity first.']);
         }
 
-        $woUuid = $this->guardWrite(function () use ($order, $data, $request): string {
+        $woUuid = $this->guardWrite(function () use ($order, $data, $request, $subs, $quantity): string {
             $locked = DB::table('sal_orders')->where('id', $order->id)->lockForUpdate()->first(['version', 'status']);
             if ((int) $locked->version !== (int) $data['version'] || $locked->status !== 'approved') {
                 throw ValidationException::withMessages(['general' => 'Someone else changed this sales order. Reload the page.']);
             }
             $note = trim(implode("\n", array_filter(["Sales order {$order->number}", $order->production_note])));
-            $woId = $this->wo->create((int) $order->item_id, (string) ($order->production_quantity ?? $order->quantity), $order->due_date,
+            $woId = $this->wo->createSet((int) $order->item_id, $quantity, $subs, $order->due_date,
                 (int) $order->priority, $note, (int) $request->user()->id, 'sales_order', $order->number);
             DB::table('sal_orders')->where('id', $order->id)->update([
+                'production_quantity' => $quantity,
                 'status' => 'converted', 'work_order_id' => $woId, 'converted_by' => $request->user()->id, 'converted_at' => now(), 'updated_at' => now(),
             ]);
 
             return (string) DB::table('prd_work_orders')->where('id', $woId)->value('uuid');
         });
 
-        return redirect()->route('production.wos.show', $woUuid)->with('success', "Work order created from {$order->number}. Check the substitutes, then \"Order parts\".");
+        return redirect()->route('production.wos.show', $woUuid)->with('success', $subs
+            ? "Work orders created from {$order->number}: product + sub-assemblies (linked). Check the substitutes, then \"Order parts\" in each."
+            : "Work order created from {$order->number}. Check the substitutes, then \"Order parts\".");
     }
 }
