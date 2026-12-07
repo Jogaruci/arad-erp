@@ -162,12 +162,26 @@ final class ItemAttributes
         }
 
         return match ($attr['data_type']) {
-            'quantity' => $value->value_num !== null ? SiValue::format((float) $value->value_num, (string) $attr['unit']) : $value->value_text,
+            'quantity' => $value->value_num !== null ? SiValue::format((float) $value->value_num, self::symbol($attr['unit'])) : $value->value_text,
             'option' => $value->option ?? $value->value_text,
             'boolean', 'tristate' => $value->value_bool ? 'Yes' : 'No',
             'date' => $value->value_date ? date((string) config('erp.date_format', 'd/m/Y'), strtotime((string) $value->value_date)) : null,
-            'decimal', 'integer' => rtrim(rtrim((string) $value->value_num, '0'), '.') . ($attr['unit'] ?? ''),
+            'decimal', 'integer' => $value->value_num === null ? $value->value_text
+                : (str_contains((string) $value->value_num, '.') ? rtrim(rtrim((string) $value->value_num, '0'), '.') : (string) $value->value_num) . self::symbol($attr['unit'] ?? ''),
             default => $value->value_text,
+        };
+    }
+
+    /** unit as a symbol: "Ohm" -> Ω, "deg C" -> °C, "u" -> µ */
+    public static function symbol(?string $unit): string
+    {
+        $u = trim((string) $unit);
+
+        return match (mb_strtolower($u)) {
+            'ohm', 'ohms', 'r' => 'Ω',
+            'degc', 'deg c', '°c', 'c°' => '°C',
+            'percent', 'pct' => '%',
+            default => $u,
         };
     }
 

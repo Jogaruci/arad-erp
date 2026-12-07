@@ -170,9 +170,10 @@ final class ItemController extends Controller
                 continue;
             }
             $id = (int) substr($col['key'], 2);
+            // the stored value; shown like everywhere else (with its unit: 10kΩ, 1%, 100nF) – see below
             $query->selectRaw(
-                '(SELECT COALESCE(o.value, v.value_text, CASE WHEN v.value_bool IS NULL THEN NULL WHEN v.value_bool THEN \'Yes\' ELSE \'No\' END, '
-                . "to_char(v.value_date, 'DD/MM/YYYY')) FROM inv_item_attribute_values v "
+                '(SELECT json_build_object(\'value_num\', v.value_num, \'value_text\', v.value_text, \'value_bool\', v.value_bool, '
+                . '\'value_date\', v.value_date, \'option_id\', v.option_id, \'option\', o.value) FROM inv_item_attribute_values v '
                 . 'LEFT JOIN inv_attribute_options o ON o.id = v.option_id '
                 . 'WHERE v.item_id = i.id AND v.attribute_id = ?) AS ' . $col['key'],
                 [$id]
@@ -193,8 +194,22 @@ final class ItemController extends Controller
             $query->orderBy('i.code_number');
         }
 
+        $attrDefs = DB::table('inv_attribute_definitions')
+            ->whereIn('id', array_map(fn ($c) => (int) substr($c['key'], 2), array_filter($columns, fn ($c) => $c['kind'] === 'attr')) ?: [0])
+            ->get(['id', 'data_type', 'unit'])->keyBy('id');
         $rows = $query->limit(self::PAGE_SIZE)->offset(($page - 1) * self::PAGE_SIZE)->get()
-            ->map(function ($row) {
+            ->map(function ($row) use ($attrDefs, $view) {
+                foreach ($attrDefs as $id => $d) {
+                    $key = 'a_' . $id;
+                    $value = $row->{$key} !== null ? (object) json_decode((string) $row->{$key}, true) : null;
+                    $attr = ['data_type' => $d->data_type, 'unit' => $d->unit];
+                    $row->{$key} = $value === null ? null : $this->values->display($attr, $value);
+                    if ($view === 'edit') {
+                        // what goes into the cell editor: as typed (10k), without the unit
+                        $form = $value === null ? '' : $this->values->formValue($attr, $value);
+                        $row->{$key . '__edit'} = $d->data_type === 'quantity' && $value !== null ? (string) ($value->value_text ?? $form) : (is_bool($form) ? ($form ? '1' : '0') : (string) $form);
+                    }
+                }
                 $uuid = $row->image_uuid ?? $row->default_image_uuid;
                 $row->thumb = $uuid ? route('inventory.files.show', [$uuid, 'thumb']) : null;
                 unset($row->image_uuid, $row->default_image_uuid);
@@ -506,7 +521,9 @@ final class ItemController extends Controller
                 DB::table('inv_items')->where('id', $item->id)->update(['updated_by' => $userId, 'updated_at' => now()]);
                 $this->refreshAutoName((int) $item->id, $schema);
             });
-            $display = $this->values->display($attr, $this->values->load((int) $item->id)[(int) $attr['id']] ?? null);
+            $stored = $this->values->load((int) $item->id)[(int) $attr['id']] ?? null;
+            $display = $this->values->display($attr, $stored);
+            $edit = $stored === null ? '' : ($attr['data_type'] === 'quantity' ? (string) ($stored->value_text ?? '') : $this->values->formValue($attr, $stored));
         } else {
             $field = ListLayouts::FIELDS[$key][1] ?? null;
             if ($field === null) {
@@ -568,6 +585,7 @@ final class ItemController extends Controller
         return response()->json([
             'value' => $display,                     // as shown in the list
             'raw' => isset($new) ? $new : null,      // stored value of an item field (id of a dictionary, code of a choice)
+            'edit' => isset($edit) ? (is_bool($edit) ? ($edit ? '1' : '0') : (string) $edit) : null,   // parameter as it goes into the cell editor
             'name' => DB::table('inv_items')->where('id', $item->id)->value('name'),
         ]);
     }

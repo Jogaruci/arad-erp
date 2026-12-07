@@ -262,6 +262,9 @@ function editValue(row: Row, col: Column): string {
         if (col.key === 'rohs' || col.key === 'lifecycle') return row[col.key] === 'unknown' ? '' : String(row[col.key] ?? '');
         return row[col.key] === null || row[col.key] === undefined ? '' : String(row[col.key]);
     }
+    // parameter as typed (10k), without the unit shown in the list (10kΩ)
+    const raw = row[`${col.key}__edit`];
+    if (raw !== undefined && raw !== null) return String(raw);
     const shown = cell(row, col.key);
     if (e.type === 'select') return e.options?.find((o) => o.label === shown)?.value ?? '';
     if (e.type === 'date' && shown) {
@@ -295,12 +298,13 @@ async function saveEdit(row: Row, col: Column, next = false) {
     ed.saving = true;
     ed.error = null;
     try {
-        const res = await sendJson<{ value: string | null; raw: string | number | null; name: string }>('PATCH', route('inventory.items.cell', row.uuid), {
+        const res = await sendJson<{ value: string | null; raw: string | number | null; edit: string | null; name: string }>('PATCH', route('inventory.items.cell', row.uuid), {
             key: col.key,
             value: ed.value,
         });
         if (col.kind === 'attr') {
             row[col.key] = res.value;
+            row[`${col.key}__edit`] = res.edit ?? '';
         } else if (col.edit?.field && col.edit.field !== col.key) {
             row[col.edit.field] = res.raw;
             row[col.key] = res.value;
