@@ -74,6 +74,7 @@ final class CoreServiceProvider extends ServiceProvider
             $this->commands([
                 SyncModulesCommand::class,
                 CreateSuperAdminCommand::class,
+                \App\Core\Console\ClearTestDataCommand::class,
             ]);
         }
     }
