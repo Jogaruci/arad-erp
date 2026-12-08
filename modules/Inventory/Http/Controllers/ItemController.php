@@ -74,6 +74,8 @@ final class ItemController extends Controller
             'sort' => ['nullable', Rule::in(['code', 'name'])],
             'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'counted' => ['nullable', Rule::in(['never', '30', '90', '180', '365'])],
+            'stock_from' => ['nullable', 'numeric', 'min:-999999999', 'max:999999999'],
+            'stock_to' => ['nullable', 'numeric', 'min:-999999999', 'max:999999999'],
             'view' => ['nullable', Rule::in(ListLayouts::VIEWS)],
         ]);
 
@@ -119,6 +121,22 @@ final class ItemController extends Controller
                     $sub->where('sc.counted_at', '>=', $since);
                 }
             });
+        }
+
+        // stock total from – to (both included; 0 – 0 = no stock). Items without any stock row count as 0.
+        $from = isset($f['stock_from']) && $f['stock_from'] !== '' ? (float) $f['stock_from'] : null;
+        $to = isset($f['stock_to']) && $f['stock_to'] !== '' ? (float) $f['stock_to'] : null;
+        if (($from !== null || $to !== null) && $request->user()->can('inventory.stock.view')) {
+            if ($from !== null && $to !== null && $from > $to) {
+                [$from, $to] = [$to, $from];
+            }
+            $stockSql = '(SELECT COALESCE(sum(sl.quantity), 0) FROM inv_stock_levels sl WHERE sl.item_id = i.id)';
+            if ($from !== null) {
+                $query->whereRaw("{$stockSql} >= ?", [$from]);
+            }
+            if ($to !== null) {
+                $query->whereRaw("{$stockSql} <= ?", [$to]);
+            }
         }
 
         $total = (clone $query)->count();

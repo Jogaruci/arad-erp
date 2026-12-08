@@ -32,6 +32,8 @@ interface Filters {
     inactive: boolean;
     sort: 'code' | 'name';
     counted: '' | 'never' | '30' | '90' | '180' | '365';
+    stockFrom: string; // '' = no limit; "0" is a valid value
+    stockTo: string;
 }
 interface Row {
     id: number;
@@ -74,7 +76,7 @@ const props = defineProps<{
 const { can } = usePermissions();
 const breadcrumbs = [{ title: 'Inventory', href: '/inventory' }];
 
-const emptyFilters = (): Filters => ({ q: '', manufacturer: null, category: null, package: null, inactive: false, sort: 'code', counted: '' });
+const emptyFilters = (): Filters => ({ q: '', manufacturer: null, category: null, package: null, inactive: false, sort: 'code', counted: '', stockFrom: '', stockTo: '' });
 
 // --- state: filters are remembered per section until "Reset" -------------------
 const stored = props.preferences;
@@ -82,6 +84,11 @@ const sectionId = ref<number | null>(
     stored?.section && props.sections.some((s) => s.id === stored.section) ? stored.section : (props.sections[0]?.id ?? null),
 );
 const filtersBySection = reactive<Record<string, Filters>>({});
+/** Stock range: keep only numbers (0 included), '' = no limit. */
+function stockValue(v: unknown): string {
+    const t = String(v ?? '').trim().replace(',', '.');
+    return t !== '' && Number.isFinite(Number(t)) ? t : '';
+}
 /** Saved filters may contain null values (empty fields): normalise them. */
 function restore(saved: Partial<Filters> | undefined): Filters {
     const f = emptyFilters();
@@ -94,6 +101,8 @@ function restore(saved: Partial<Filters> | undefined): Filters {
         inactive: !!saved.inactive,
         sort: saved.sort === 'name' ? 'name' : f.sort,
         counted: ['never', '30', '90', '180', '365'].includes(String(saved.counted ?? '')) ? (saved.counted as Filters['counted']) : '',
+        stockFrom: stockValue(saved.stockFrom),
+        stockTo: stockValue(saved.stockTo),
     };
 }
 for (const s of props.sections) {
@@ -104,7 +113,7 @@ const filters = computed<Filters>(() => filtersBySection[sectionId.value ?? 0] ?
 const sectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
 const activeFilterCount = computed(() => {
     const f = filters.value;
-    return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code', f.counted].filter(Boolean).length;
+    return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code', f.counted, f.stockFrom !== '' || f.stockTo !== ''].filter(Boolean).length;
 });
 
 // --- search ----------------------------------------------------------------------
@@ -139,6 +148,8 @@ async function search(append = false) {
                 inactive: f.inactive,
                 sort: f.sort,
                 counted: f.counted,
+                stock_from: can('inventory.stock.view') ? stockValue(f.stockFrom) : '',
+                stock_to: can('inventory.stock.view') ? stockValue(f.stockTo) : '',
                 view: view.value,
                 page: append ? page.value + 1 : 1,
             },
@@ -404,6 +415,27 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                     <option value="180">Not counted 180 d</option>
                     <option value="365">Not counted 1 year</option>
                 </select>
+                <div
+                    v-if="can('inventory.stock.view')"
+                    class="flex shrink-0 items-center gap-1 text-sm"
+                    title="Stock total from – to (both included). 0 – 0 = items with no stock."
+                >
+                    <span class="text-muted-foreground">Stock</span>
+                    <input v-model.trim="filters.stockFrom" type="text" inputmode="decimal" placeholder="from" :class="[toolbarSelectClass, 'w-16 text-right']" />
+                    <span class="text-muted-foreground">–</span>
+                    <input v-model.trim="filters.stockTo" type="text" inputmode="decimal" placeholder="to" :class="[toolbarSelectClass, 'w-16 text-right']" />
+                    <button
+                        type="button"
+                        :class="[
+                            'h-9 rounded-md border px-2 text-xs',
+                            filters.stockFrom === '0' && filters.stockTo === '0' ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
+                        ]"
+                        title="Only items with stock 0"
+                        @click="filters.stockFrom === '0' && filters.stockTo === '0' ? ((filters.stockFrom = ''), (filters.stockTo = '')) : ((filters.stockFrom = '0'), (filters.stockTo = '0'))"
+                    >
+                        0
+                    </button>
+                </div>
                 <select v-model="filters.sort" :class="[toolbarSelectClass, 'w-32']" title="Order">
                     <option value="code">As added</option>
                     <option value="name">A–Z</option>
