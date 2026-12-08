@@ -30,9 +30,11 @@ final class StockCountController extends Controller
         ]);
 
         $result = $this->guardWrite(function () use ($request, $item, $data): array {
-            // lock the stock rows of this item/warehouse so two people counting at once do not mix up
+            // lock the item row so two people counting at once do not mix up. (Not the stock rows: the app may only
+            // read inv_stock_levels – the movement trigger keeps it – and FOR UPDATE needs the UPDATE right.)
+            DB::table('inv_items')->where('id', $item->id)->lockForUpdate()->first(['id']);
             $levels = DB::table('inv_stock_levels')->where('item_id', $item->id)->where('warehouse_id', $data['warehouse_id'])
-                ->lockForUpdate()->get(['id', 'location_id', 'quantity']);
+                ->get(['id', 'location_id', 'quantity']);
             $system = (float) $levels->sum('quantity');
             $counted = (float) $data['counted_qty'];
             $diff = round($counted - $system, 4);
