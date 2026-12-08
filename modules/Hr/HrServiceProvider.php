@@ -29,7 +29,7 @@ final class HrServiceProvider extends ModuleServiceProvider
         $this->app->scoped(AttendanceService::class);
         $this->app->scoped(PayrollService::class);
 
-        // log in with the employee code: "EMP0012" → e-mail of the linked user account
+        // log in with the employee username or code ("ARAD066") instead of the e-mail of the linked user account
         $this->app->instance('erp.login.resolver', static function (string $login): ?string {
             try {
                 if (! Schema::hasTable('hr_employees')) {
@@ -37,7 +37,8 @@ final class HrServiceProvider extends ModuleServiceProvider
                 }
 
                 return DB::table('hr_employees as e')->join('users as u', 'u.id', '=', 'e.user_id')
-                    ->whereRaw('upper(e.code) = upper(?)', [trim($login)])->value('u.email');
+                    ->where(fn ($q) => $q->whereRaw('upper(e.username) = upper(?)', [trim($login)])->orWhereRaw('upper(e.code) = upper(?)', [trim($login)]))
+                    ->orderByRaw('upper(e.username) = upper(?) DESC', [trim($login)])->value('u.email');
             } catch (Throwable) {
                 return null;
             }

@@ -214,6 +214,7 @@ final class EmployeeController extends HrController
         $e = $this->employeeByUuid($uuid);
         $data = $request->validate(EmployeeFields::rules((int) $e->id) + ['version' => ['required', 'integer']]);
         $this->uniqueCode($data['code'] ?? null, (int) $e->id);
+        $this->uniqueUsername($data['username'] ?? null, (int) $e->id);
         if (($data['nfc_uid'] ?? null) && DB::table('hr_employees')->whereRaw('upper(nfc_uid) = upper(?)', [$data['nfc_uid']])->where('id', '<>', $e->id)->exists()) {
             throw ValidationException::withMessages(['nfc_uid' => 'This NFC card is already given to another employee.']);
         }
@@ -374,7 +375,7 @@ final class EmployeeController extends HrController
 
         $email = strtolower(trim((string) ($data['email'] ?? '') ?: ($e->email ?: ($e->personal_email ?: ''))));
         if ($email === '') {
-            $email = strtolower((string) preg_replace('/[^A-Za-z0-9._-]/', '', $e->code)) . '@employee.invalid';   // login with the employee code
+            $email = strtolower((string) preg_replace('/[^A-Za-z0-9._-]/', '', $e->username ?: $e->code)) . '@employee.invalid';   // login with the employee code
         }
         if (DB::table('users')->whereRaw('lower(email) = ?', [$email])->exists()) {
             throw ValidationException::withMessages(['email' => "A user with the e-mail {$email} exists – link that user instead."]);
@@ -387,7 +388,9 @@ final class EmployeeController extends HrController
         });
         $this->permissions->flush();
 
-        return back()->with('success', "Account created. Login: {$e->code}" . (str_ends_with($email, '@employee.invalid') ? '' : " or {$email}") . ($data['password'] ?? null ? '' : " · password: {$password} (shown only now – write it down)"));
+        $login = $e->username ?: $e->code;
+
+        return back()->with('success', "Account created. Login: {$login}" . (str_ends_with($email, '@employee.invalid') ? '' : " or {$email}") . ($data['password'] ?? null ? '' : " · password: {$password} (shown only now – write it down)"));
     }
 
     public function accountPassword(Request $request, string $uuid): RedirectResponse
@@ -442,6 +445,14 @@ final class EmployeeController extends HrController
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private function uniqueUsername(?string $username, ?int $exceptId): void
+    {
+        if ($username !== null && trim($username) !== '' && DB::table('hr_employees')->whereRaw('upper(username) = upper(?)', [trim($username)])
+            ->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->exists()) {
+            throw ValidationException::withMessages(['username' => 'This username is already used.']);
+        }
+    }
 
     private function uniqueCode(?string $code, ?int $exceptId): void
     {

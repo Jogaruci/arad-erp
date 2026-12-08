@@ -37,6 +37,9 @@ class HandleInertiaRequests extends Middleware
             foreach (app(ModuleRegistry::class)->navigation() as $item) {
                 // permission: one code, or a list = any of them
                 $needed = $item['permission'] === null ? [] : (array) $item['permission'];
+                if (! empty($item['super_admin']) && ! $user->is_super_admin) {
+                    continue;
+                }
                 if ($needed === [] || array_filter($needed, fn ($p) => isset($allowed[$p])) !== []) {
                     $navigation[] = $item;
                 }

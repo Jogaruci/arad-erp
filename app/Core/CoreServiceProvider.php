@@ -63,6 +63,9 @@ final class CoreServiceProvider extends ServiceProvider
 
         $this->loadRoutesFrom(__DIR__ . '/routes/web.php');
 
+        // system e-mail (Administration → E-mail) replaces MAIL_* of .env when switched on
+        $this->app->booted(fn () => \App\Core\Support\MailSettings::apply());
+
         Event::listen(Login::class, function (Login $event): void {
             DB::table('users')->where('id', $event->user->getAuthIdentifier())->update(['last_login_at' => now()]);
         });

@@ -15,7 +15,9 @@ final class EmployeeFields
     /** field => [label, type, column]. type: text | date | bool | gender | status | list:<table> | manager | secret */
     public const FIELDS = [
         'code' => ['Employee code', 'text', 'code'],
+        'username' => ['Username (login, instead of the e-mail)', 'text', 'username'],
         'first_name' => ['First name', 'text', 'first_name'],
+        'middle_name' => ['Middle name', 'text', 'middle_name'],
         'last_name' => ['Last name', 'text', 'last_name'],
         'status' => ['Status (active / inactive)', 'status', 'status'],
         'department' => ['Department', 'list:hr_departments', 'department_id'],
@@ -34,6 +36,8 @@ final class EmployeeFields
         'marital_status' => ['Marital status', 'text', 'marital_status'],
         'blood_group' => ['Blood group', 'text', 'blood_group'],
         'father_name' => ["Father's / spouse's name", 'text', 'father_name'],
+        'nationality' => ['Nationality', 'text', 'nationality'],
+        'passport_no' => ['Passport number', 'text', 'passport_no'],
         'phone' => ['Mobile', 'text', 'phone'],
         'alt_phone' => ['Other phone', 'text', 'alt_phone'],
         'email' => ['Work e-mail', 'email', 'email'],
@@ -47,6 +51,7 @@ final class EmployeeFields
         'aadhaar' => ['Aadhaar', 'secret', 'aadhaar_enc'],
         'bank_account' => ['Bank account number', 'secret', 'bank_account_enc'],
         'bank_name' => ['Bank name', 'text', 'bank_name'],
+        'bank_account_type' => ['Bank account type', 'text', 'bank_account_type'],
         'bank_ifsc' => ['IFSC', 'text', 'bank_ifsc'],
         'bank_branch' => ['Bank branch', 'text', 'bank_branch'],
         'uan' => ['UAN', 'text', 'uan'],
@@ -68,6 +73,7 @@ final class EmployeeFields
             $r[$f] = match (true) {
                 $f === 'first_name' => ['required', 'string', 'max:100'],
                 $f === 'code' => ['nullable', 'string', 'max:30', 'regex:/^[A-Za-z0-9._\/-]+$/'],
+                $f === 'username' => ['nullable', 'string', 'max:60', 'regex:/^[A-Za-z0-9._-]+$/'],
                 $type === 'date' => ['nullable', 'date'],
                 $type === 'bool' => ['boolean'],
                 $type === 'status' => ['required', Rule::in(['active', 'inactive'])],
@@ -134,12 +140,23 @@ final class EmployeeFields
 
     // ------------------------------------------------------------------ import
 
+    /** Import: several columns may go into one of these (joined with ", "); "newcustom" = one new extra field per column. */
+    public const MULTI = ['address_current', 'address_permanent', 'notes', 'newcustom'];
+
     /** Import: header text → field (also pay heads "Salary: BASIC"). */
     public static function guess(string $header, array $payHeads): ?string
     {
         $h = trim((string) preg_replace('/[^a-z0-9]+/', ' ', strtolower($header)));
         $aliases = [
             'code' => ['employee code', 'emp code', 'emp id', 'employee id', 'code', 'id', 'staff id', 'emp no', 'employee no'],
+            'username' => ['username', 'user name', 'login', 'login id', 'user id', 'userid'],
+            'middle_name' => ['middle name', 'middlename'],
+            'nationality' => ['nationality'],
+            'passport_no' => ['passport no', 'passport number', 'passport'],
+            'bank_account_type' => ['bank acc type', 'account type', 'bank account type'],
+            'address_permanent' => ['per add line1', 'per add line2', 'per add city', 'per add state', 'per add country', 'per add pincode', 'permanent address'],
+            'address_current' => ['local add line1', 'local add line2', 'local add city', 'local add state', 'local add country', 'local add pincode', 'current address', 'address', 'present address', 'correspondence address'],
+            'same_address' => ['same add', 'same address'],
             'first_name' => ['first name', 'name', 'employee name', 'full name', 'given name'],
             'last_name' => ['last name', 'surname', 'family name'],
             'status' => ['status', 'active'],
@@ -148,7 +165,7 @@ final class EmployeeFields
             'group' => ['group', 'team'],
             'experience_level' => ['experience level', 'level', 'grade', 'experience'],
             'employment_type' => ['employment type', 'type', 'employee type'],
-            'work_location' => ['work location', 'location', 'branch', 'site'],
+            'work_location' => ['work location', 'location', 'branch', 'site', 'loc code', 'location code'],
             'manager' => ['reports to', 'reporting manager', 'manager', 'reporting to', 'supervisor'],
             'join_date' => ['date of joining', 'joining date', 'doj', 'join date', 'joined'],
             'confirmation_date' => ['confirmation date', 'date of confirmation'],
@@ -163,18 +180,18 @@ final class EmployeeFields
             'alt_phone' => ['alternate phone', 'other phone', 'alternate mobile', 'alt phone'],
             'email' => ['work email', 'official email', 'email', 'e mail', 'email id', 'company email'],
             'personal_email' => ['personal email', 'personal e mail', 'private email'],
-            'address_current' => ['current address', 'address', 'present address', 'correspondence address'],
-            'address_permanent' => ['permanent address'],
             'emergency_name' => ['emergency contact', 'emergency contact name', 'emergency name'],
             'emergency_relation' => ['emergency relation', 'relation', 'emergency contact relation'],
             'emergency_phone' => ['emergency phone', 'emergency contact number', 'emergency number', 'emergency mobile'],
             'pan' => ['pan', 'pan no', 'pan number', 'pan card'],
-            'aadhaar' => ['aadhaar', 'aadhar', 'aadhaar no', 'aadhar no', 'aadhaar number', 'aadhar number', 'uid'],
-            'bank_account' => ['bank account', 'account no', 'account number', 'bank account no', 'bank account number', 'a c no'],
+
+            'aadhaar' => ['aadhaar', 'aadhar', 'aadhaar no', 'aadhar no', 'aadhaar number', 'aadhar number', 'uid', 'identification no'],
+            'bank_account' => ['bank account', 'account no', 'account number', 'bank account no', 'bank account number', 'a c no', 'bank acc no'],
             'bank_name' => ['bank name', 'bank'],
             'bank_ifsc' => ['ifsc', 'ifsc code', 'bank ifsc'],
             'bank_branch' => ['branch name', 'bank branch'],
             'uan' => ['uan', 'uan no', 'uan number'],
+            'newcustom' => ['leave policy', 'payroll policy'],
             'pf_number' => ['pf no', 'pf number', 'pf account', 'epf no'],
             'esi_number' => ['esi no', 'esi number', 'esic no', 'ip number'],
             'pf_enabled' => ['pf applicable', 'pf'],
@@ -224,6 +241,7 @@ final class EmployeeFields
                 $type === 'gender' => [match (strtolower(substr($v, 0, 1))) { 'm' => 'male', 'f' => 'female', default => 'other' }, null],
                 str_starts_with($type, 'list:') => [self::listId(substr($type, 5), $v, $createLists), null],
                 $type === 'secret' => [preg_replace('/\s+/', '', strtoupper($v)), null],
+                in_array($field, ['phone', 'alt_phone', 'emergency_phone'], true) => [strlen((string) preg_replace('/\D/', '', $v)) < 6 ? null : $v, null],   // "91" = only the country code
                 $type === 'email' => [filter_var($v, FILTER_VALIDATE_EMAIL) ? strtolower($v) : null, filter_var($v, FILTER_VALIDATE_EMAIL) ? null : "not an e-mail: {$v}"],
                 default => [$v, null],
             };

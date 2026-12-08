@@ -86,14 +86,14 @@ const kindLabel: Record<string, string> = { earning: 'Earnings', deduction: 'Ded
                     </Button>
                     <Button v-if="can.approve && run.status === 'locked'" variant="outline" @click="post('hr.payroll.reopen', {}, 'Open the month for changes again?')"><LockOpen /> Reopen</Button>
                     <Button v-if="can.approve && run.status === 'locked'" @click="post('hr.payroll.paid', {}, 'Mark the salaries of this month as paid (transferred)?')"><Banknote /> Mark paid</Button>
-                    <Button v-if="can.manage && !draft" variant="outline" :title="mailReady ? '' : 'E-mail is not configured on the server (MAIL_MAILER)'" @click="post('hr.payroll.email', {}, 'Send the payslips that were not sent yet by e-mail?')">
+                    <Button v-if="can.manage && !draft" variant="outline" :title="mailReady ? '' : 'E-mail is not set up (Administration → E-mail)'" @click="post('hr.payroll.email', {}, 'Send the payslips that were not sent yet by e-mail?')">
                         <Mail /> Send payslips
                     </Button>
                     <Button variant="outline" as-child><a :href="route('hr.payroll.export', run.uuid)"><Download /> Excel</a></Button>
                     <Button v-if="can.manage && draft" variant="ghost" @click="removeRun"><Trash2 /></Button>
                 </div>
             </div>
-            <p v-if="!mailReady && !draft" class="text-xs text-amber-700">E-mail is not set up on the server (MAIL_MAILER in .env) – payslips cannot be sent yet; PDFs can be downloaded.</p>
+            <p v-if="!mailReady && !draft" class="text-xs text-amber-700">E-mail is not set up yet (Administration → E-mail, Super Admin) – payslips cannot be sent yet; PDFs can be downloaded.</p>
 
             <div v-if="missing.length" class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
                 <div class="mb-1 flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200"><TriangleAlert class="size-4" /> Not in this payroll ({{ missing.length }})</div>

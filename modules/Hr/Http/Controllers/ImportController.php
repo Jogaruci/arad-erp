@@ -32,7 +32,9 @@ final class ImportController extends HrController
     public function show(): Response
     {
         return Inertia::render('hr/Import', [
+            'logins' => session()->get('hr.logins') ? route('hr.import.logins', session()->get('hr.logins')) : null,
             'fields' => $this->fieldList(),
+            'multi' => EmployeeFields::MULTI,
         ]);
     }
 
@@ -53,7 +55,7 @@ final class ImportController extends HrController
         $used = [];
         foreach ($table['header'] as $i => $h) {
             $g = EmployeeFields::guess($h, $heads);
-            if ($g !== null && ! isset($used[$g])) {
+            if ($g !== null && (! isset($used[$g]) || in_array($g, EmployeeFields::MULTI, true))) {
                 $map[$i] = $g;
                 $used[$g] = true;
             } else {
@@ -78,6 +80,7 @@ final class ImportController extends HrController
             'create_lists' => ['boolean'],
             'update_existing' => ['boolean'],
             'salary_from' => ['nullable', 'date'],
+            'create_accounts' => ['boolean'],
         ]);
         $path = self::DIR . "/{$d['token']}.json";
         abort_unless(Storage::disk('local')->exists($path), 422, 'The uploaded file expired – upload it again.');
@@ -85,7 +88,7 @@ final class ImportController extends HrController
         $fields = array_keys($this->fieldList());
         $map = [];
         foreach ($d['map'] as $i => $f) {
-            if ($f !== null && $f !== '' && in_array($f, $fields, true)) {
+            if ($f !== null && $f !== '' && (in_array($f, $fields, true) || $f === 'same_address')) {
                 $map[(int) $i] = $f;
             }
         }
@@ -94,17 +97,55 @@ final class ImportController extends HrController
         }
         $heads = DB::table('hr_pay_heads')->pluck('id', 'code')->all();
 
+        // "+ new extra field": one extra employee field per such column (HR → Settings → General)
+        $custom = (array) HrSettings::get('employee.custom_fields');
+        $customKeys = array_column($custom, 'key');
+        foreach ($map as $i => $f) {
+            if ($f !== 'newcustom') {
+                continue;
+            }
+            $label = trim((string) ($table['header'][$i] ?? '')) ?: 'Column ' . ($i + 1);
+            $key = trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower($label)), '_') ?: 'field_' . ($i + 1);
+            $key = preg_match('/^[a-z]/', $key) ? substr($key, 0, 30) : substr('f_' . $key, 0, 30);
+            if (! in_array($key, $customKeys, true)) {
+                $custom[] = ['key' => $key, 'label' => ucfirst(str_replace('_', ' ', $label)), 'type' => 'text', 'options' => []];
+                $customKeys[] = $key;
+            }
+            $map[$i] = 'custom:' . $key;
+        }
+        HrSettings::put('employee.custom_fields', array_values($custom), $this->userId($request));
+
         $stats = ['added' => 0, 'updated' => 0, 'skipped' => 0, 'salaries' => 0];
         $errors = [];
         $managers = [];
-        $this->guardWrite(function () use ($table, $map, $d, $heads, $request, &$stats, &$errors, &$managers): void {
+        $imported = [];
+        $this->guardWrite(function () use ($table, $map, $d, $heads, $request, &$stats, &$errors, &$managers, &$imported): void {
             foreach ($table['rows'] as $n => $row) {
                 $line = $n + 2;
                 $cols = [];
                 $salary = [];
+                $extra = [];
+                $joined = [];
+                $sameAddress = false;
                 $managerRef = null;
                 foreach ($map as $i => $field) {
                     $raw = (string) ($row[$i] ?? '');
+                    if (str_starts_with($field, 'custom:')) {
+                        if (trim($raw) !== '') {
+                            $extra[substr($field, 7)] = mb_substr(trim($raw), 0, 500);
+                        }
+                        continue;
+                    }
+                    if ($field === 'same_address') {
+                        $sameAddress = in_array(strtolower(trim($raw)), ['y', 'yes', '1', 'true'], true);
+                        continue;
+                    }
+                    if (in_array($field, EmployeeFields::MULTI, true)) {
+                        if (trim($raw) !== '') {
+                            $joined[$field][] = trim($raw);
+                        }
+                        continue;
+                    }
                     if (str_starts_with($field, 'salary:')) {
                         $v = str_replace([',', ' ', '₹'], '', $raw);
                         if ($v !== '' && is_numeric($v)) {
@@ -125,6 +166,21 @@ final class ImportController extends HrController
                         $cols[$col] = EmployeeFields::FIELDS[$field][1] === 'secret' ? Sensitive::encrypt((string) $v) : $v;
                     }
                 }
+                foreach ($joined as $field => $parts) {
+                    $cols[EmployeeFields::FIELDS[$field][2]] = implode(', ', array_unique($parts));
+                }
+                if ($sameAddress && empty($cols['address_current']) && ! empty($cols['address_permanent'])) {
+                    $cols['address_current'] = $cols['address_permanent'];
+                }
+                if ($extra) {
+                    $cols['custom'] = json_encode($extra, JSON_UNESCAPED_UNICODE);
+                }
+                if (! empty($cols['username'])
+                    && DB::table('hr_employees')->whereRaw('upper(username) = upper(?)', [$cols['username']])
+                        ->when(! empty($cols['code']), fn ($q) => $q->whereRaw('upper(code) <> upper(?)', [$cols['code']]))->exists()) {
+                    $errors[] = "Row {$line}: username {$cols['username']} is used by another employee – not set";
+                    unset($cols['username']);
+                }
                 if (! empty($d['split_name']) && isset($cols['first_name']) && ! isset($cols['last_name']) && str_contains(trim($cols['first_name']), ' ')) {
                     $parts = preg_split('/\s+/', trim($cols['first_name'])) ?: [];
                     $cols['last_name'] = array_pop($parts);
@@ -143,6 +199,10 @@ final class ImportController extends HrController
                     continue;
                 }
                 if ($existing) {
+                    if (isset($cols['custom'])) {
+                        $old = (array) json_decode((string) DB::table('hr_employees')->where('id', $existing->id)->value('custom'), true);
+                        $cols['custom'] = json_encode(array_merge($old, $extra), JSON_UNESCAPED_UNICODE);
+                    }
                     DB::table('hr_employees')->where('id', $existing->id)->update($cols);
                     $id = (int) $existing->id;
                     $stats['updated']++;
@@ -150,6 +210,7 @@ final class ImportController extends HrController
                     $id = (int) DB::table('hr_employees')->insertGetId($cols + ['created_by' => $this->userId($request)]);
                     $stats['added']++;
                 }
+                $imported[] = $id;
                 if ($managerRef) {
                     $managers[$id] = $managerRef;
                 }
@@ -178,18 +239,83 @@ final class ImportController extends HrController
         });
         Storage::disk('local')->delete($path);
 
+        // ERP accounts for the imported employees without one: login = username (or code) or e-mail, random password
+        $accounts = [];
+        if (! empty($d['create_accounts'])) {
+            $role = DB::table('roles')->where('code', 'employee')->value('id');
+            foreach (DB::table('hr_employees')->whereIn('id', $imported ?: [0])->whereNull('user_id')->where('status', 'active')->orderBy('name')->get() as $e) {
+                $email = $e->email && ! DB::table('users')->whereRaw('lower(email) = lower(?)', [$e->email])->exists() ? strtolower($e->email)
+                    : strtolower((string) preg_replace('/[^A-Za-z0-9._-]/', '', $e->username ?: $e->code)) . '@employee.invalid';
+                if (DB::table('users')->whereRaw('lower(email) = ?', [$email])->exists()) {
+                    $errors[] = "{$e->code}: account not created ({$email} exists)";
+                    continue;
+                }
+                $password = $this->password();
+                $this->guardWrite(function () use ($e, $email, $password, $role): void {
+                    $user = \App\Models\User::forceCreate(['name' => $e->name, 'email' => $email, 'password' => \Illuminate\Support\Facades\Hash::make($password),
+                        'email_verified_at' => now(), 'is_active' => true]);
+                    DB::table('hr_employees')->where('id', $e->id)->update(['user_id' => $user->id]);
+                    if ($role) {
+                        DB::table('user_role')->insertOrIgnore(['user_id' => $user->id, 'role_id' => $role]);
+                    }
+                });
+                $accounts[] = [$e->code, $e->name, $e->username ?: $e->code, str_ends_with($email, '@employee.invalid') ? '' : $email, $password];
+            }
+            app(\App\Core\Permissions\PermissionService::class)->flush();
+        }
+        $download = null;
+        if ($accounts) {
+            $token = (string) Str::uuid();
+            $x = new SimpleXlsx('Logins', [14, 30, 18, 32, 16]);
+            $x->row(['ERP logins – give each employee only his own line, then delete this file'], 'title');
+            $x->header(['Code', 'Name', 'Login (username)', 'or e-mail', 'Password']);
+            foreach ($accounts as $a) {
+                $x->row($a, 'cell');
+            }
+            $x->save(Storage::disk('local')->path(self::DIR . "/logins-{$token}.xlsx"));
+            session()->put('hr.logins', $token);
+            $download = route('hr.import.logins', $token);
+        }
+
         $msg = "Import done: {$stats['added']} added, {$stats['updated']} updated, {$stats['skipped']} skipped" . ($stats['salaries'] ? ", {$stats['salaries']} salaries" : '') . '.';
         if ($errors) {
             $msg .= ' Notes: ' . implode('; ', array_slice($errors, 0, 8)) . (count($errors) > 8 ? ' …' : '');
         }
 
-        return redirect()->route('hr.employees.index')->with($errors ? 'error' : 'success', $msg);
+        if ($accounts) {
+            $msg .= ' ' . count($accounts) . ' ERP account(s) created – download the logins and passwords on the Import page (once).';
+        }
+
+        return redirect()->route($download ? 'hr.import' : 'hr.employees.index')->with($errors ? 'error' : 'success', $msg);
+    }
+
+    /** The logins and passwords of the accounts just created – one download, then the file is deleted. */
+    public function logins(string $token): BinaryFileResponse
+    {
+        abort_unless(session()->get('hr.logins') === $token, 404);
+        $path = self::DIR . "/logins-{$token}.xlsx";
+        abort_unless(Storage::disk('local')->exists($path), 404);
+        session()->forget('hr.logins');
+
+        return response()->download(Storage::disk('local')->path($path), 'ERP_logins.xlsx')->deleteFileAfterSend();
+    }
+
+    private function password(): string
+    {
+        $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $p = '';
+        for ($i = 0; $i < 10; $i++) {
+            $p .= $chars[random_int(0, strlen($chars) - 1)];
+        }
+
+        return $p;
     }
 
     /** Empty template with all columns (also a sheet with the allowed values). */
     public function template(): BinaryFileResponse
     {
         $fields = $this->fieldList();
+        unset($fields['newcustom']);
         $x = new SimpleXlsx('Employees', array_fill(0, count($fields), 18));
         $x->header(array_values($fields));
         $x->row(array_map(fn ($f) => match ($f) {
@@ -210,9 +336,14 @@ final class ImportController extends HrController
         foreach (EmployeeFields::FIELDS as $f => [$label]) {
             $out[$f] = $label;
         }
+        $out['same_address'] = 'Current address = permanent address (Y / N)';
         foreach (DB::table('hr_pay_heads')->where('is_active', true)->whereIn('calc', ['fixed', 'percent'])->orderBy('sort')->get(['code', 'name']) as $h) {
             $out["salary:{$h->code}"] = "Salary: {$h->name} (monthly)";
         }
+        foreach ((array) HrSettings::get('employee.custom_fields') as $c) {
+            $out['custom:' . $c['key']] = 'Extra field: ' . $c['label'];
+        }
+        $out['newcustom'] = '+ New extra field (named like the column)';
 
         return $out;
     }

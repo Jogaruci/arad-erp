@@ -11,6 +11,9 @@ Route::get('dashboard', function (ModuleRegistry $modules, PermissionService $pe
     $user = auth()->user();
     foreach ($modules->navigation() as $item) {
         $needed = $item['permission'];
+        if (! empty($item['super_admin']) && ! $user->is_super_admin) {
+            continue;
+        }
         if ($needed === null || (is_array($needed) ? $permissions->allowsAny($user, $needed) : $permissions->allows($user, $needed))) {
             return redirect($item['href']);
         }

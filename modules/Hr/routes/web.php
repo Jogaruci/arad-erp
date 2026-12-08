@@ -64,6 +64,7 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::post('import/preview', [ImportController::class, 'preview'])->name('import.preview');
         Route::post('import', [ImportController::class, 'store'])->name('import.store');
         Route::get('import/template', [ImportController::class, 'template'])->name('import.template');
+        Route::get('import/logins/{token}', [ImportController::class, 'logins'])->name('import.logins')->whereUuid('token');
     });
     Route::put('employees/{uuid}/payslip-access', [EmployeeController::class, 'payslipAccess'])->name('employees.payslip-access')->whereUuid('uuid');
 

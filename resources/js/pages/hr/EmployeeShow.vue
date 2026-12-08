@@ -111,10 +111,10 @@ const empName = (id: number) => props.options.employees.find((x) => x.id === id)
 const active = (list: Opt[], current: number | null) => list.filter((o) => o.is_active || o.id === current);
 
 const sections: { title: string; fields: string[] }[] = [
-    { title: 'Personal', fields: ['first_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'blood_group', 'father_name'] },
+    { title: 'Personal', fields: ['first_name', 'middle_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'blood_group', 'father_name', 'nationality', 'passport_no'] },
     { title: 'Contact', fields: ['phone', 'alt_phone', 'email', 'personal_email', 'address_current', 'address_permanent', 'emergency_name', 'emergency_relation', 'emergency_phone'] },
-    { title: 'Job', fields: ['code', 'status', 'department', 'position', 'group', 'experience_level', 'employment_type', 'work_location', 'manager', 'join_date', 'confirmation_date', 'exit_date', 'exit_reason'] },
-    { title: 'Statutory and bank', fields: ['pan', 'aadhaar', 'uan', 'pf_number', 'esi_number', 'bank_name', 'bank_account', 'bank_ifsc', 'bank_branch'] },
+    { title: 'Job', fields: ['code', 'username', 'status', 'department', 'position', 'group', 'experience_level', 'employment_type', 'work_location', 'manager', 'join_date', 'confirmation_date', 'exit_date', 'exit_reason'] },
+    { title: 'Statutory and bank', fields: ['pan', 'aadhaar', 'uan', 'pf_number', 'esi_number', 'bank_name', 'bank_account', 'bank_account_type', 'bank_ifsc', 'bank_branch'] },
     { title: 'Payroll and attendance', fields: ['pf_enabled', 'esi_enabled', 'pt_enabled', 'attendance_required', 'nfc_uid', 'notes'] },
 ];
 const listOf: Record<string, Opt[]> = {
@@ -586,11 +586,11 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                 <div v-if="account" class="space-y-3 rounded-xl border p-4">
                     <div class="flex items-center gap-2">
                         <KeyRound class="size-5 text-green-600" />
-                        <h3 class="font-semibold">{{ account.generated_email ? `Login with the employee code ${e.code}` : account.email }}</h3>
+                        <h3 class="font-semibold">{{ account.generated_email ? `Login: ${e.username || e.code}` : account.email }}</h3>
                         <span :class="['rounded px-1.5 py-0.5 text-xs', account.is_active ? statusClass.active : statusClass.inactive]">{{ account.is_active ? 'active' : 'blocked' }}</span>
                     </div>
                     <p class="text-sm text-muted-foreground">
-                        The employee logs in with <b>{{ e.code }}</b><template v-if="!account.generated_email"> or <b>{{ account.email }}</b></template> and sees "My HR". Roles:
+                        The employee logs in with <b>{{ e.username || e.code }}</b><template v-if="!account.generated_email"> or <b>{{ account.email }}</b></template> and sees "My HR". Roles:
                         {{ account.roles.join(', ') || 'none' }}. Last login: {{ dateTime(account.last_login_at) }}. Other ERP rights are given in Administration → Users.
                     </p>
                     <label class="flex items-center gap-2 text-sm">
@@ -610,7 +610,7 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                     </div>
                     <template v-if="accountForm.mode === 'create'">
                         <label class="block text-sm"
-                            >E-mail (optional – without it the employee logs in with the code {{ e.code }})
+                            >E-mail (optional – without it the employee logs in with {{ e.username || e.code }})
                             <input v-model="accountForm.email" type="email" :placeholder="e.email || e.personal_email || ''" class="mt-1 h-9 w-full rounded-md border px-2" />
                         </label>
                         <label class="block text-sm"

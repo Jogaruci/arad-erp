@@ -3,6 +3,7 @@
 use App\Core\Http\Controllers\ApiTokenController;
 use App\Core\Http\Controllers\CompanyController;
 use App\Core\Http\Controllers\CurrencyRateController;
+use App\Core\Http\Controllers\MailSettingsController;
 use App\Core\Http\Controllers\RoleController;
 use App\Core\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +31,12 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
         Route::post('api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::post('api-tokens/{id}/revoke', [ApiTokenController::class, 'revoke'])->name('api-tokens.revoke')->whereNumber('id');
     });
+
+    // system e-mail: Super Admin only (checked in the controller)
+    Route::get('mail', [MailSettingsController::class, 'edit'])->name('mail.edit');
+    Route::put('mail', [MailSettingsController::class, 'update'])->name('mail.update');
+    Route::post('mail/test-smtp', [MailSettingsController::class, 'testSmtp'])->name('mail.test-smtp')->middleware('throttle:10,1');
+    Route::post('mail/test-imap', [MailSettingsController::class, 'testImap'])->name('mail.test-imap')->middleware('throttle:10,1');
 
     Route::delete('roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy')->whereNumber('role')->middleware('can:core.role.manage');
 });

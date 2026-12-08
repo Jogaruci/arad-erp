@@ -89,6 +89,7 @@ final class ModuleRegistry
                     'href' => (string) $item['href'],
                     'icon' => (string) ($item['icon'] ?? 'Circle'),
                     'permission' => $item['permission'] ?? null,
+                    'super_admin' => (bool) ($item['super_admin'] ?? false),   // shown only to a Super Admin
                     'group' => (string) ($item['group'] ?? 'Modules'),
                     'module' => $code,
                 ];
