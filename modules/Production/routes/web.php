@@ -2,6 +2,8 @@
 
 use App\Core\Http\Middleware\AuthenticateApiToken;
 use Illuminate\Support\Facades\Route;
+use Modules\Production\Http\Middleware\LogAsterApi;
+use Modules\Production\Http\Controllers\AsterLogController;
 use Modules\Production\Http\Controllers\BomController;
 use Modules\Production\Http\Controllers\BomImportController;
 use Modules\Production\Http\Controllers\Api\SerialApiController;
@@ -67,6 +69,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     Route::post('sales-orders/{uuid}/convert', [SalesOrderController::class, 'convert'])->name('sos.convert')->whereUuid('uuid')->middleware('can:production.so.convert');
 
     // serial numbers
+    Route::get('aster-data', [AsterLogController::class, 'index'])->name('aster.index')->middleware('can:production.aster.view');
     Route::get('serials', [SerialController::class, 'index'])->name('serials.index')->middleware('can:production.serial.view');
     Route::get('work-orders/{uuid}/serials', [SerialController::class, 'woIndex'])->name('wos.serials')->whereUuid('uuid')->middleware('can:production.wo.view');
     Route::middleware('can:production.serial.manage')->group(function (): void {
@@ -84,7 +87,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
 });
 
 // API v1 for other systems (Aster Data): token with the ability "serials.write", no session
-Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::class . ':serials.write', 'throttle:120,1'])->group(function (): void {
+Route::prefix('api/v1')->name('api.v1.')->middleware([LogAsterApi::class, AuthenticateApiToken::class . ':serials.write', 'throttle:120,1'])->group(function (): void {
     // heartbeat: Aster Data calls it every minute -> "ASTER DATA" dot green in the ERP
     Route::get('ping', fn () => response()->json(['status' => 'ok', 'time' => now()->toIso8601String()]))->name('ping');
     Route::get('work-orders/active', [SerialApiController::class, 'active'])->name('work-orders.active');

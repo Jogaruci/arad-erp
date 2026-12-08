@@ -25,6 +25,7 @@ return [
         'production.so.convert' => ['Change approved sales orders to work orders'],
         'production.serial.view' => ['Search serial numbers and their history'],
         'production.serial.manage' => ['Enter / remove serial numbers of work orders'],
+        'production.aster.view' => ['Aster Data log: work orders sent to Aster Data and the API calls'],
     ],
 
     'navigation' => [
@@ -38,7 +39,7 @@ return [
             'permissions' => [
                 'production.bom.view', 'production.bom.edit', 'production.wo.view', 'production.wo.create', 'production.wo.execute',
                 'production.wo.cancel', 'production.settings.manage', 'production.so.view', 'production.so.approve', 'production.so.convert',
-                'production.serial.view', 'production.serial.manage',
+                'production.serial.view', 'production.serial.manage', 'production.aster.view',
                 'inventory.item.view', 'inventory.stock.view', 'purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm',
             ],
         ],

@@ -30,7 +30,7 @@ final class ClearTestDataCommand extends Command
     /** in deleting order (children first) */
     private const TABLES = [
         'sal_delivery_serials', 'sal_return_lines', 'sal_returns', 'prd_serials', 'sal_delivery_lines', 'sal_deliveries', 'sal_orders',
-        'prd_wo_files', 'prd_wo_events', 'prd_wo_lines', 'prd_work_orders',
+        'prd_aster_log', 'prd_wo_files', 'prd_wo_events', 'prd_wo_lines', 'prd_work_orders',
         'pur_invoice_files', 'pur_invoice_payments', 'pur_invoice_lines', 'pur_invoices',
         'pur_return_lines', 'pur_returns', 'pur_receipt_lines', 'pur_receipts',
         'pur_po_events', 'pur_po_lines', 'pur_pos', 'pur_rfq_lines', 'pur_rfqs', 'pur_requests',

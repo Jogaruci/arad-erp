@@ -93,6 +93,56 @@ final class AsterWorkOrders
         return ['active' => false, 'main' => null];
     }
 
+    /**
+     * Open work orders that are NOT given to Aster Data now, with the reason (for the Aster Data log page).
+     *
+     * @param list<array<string, mixed>> $active result of active()
+     * @return list<array<string, mixed>>
+     */
+    public function notSent(array $active): array
+    {
+        $sent = [];
+        foreach ($active as $e) {
+            $sent[$e['number']] = true;
+            foreach ($e['sub_assemblies'] as $sub) {
+                $sent[$sub['number']] = true;
+            }
+        }
+        $rows = DB::table('prd_work_orders as w')
+            ->join('inv_items as i', 'i.id', '=', 'w.item_id')
+            ->leftJoin('prd_boms as b', 'b.item_id', '=', 'w.item_id')
+            ->leftJoin('prd_work_orders as t', 't.id', '=', 'w.set_id')
+            ->leftJoin('prd_boms as tb', 'tb.item_id', '=', 't.item_id')
+            ->whereIn('w.status', ['draft', 'parts_ordered', 'in_production'])
+            ->orderByDesc('w.id')->limit(300)
+            ->get(['w.uuid', 'w.id', 'w.number', 'w.status', 'w.set_id', 'i.part_number', 'i.name', 'i.uuid as item_uuid',
+                DB::raw('COALESCE(b.aster_send, false) AS sends'), DB::raw('COALESCE(tb.aster_send, false) AS top_sends'), 't.number as top_number']);
+
+        $out = [];
+        foreach ($rows as $r) {
+            if (isset($sent[$r->number])) {
+                continue;
+            }
+            $isSub = $r->set_id !== null && (int) $r->set_id !== (int) $r->id;
+            if (! $r->sends) {
+                if ($r->status !== 'in_production') {
+                    continue;   // not started and not ticked: nothing to explain
+                }
+                $reason = $isSub && $r->top_sends
+                    ? "Sub-assembly of {$r->top_number}: its BOM has \"Aster Data send enable\" off, so it is not listed inside the main WO."
+                    : 'BOM of this product has "Aster Data send enable" off.';
+            } elseif ($isSub && $r->top_sends) {
+                $reason = "Sent inside the main WO {$r->top_number} once that set is started.";
+            } else {
+                $reason = 'Not started yet (status ' . $r->status . '). It is sent when production starts.';
+            }
+            $out[] = ['uuid' => $r->uuid, 'number' => $r->number, 'status' => $r->status, 'part_number' => $r->part_number,
+                'name' => $r->name, 'item_uuid' => $r->item_uuid, 'enabled' => (bool) $r->sends, 'reason' => $reason];
+        }
+
+        return $out;
+    }
+
     private function number(?int $id): ?string
     {
         return $id ? DB::table('prd_work_orders')->where('id', $id)->value('number') : null;
