@@ -1,0 +1,1 @@
+ALTER TABLE prd_boms DROP COLUMN IF EXISTS aster_send;

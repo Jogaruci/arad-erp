@@ -9,12 +9,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Production\Services\AsterWorkOrders;
 use Modules\Production\Services\SerialService;
 use Throwable;
 
 /**
  * API v1 for Aster Data (token ability "serials.write").
  *
+ *   GET  /api/v1/work-orders/active                  started, unfinished WOs of products with "Aster Data send enable"
  *   GET  /api/v1/work-orders?number=WO/26-27/0001   work order, product, serial format, how many numbers it has
  *   POST /api/v1/serials                            numbers of a work order with extra data (MAC, IMEI, ...)
  *   GET  /api/v1/serials/{serial}                   one number (to check)
@@ -25,6 +27,13 @@ final class SerialApiController extends Controller
 {
     public function __construct(private readonly SerialService $serials)
     {
+    }
+
+    public function active(AsterWorkOrders $aster): JsonResponse
+    {
+        $list = $aster->active();
+
+        return response()->json(['time' => now()->toIso8601String(), 'count' => count($list), 'work_orders' => $list]);
     }
 
     public function workOrder(Request $request): JsonResponse

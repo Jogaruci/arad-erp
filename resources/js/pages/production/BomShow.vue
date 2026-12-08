@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, X } from 'lucide-vue-next';
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, RadioTower, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -55,7 +55,7 @@ const props = defineProps<{
         image: string | null;
         serial: { tracking: boolean; source: string; prefix: string | null; digits: number | null; count: number };
     };
-    bom: { uuid: string; is_eol: boolean; instructions: string | null; version: number; requires_rnd_approval: boolean } | null;
+    bom: { uuid: string; is_eol: boolean; instructions: string | null; version: number; requires_rnd_approval: boolean; aster_send: boolean } | null;
     revisions: Revision[];
     revisionId: number;
     lines: Line[];
@@ -142,6 +142,10 @@ function toggleRnd(e: Event) {
     }
     router.put(route('rnd.flag', props.bom!.uuid), { requires: on }, { preserveScroll: true });
 }
+function toggleAster(e: Event) {
+    const on = (e.target as HTMLInputElement).checked;
+    router.put(route('production.boms.aster', props.bom!.uuid), { send: on }, { preserveScroll: true });
+}
 const woOpen = ref(false);
 const woForm = useForm({ item_uuid: props.product.uuid, quantity: '', due_date: '', priority: 0, instructions: '', subs: {} as Record<number, string> });
 const createWo = () => woForm.post(route('production.wos.store'));
@@ -180,6 +184,10 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                             @change="toggleRnd"
                         />
                         <FlaskConical class="size-4 text-[#57ace9]" /> Requires R &amp; D approval before production
+                    </label>
+                    <label v-if="bom && (can.edit || bom.aster_send)" class="ml-4 inline-flex cursor-pointer items-center gap-2 text-sm" title="Work orders of this product are sent to Aster Data while in production">
+                        <input type="checkbox" class="size-4 accent-green-600" :checked="bom.aster_send" :disabled="!can.edit" @change="toggleAster" />
+                        <RadioTower class="size-4 text-green-600" /> Aster Data send enable
                     </label>
                     <div class="text-sm text-muted-foreground"><span class="font-mono">{{ product.code }}</span> · {{ product.part_number || 'no part number' }}<CopyText :text="product.part_number" /> · {{ product.category }}</div>
                     <div v-if="revisions.length" class="flex flex-wrap items-center gap-1 pt-2 text-sm">

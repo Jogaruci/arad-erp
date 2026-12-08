@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Production\Services\ProductionStock;
+use Modules\Production\Services\AsterWorkOrders;
 use Modules\Production\Services\WoService;
 
 /**
@@ -219,6 +220,7 @@ final class WorkOrderController extends Controller
             'lines' => $this->wo->lines($wo, $user->can('inventory.price.view')),
             // linked WOs: the product WO and its sub-assembly WOs
             'rnd' => $this->wo->rnd($wo),
+            'aster' => app(AsterWorkOrders::class)->badge((int) $wo->id, (string) $wo->number),
             'set' => $wo->set_id ? DB::table('prd_work_orders as w')->join('inv_items as i', 'i.id', '=', 'w.item_id')
                 ->where('w.set_id', $wo->set_id)->orderByRaw('w.id <> ?', [$wo->set_id])->orderBy('w.id')
                 ->get(['w.uuid', 'w.number', 'w.status', 'w.quantity', 'w.completed_quantity', 'i.name', 'i.part_number',

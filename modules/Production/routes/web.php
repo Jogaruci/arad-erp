@@ -28,6 +28,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
     Route::middleware('can:production.bom.edit')->group(function (): void {
         Route::post('boms/{uuid}', [BomController::class, 'store'])->name('boms.store')->whereUuid('uuid');
         Route::put('boms/{uuid}', [BomController::class, 'update'])->name('boms.update')->whereUuid('uuid');
+        Route::put('boms/{uuid}/aster-send', [BomController::class, 'asterSend'])->name('boms.aster')->whereUuid('uuid');
         Route::put('boms/{uuid}/revisions/{revision}', [BomController::class, 'saveLines'])->name('boms.lines')->whereUuid('uuid')->whereNumber('revision');
         Route::post('boms/{uuid}/revisions/{revision}/copy', [BomController::class, 'newRevision'])->name('boms.revision')->whereUuid('uuid')->whereNumber('revision');
         Route::post('boms/{uuid}/revisions/{revision}/current', [BomController::class, 'setCurrent'])->name('boms.current')->whereUuid('uuid')->whereNumber('revision');
@@ -86,6 +87,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
 Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::class . ':serials.write', 'throttle:120,1'])->group(function (): void {
     // heartbeat: Aster Data calls it every minute -> "ASTER DATA" dot green in the ERP
     Route::get('ping', fn () => response()->json(['status' => 'ok', 'time' => now()->toIso8601String()]))->name('ping');
+    Route::get('work-orders/active', [SerialApiController::class, 'active'])->name('work-orders.active');
     Route::get('work-orders', [SerialApiController::class, 'workOrder'])->name('work-orders.show');
     Route::post('serials', [SerialApiController::class, 'store'])->name('serials.store');
     Route::get('serials/{serial}', [SerialApiController::class, 'show'])->name('serials.show')->where('serial', '[A-Za-z0-9\\-_.\\/]+');

@@ -7,6 +7,7 @@ Status: 08/12/2026 · API version: v1 · Audience: the developer (human or AI) w
 - **Aster Data** is the local production test system. It knows each finished unit's serial number (PID) and its test data (IMEI, MAC addresses, firmware…).
 - **ARAD ERP** is a web application (Laravel, HTTPS). It stores the serial numbers per **work order (WO)**.
 - Aster Data has **no static IP**. It is always the **client**: it calls the ERP. The ERP never calls Aster Data.
+- The client asks the ERP which work orders are running now (`GET /api/v1/work-orders/active`, every 60 s). This list is how "the ERP sends the WO number and status" to Aster Data.
 - The client sends batches of serial numbers with their data to `POST /api/v1/serials`.
 - Sending the same serial again to the same WO is **idempotent**: no duplicate is made, only the data is updated. Retrying is always safe.
 - Responses are JSON. HTTP `200` means everything was accepted. `207` means it was partly accepted, with a per-serial `errors` list. `4xx`/`5xx` means the whole request failed.
@@ -37,7 +38,87 @@ The ERP shows a small **"ASTER DATA"** dot to all users. The dot is green if Ast
 
 **200 OK** `{"status": "ok", "time": "2026-12-08T13:40:00+05:30"}`. 401/403 as in section 3 mean the token is wrong, so the dot stays grey.
 
-### 2.1 `GET /api/v1/work-orders?number={WO number}` – check a work order
+### 2.1 `GET /api/v1/work-orders/active` – work orders running now (call every 60 s)
+
+Returns every work order that Aster Data should know about **now**. Because Aster Data has no static IP, the ERP cannot push; Aster Data pulls this list. Poll it every 60 s (it also counts as the heartbeat, so a separate `ping` is then optional).
+
+**Which WOs are in the list (decided by the ERP):**
+1. Only products whose BOM has **"Aster Data send enable"** ticked (set in ERP: Production → BOM → product page).
+2. Only WOs that are **started and not finished**: status `in_production`. A WO appears when production starts and disappears when it is closed (`done`) or `cancelled`.
+3. **Linked WOs** (a product WO plus the WOs of its sub-assemblies, e.g. the PCB board): only the **main (top) WO** is an entry in the list. The sub-assembly WOs are never separate entries. A sub-assembly is listed inside the main entry, in `sub_assemblies`, **only if its own BOM also has "Aster Data send enable" ticked**. The set counts as started as soon as the main WO or one of those listed sub-assembly WOs is `in_production` (the board is usually made first), so the main entry may itself still have status `parts_ordered`.
+4. A ticked sub-assembly whose main product is **not** ticked is sent as a normal entry of its own.
+
+**200 OK**
+```json
+{
+  "time": "2026-12-08T14:30:00+05:30",
+  "count": 2,
+  "work_orders": [
+    {
+      "number": "WO/26-27/0012",
+      "status": "parts_ordered",
+      "quantity": 200,
+      "started_quantity": 0,
+      "completed_quantity": 0,
+      "due_date": "2026-12-20",
+      "priority": 1,
+      "started_at": null,
+      "serials_skipped": false,
+      "serials_count": 0,
+      "product": {
+        "code": "ARAD-00001234", "part_number": "AG-221-LT4-IN", "name": "Gateway AG-221 LTE",
+        "serial_tracking": true, "serial_source": "aster", "serial_prefix": "AG-221-LT4-IN-", "serial_digits": 10
+      },
+      "sub_assemblies": [
+        {
+          "number": "WO/26-27/0013",
+          "status": "in_production",
+          "quantity": 200,
+          "started_quantity": 200,
+          "completed_quantity": 0,
+          "due_date": "2026-12-15",
+          "priority": 1,
+          "started_at": "2026-12-08T09:12:00+05:30",
+          "serials_skipped": false,
+          "serials_count": 57,
+          "product": {
+            "code": "ARAD-00001200", "part_number": "PCB-AG-221-MAIN", "name": "AG-221 main board",
+            "serial_tracking": true, "serial_source": "aster", "serial_prefix": null, "serial_digits": null
+          },
+          "parent_work_order": "WO/26-27/0012"
+        }
+      ]
+    },
+    {
+      "number": "WO/26-27/0015",
+      "status": "in_production",
+      "quantity": 50, "started_quantity": 50, "completed_quantity": 10,
+      "due_date": null, "priority": 0, "started_at": "2026-12-07T11:00:00+05:30",
+      "serials_skipped": false, "serials_count": 10,
+      "product": { "code": "ARAD-00001300", "part_number": "AG-110-IN", "name": "Gateway AG-110",
+        "serial_tracking": true, "serial_source": "aster", "serial_prefix": "AG-110-IN-", "serial_digits": 10 },
+      "sub_assemblies": []
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `work_orders` | Main entries, oldest first. Empty array = nothing to test now. |
+| `status` | Main entry: `in_production`, or `draft` / `parts_ordered` when only a sub-assembly has started. Sub-assembly: `draft`, `parts_ordered` or `in_production` (a finished or cancelled sub-assembly is left out). |
+| `priority` | `0` normal, `1` urgent, `2` super urgent. |
+| `started_at` | When production of this WO started (ISO 8601), `null` if not yet. |
+| `sub_assemblies[]` | Same fields as a main entry plus `parent_work_order` (the WO that uses this sub-assembly; for deeper levels it may be another sub-assembly). |
+| other fields | As in 2.2. |
+
+**How the client uses it:**
+- Keep the last list. A WO **new** in the list = production started → offer it to the operators / test stations. A WO **gone** from the list = finished or cancelled → stop testing for it (serials already sent stay in the ERP).
+- Compare `status` with the previous poll to see changes.
+- Send serials with `POST /serials` using the number of the WO the unit belongs to: a product's serials to the main WO number, a board's serials to the sub-assembly's own WO number.
+- If the list request fails, keep the last list and try again at the next tick.
+
+### 2.2 `GET /api/v1/work-orders?number={WO number}` – check a work order
 
 Use it before a production run. It confirms that the WO exists, shows which product it is, and gives the expected serial format.
 
@@ -75,7 +156,7 @@ The WO number looks like `WO/26-27/0001`. URL-encode it as `WO%2F26-27%2F0001`.
 
 **404** `{"message": "Work order WO/26-27/9999 not found."}`
 
-### 2.2 `POST /api/v1/serials` – send serial numbers of one WO
+### 2.3 `POST /api/v1/serials` – send serial numbers of one WO
 
 **Request body**
 ```json
@@ -170,7 +251,7 @@ The WO number looks like `WO/26-27/0001`. URL-encode it as `WO%2F26-27%2F0001`.
 ```
 Other 422 cases: the WO is cancelled, `serials` is empty or larger than 5000, nested attribute values, a serial without both `serial` and `attributes.pid`.
 
-### 2.3 `GET /api/v1/serials/{serial}` – look up one serial
+### 2.4 `GET /api/v1/serials/{serial}` – look up one serial
 
 **200 OK**
 ```json
@@ -210,10 +291,11 @@ All error bodies have a human-readable `message`.
    - 207 → the serials listed in `errors` become `rejected` with the error text, all other records of that batch become `sent`;
    - 4xx other than 429 → keep them `pending`, raise an alert, stop retrying until the configuration is fixed;
    - 429/5xx/network → keep them `pending`, retry with back-off.
-4. **Optional check** before a run: `GET /work-orders?number=…` shows the product, the serial format and whether serials are skipped. Then wrong serials can be refused locally.
-5. **Updating data** (e.g. a re-test with new firmware): send the same serial to the same WO again. The ERP updates the attributes.
-6. **Heartbeat:** call `GET /api/v1/ping` every 60 s while the program runs. Use a separate timer, independent of the upload queue. If it fails, just try again at the next tick.
-7. **Never log the token.** Log request IDs, the WO, counts and errors.
+4. **Running WOs:** call `GET /work-orders/active` every 60 s and update the local list of WOs (new = started, gone = finished/cancelled).
+5. **Optional check** before a run: `GET /work-orders?number=…` shows the product, the serial format and whether serials are skipped. Then wrong serials can be refused locally.
+6. **Updating data** (e.g. a re-test with new firmware): send the same serial to the same WO again. The ERP updates the attributes.
+7. **Heartbeat:** call `GET /api/v1/ping` every 60 s while the program runs (not needed if `work-orders/active` is already polled every 60 s, which counts too). Use a separate timer, independent of the upload queue. If it fails, just try again at the next tick.
+8. **Never log the token.** Log request IDs, the WO, counts and errors.
 
 ## 5. Examples
 
@@ -254,6 +336,31 @@ def send_batch(work_order: str, units: list[dict]) -> dict:
     # 401 / 403 / 422: configuration or data problem, do not retry blindly
     raise OperatorAlert(f"{r.status_code}: {r.json().get('message')}")
 
+def active_work_orders() -> dict[str, dict]:
+    """Main WOs and their sub-assemblies by WO number. Call every 60 s."""
+    r = requests.get(f"{BASE}/work-orders/active", headers=HEADERS, timeout=(10, 60))
+    r.raise_for_status()
+    out = {}
+    for wo in r.json()["work_orders"]:
+        out[wo["number"]] = wo
+        for sub in wo["sub_assemblies"]:
+            out[sub["number"]] = sub
+    return out
+
+# poll loop (sketch)
+# known = {}
+# while True:
+#     try:
+#         now = active_work_orders()
+#         for n in now.keys() - known.keys(): on_started(now[n])
+#         for n in known.keys() - now.keys(): on_finished(n)
+#         for n in now.keys() & known.keys():
+#             if now[n]["status"] != known[n]["status"]: on_status(now[n])
+#         known = now
+#     except requests.RequestException:
+#         pass                      # keep the last list, try again next tick
+#     time.sleep(60)
+
 class RetryLater(Exception): ...
 class OperatorAlert(Exception): ...
 ```
@@ -268,4 +375,9 @@ class OperatorAlert(Exception): ...
 6. Wrong token → 401. Cancelled WO → 422.
 7. Turn off the network during sending → records stay `pending` and are sent after reconnect, without duplicates.
 8. `GET /serials/<serial>` → 200 with the stored attributes.
-9. `GET /ping` every 60 s → the "ASTER DATA" dot under the ERP logo turns green within a minute. After you stop the program it turns grey within about 3–4 minutes.
+9. `GET /work-orders/active`:
+   - a product with "Aster Data send enable" ticked, WO started → the WO is in the list; WO closed → it disappears;
+   - the same product with the box not ticked → never in the list;
+   - linked WOs, both BOMs ticked, the board WO started → one entry (the main WO) with the board in `sub_assemblies`;
+   - linked WOs, only the main BOM ticked → one entry, `sub_assemblies` empty.
+10. `GET /ping` every 60 s → the "ASTER DATA" dot under the ERP logo turns green within a minute. After you stop the program it turns grey within about 3–4 minutes.

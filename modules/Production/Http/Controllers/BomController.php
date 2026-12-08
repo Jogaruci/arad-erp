@@ -162,7 +162,7 @@ final class BomController extends Controller
                     'count' => DB::table('prd_serials')->where('item_id', $product->id)->count()],
             ],
             'bom' => $bom ? ['uuid' => $bom->uuid, 'is_eol' => $bom->is_eol, 'instructions' => $bom->instructions, 'version' => $bom->version,
-                'requires_rnd_approval' => (bool) ($bom->requires_rnd_approval ?? false)] : null,
+                'requires_rnd_approval' => (bool) ($bom->requires_rnd_approval ?? false), 'aster_send' => (bool) ($bom->aster_send ?? false)] : null,
             'revisions' => $revisions,
             'revisionId' => $revisionId,
             'lines' => $revisionId ? $this->lines($revisionId, $withPrice) : [],
@@ -368,6 +368,17 @@ final class BomController extends Controller
         abort_if($rev === null, 404);
 
         return $rev;
+    }
+
+    /** "Aster Data send enable": work orders of this product are given to Aster Data while in production. */
+    public function asterSend(Request $request, string $uuid): RedirectResponse
+    {
+        $on = (bool) $request->validate(['send' => ['required', 'boolean']])['send'];
+        $bom = DB::table('prd_boms')->where('uuid', $uuid)->first(['id']);
+        abort_if($bom === null, 404);
+        $this->guardWrite(fn () => DB::table('prd_boms')->where('id', $bom->id)->update(['aster_send' => $on, 'updated_at' => now()]));
+
+        return back()->with('success', $on ? 'Work orders of this product will be sent to Aster Data.' : 'Work orders of this product will not be sent to Aster Data.');
     }
 
     private function lines(int $revisionId, bool $withPrice): array

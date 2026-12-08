@@ -1,6 +1,6 @@
 # ARAD ERP – API dla Aster Data (numery seryjne)
 
-Wersja API: **v1** · stan na 06/12/2026
+Wersja API: **v1** · stan na 08/12/2026
 
 Aster Data łączy się z ERP i wysyła numery seryjne wyprodukowanych sztuk razem z dodatkowymi danymi (MAC, IMEI…). Połączenie zawsze otwiera Aster Data, więc nie potrzebuje stałego adresu IP.
 
@@ -19,6 +19,18 @@ Token zakłada administrator w ERP: **Administration → API tokens**, uprawnien
 ## 1a. Heartbeat – `GET /api/v1/ping` co 60 s
 
 W ERP pod logo jest kropka **ASTER DATA**, widoczna dla wszystkich. Jest zielona, gdy Aster Data łączyła się z API w ciągu ostatnich 3 minut, a szara w przeciwnym razie. Liczy się każde zapytanie z poprawnym tokenem. Aster Data nie zawsze ma co wysyłać, więc powinna wywoływać `GET /api/v1/ping` co 60 sekund, dopóki działa. Odpowiedź: `{"status":"ok","time":"…"}`.
+
+## 1b. Aktywne zlecenia – `GET /api/v1/work-orders/active` co 60 s
+
+ERP nie może sam wysłać danych do Aster Data (brak stałego adresu), więc Aster Data pobiera co 60 s listę zleceń, które są teraz w produkcji. To zapytanie też zapala kropkę ASTER DATA.
+
+Zasady listy:
+- tylko produkty, które mają w BOM zaznaczone **„Aster Data send enable”**;
+- tylko WO wystartowane i niezakończone (`in_production`): WO pojawia się po starcie, znika po zamknięciu lub anulowaniu;
+- połączone WO (produkt + podzespół, np. płytka): na liście jest tylko **główne WO**; podzespół jest pokazany w środku, w `sub_assemblies`, tylko jeśli jego BOM też ma zaznaczone „Aster Data send enable”. Zestaw liczy się jako wystartowany, gdy wystartowało główne WO albo taki podzespół;
+- zaznaczony podzespół, którego produkt główny nie jest zaznaczony, jest wysyłany jako osobne WO.
+
+Odpowiedź: `{"time": "…", "count": N, "work_orders": [ {…pola jak w punkcie 2…, "started_quantity", "priority", "started_at", "sub_assemblies": [ {…, "parent_work_order": "WO/…"} ] } ]}`. Pełny opis w wersji angielskiej (ARAD-ERP-API-for-Aster-Data.md).
 
 ## 2. Sprawdzenie zlecenia (WO)
 

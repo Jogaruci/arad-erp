@@ -100,6 +100,7 @@ const props = defineProps<{
         missing: { code: string; name: string; part_number: string | null; unit: string; needed: string; stock: string; missing: string }[];
     } | null;
     set: SetWo[];
+    aster: { active: boolean; main: string | null } | null;
     rnd: {
         required: boolean;
         status: 'pending' | 'approved' | 'returned' | null;
@@ -315,6 +316,14 @@ const eventText: Record<string, string> = {
                         <span :class="['rounded-full px-2 py-0.5 text-xs font-medium', statusClass[wo.status]]">{{ statuses[wo.status] }}</span>
                         <span v-if="wo.priority === 2" class="rounded bg-red-600 px-1.5 text-xs font-semibold text-white">SUPER URGENT</span>
                         <span v-else-if="wo.priority === 1" class="rounded bg-amber-500 px-1.5 text-xs font-semibold text-white">URGENT</span>
+                        <span
+                            v-if="aster"
+                            :class="['inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide', aster.active ? 'border-green-300 bg-green-50 text-green-800' : 'text-muted-foreground']"
+                            :title="aster.active ? (aster.main ? `Sent to Aster Data inside ${aster.main}` : 'Sent to Aster Data') : 'Sent to Aster Data when production starts'"
+                        >
+                            <span :class="['size-1.5 rounded-full', aster.active ? 'bg-green-500' : 'bg-gray-400']" />
+                            Aster Data<template v-if="aster.main"> · in {{ aster.main }}</template>
+                        </span>
                     </h2>
                     <div class="text-lg">
                         <Link :href="route('production.boms.show', product.uuid)" class="hover:underline">{{ product.name }}</Link>
