@@ -48,6 +48,7 @@ const props = defineProps<{
         shipping_cost: string | null;
         cancel_reason: string | null;
         sent_at: string | null;
+        ordered_online: boolean;
         approved_at: string | null;
         submitted_at: string | null;
         prepared_by: string | null;
@@ -252,7 +253,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                             · sent for approval by {{ po.submitted_by }} {{ po.submitted_at ? dt(po.submitted_at) : '' }}</template
                         >
                         <template v-if="po.approved_by"> · approved by {{ po.approved_by }} {{ po.approved_at ? dt(po.approved_at) : '' }}</template>
-                        <template v-if="po.sent_at"> · sent {{ dt(po.sent_at) }}</template>
+                        <template v-if="po.sent_at"> · {{ po.ordered_online ? 'ordered online' : 'sent' }} {{ dt(po.sent_at) }}</template>
+                        <span v-if="po.ordered_online" class="ml-1 rounded bg-sky-100 px-1.5 text-[11px] font-medium text-sky-800">ORDERED ONLINE</span>
                     </div>
                     <div v-if="po.cancel_reason" class="mt-1 text-sm text-destructive">Cancelled: {{ po.cancel_reason }}</div>
                     <div v-if="receipts.length || returns.length || invoices.length" class="mt-1 flex flex-wrap gap-x-3 text-sm">
@@ -274,7 +276,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <Button v-if="can.submit" @click="action('submit', 'Send this PO for approval?')"><Send /> Send for approval</Button>
                     <Button v-if="can.approve" @click="action('approve', 'Approve this PO? Its prices become the purchase prices of the items.')"><Check /> Approve</Button>
                     <Button v-if="can.reject" variant="outline" @click="reject"><Undo2 /> Return to draft</Button>
-                    <Button v-if="can.send" @click="action('send', 'Mark this PO as sent to the vendor?')"><Send /> Mark as sent</Button>
+                    <Button v-if="can.send && po.ordered_online" @click="action('send', 'Mark this PO as ordered online?')"><Send /> Mark as ordered online</Button>
+                    <Button v-else-if="can.send" @click="action('send', 'Mark this PO as sent to the vendor?')"><Send /> Mark as sent</Button>
                     <Button v-if="can.receive" variant="secondary" @click="receive"><PackageCheck /> Receive goods (RN)</Button>
                     <Button v-if="can.invoice" variant="secondary" @click="enterInvoice"><ReceiptText /> Enter vendor invoice</Button>
                     <Button v-if="can.close" variant="ghost" @click="closePo">Close PO</Button>

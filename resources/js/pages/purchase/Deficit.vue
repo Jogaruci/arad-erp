@@ -26,6 +26,7 @@ interface Row {
     shortage: string;
     requests: number;
     rfq_vendors: number;
+    rfq_outdated: boolean;
     thumb: string | null;
     priority: number;
     sources: string | null;
@@ -209,7 +210,7 @@ const num = (v: string) => Number(v);
                                     :key="r.uuid"
                                     :class="[
                                         'cursor-pointer border-b hover:bg-muted/40',
-                                        r.rfq_vendors > 0 ? 'bg-amber-50 dark:bg-amber-950/20' : '',
+                                        r.rfq_outdated ? 'bg-red-50 dark:bg-red-950/30' : r.rfq_vendors > 0 ? 'bg-amber-50 dark:bg-amber-950/20' : '',
                                         r.uuid === openUuid ? '!bg-accent' : '',
                                     ]"
                                     @click="openUuid = r.uuid"
@@ -239,8 +240,16 @@ const num = (v: string) => Number(v);
                                     <td class="max-w-40 px-2 py-1.5 text-muted-foreground">{{ r.manufacturer }}</td>
                                     <td v-if="!openUuid" class="max-w-40 px-2 py-1.5 text-muted-foreground">{{ r.category }}</td>
                                     <td class="px-2 py-1.5 text-center">
+                                        <!-- the shortage grew after the RFQ: ask again -->
                                         <span
-                                            v-if="r.rfq_vendors > 0"
+                                            v-if="r.rfq_outdated"
+                                            class="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
+                                            title="The quantity needed grew after the RFQ – update the RFQ and ask again"
+                                        >
+                                            ! RE-RFQ
+                                        </span>
+                                        <span
+                                            v-else-if="r.rfq_vendors > 0"
                                             class="inline-flex items-center gap-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs font-medium text-amber-900"
                                             :title="`In RFQ of ${r.rfq_vendors} vendor(s)`"
                                         >

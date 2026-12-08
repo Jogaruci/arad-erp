@@ -16,12 +16,19 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Purchase\Services\DocumentHtml;
 use Modules\Purchase\Services\RfqExport;
+use Modules\Purchase\Services\PoService;
+use Modules\Purchase\Services\RfqService;
+use Modules\Purchase\Services\VendorCart;
 use Modules\Purchase\Support\Num;
 
 /** Requests for quotation: list grouped by vendor, detail with prices, PDF. */
 final class RfqController extends Controller
 {
     use HandlesDatabaseWrites;
+
+    public function __construct(private readonly PoService $po)
+    {
+    }
 
     public const STATUSES = ['draft' => 'Draft', 'sent' => 'Sent', 'quoted' => 'Quoted', 'converted' => 'Converted to PO', 'cancelled' => 'Cancelled'];
 
@@ -71,6 +78,7 @@ final class RfqController extends Controller
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id) AS lines'),
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.unit_price IS NOT NULL) AS priced'),
                 DB::raw('(SELECT sum(rl.quantity * rl.unit_price) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.is_selected) AS total'),
+                DB::raw('(SELECT count(*) FROM pur_rfq_outdated o WHERE o.rfq_id = r.id) AS outdated'),
             ])->map(fn ($r) => tap($r, fn () => $r->total = $r->total !== null && $prices ? Num::money($r->total) : null)),
         ]);
     }
@@ -119,8 +127,13 @@ final class RfqController extends Controller
             $keep = [];
             foreach ($data['lines'] ?? [] as $i => $line) {
                 $keep[] = (int) $line['id'];
+                $old = DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->where('id', $line['id'])->first(['item_id', 'quantity', 'needed_quantity']);
+                // a new quantity covers the shortage of now (no more RE-RFQ)
+                $needed = $old && abs((float) $old->quantity - (float) $line['quantity']) > 0.00005
+                    ? (RfqService::shortage((int) $old->item_id) ?? (string) $line['quantity']) : ($old->needed_quantity ?? null);
                 DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->where('id', $line['id'])->update([
                     'quantity' => $line['quantity'],
+                    'needed_quantity' => $needed,
                     'unit_price' => $line['unit_price'] ?? null,
                     'is_selected' => $line['is_selected'],
                     'note' => $line['note'] ?? null,
@@ -212,6 +225,72 @@ final class RfqController extends Controller
             ->deleteFileAfterSend();
     }
 
+    /** Vendor's web-shop cart (CSV) -> what matches the RFQ lines (nothing is saved). */
+    public function cartPreview(Request $request, string $uuid): \Illuminate\Http\JsonResponse
+    {
+        $rfq = $this->find($uuid);
+        $this->editable($rfq);
+        $request->validate(['file' => ['required', 'file', 'max:5120', 'mimes:csv,txt']]);
+
+        return response()->json(VendorCart::match($rfq, $request->file('file')->getRealPath()) + ['rfq_currency' => $rfq->currency_code]);
+    }
+
+    /**
+     * Import the cart: quantities and prices into the RFQ, lines not in the cart unticked; optionally the PO
+     * at once - ordered online, so it is not sent to the vendor. With the right to approve POs it is approved
+     * (the prices become the purchase prices, like any approved order) and marked as ordered.
+     */
+    public function cartImport(Request $request, string $uuid): RedirectResponse
+    {
+        $rfq = $this->find($uuid);
+        $this->editable($rfq);
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:5120', 'mimes:csv,txt'],
+            'currency_code' => ['required', Rule::exists('currencies', 'code')],
+            'create_po' => ['required', 'boolean'],
+        ]);
+        if ($data['create_po'] && ! $request->user()->can('purchase.po.create')) {
+            throw ValidationException::withMessages(['create_po' => 'You have no right to create purchase orders.']);
+        }
+        $match = VendorCart::match($rfq, $request->file('file')->getRealPath());
+        if (! collect($match['lines'])->contains('in_cart', true)) {
+            throw ValidationException::withMessages(['file' => 'No RFQ line was found in the cart file.']);
+        }
+        $user = $request->user();
+        $canApprove = $user->can('purchase.po.approve');
+        $poUuid = $this->guardWrite(function () use ($rfq, $match, $data, $user, $canApprove): ?string {
+            VendorCart::apply($rfq, $match['lines'], $data['currency_code']);
+            if (! $data['create_po']) {
+                return null;
+            }
+            $fresh = DB::table('pur_rfqs')->where('id', $rfq->id)->first();
+            $poId = $this->po->fromRfq($fresh, (int) $user->id, true);
+            DB::table('pur_pos')->where('id', $poId)->update(['ordered_online' => true, 'updated_at' => now()]);
+            if ($canApprove) {
+                $po = DB::table('pur_pos')->where('id', $poId)->first();
+                DB::table('pur_pos')->where('id', $poId)->update([
+                    'status' => 'sent', 'approved_by' => $user->id, 'approved_at' => now(), 'sent_at' => now(), 'updated_at' => now(),
+                ]);
+                $this->po->event($poId, 'approved', 'Ordered online (vendor web-shop cart)', (int) $user->id);
+                $this->po->recordPrices($po, (int) $user->id);
+                $this->po->event($poId, 'sent', 'Ordered online in the vendor web shop – not sent', (int) $user->id);
+            }
+
+            return (string) DB::table('pur_pos')->where('id', $poId)->value('uuid');
+        });
+
+        $n = collect($match['lines'])->where('in_cart', true)->count();
+        $off = count($match['lines']) - $n;
+        $msg = "Cart imported: {$n} line(s) with the cart quantity and price" . ($off ? ", {$off} not ordered (unticked)" : '') . '.';
+        if ($poUuid === null) {
+            return back()->with('success', $msg);
+        }
+
+        return redirect()->route('purchase.pos.show', $poUuid)->with('success', $msg . ($canApprove
+            ? ' PO created, approved and marked as ordered online – the prices are now the purchase prices.'
+            : ' PO created (ordered online) – send it for approval; after the approval mark it as ordered.'));
+    }
+
     /** A4 page, "Save as PDF" in the browser. */
     public function print(string $uuid): HttpResponse
     {
@@ -289,13 +368,15 @@ final class RfqController extends Controller
             ->join('pur_rfqs as r', 'r.id', '=', 'rl.rfq_id')
             ->where('rl.rfq_id', $rfqId)
             ->orderBy('rl.sort')->orderBy('rl.id')
-            ->get(['rl.id', 'rl.quantity', 'rl.unit_price', 'rl.is_selected', 'rl.note', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number',
+            ->get(['rl.id', 'rl.quantity', 'rl.needed_quantity', 'rl.unit_price', 'rl.is_selected', 'rl.note', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number',
+                // RE-RFQ: the shortage grew since the line was made
+                DB::raw("(r.status IN ('draft', 'sent', 'quoted') AND d.shortage > COALESCE(rl.needed_quantity, rl.quantity) + 0.00005) AS outdated"),
                 'i.unit_code as unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
                 DB::raw(\Modules\Purchase\Services\Demand::thumbSql() . ' AS image_uuid'),
                 DB::raw('(SELECT max(moq) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS moq'),
                 DB::raw('(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS supplier_part_number')])
             ->map(function ($l) {
-                foreach (['quantity', 'unit_price', 'pack_quantity', 'shortage', 'moq'] as $k) {
+                foreach (['quantity', 'needed_quantity', 'unit_price', 'pack_quantity', 'shortage', 'moq'] as $k) {
                     $l->{$k} = Num::plain($l->{$k});
                 }
                 $l->thumb = \Modules\Purchase\Services\Demand::thumb($l->image_uuid);

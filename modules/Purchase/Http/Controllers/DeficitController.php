@@ -98,6 +98,7 @@ final class DeficitController extends Controller
                 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'c.name as category', 'm.name as manufacturer',
                 'd.required', 'd.stock', 'd.on_order', 'd.shortage', 'd.requests', 'd.priority', 'd.in_production',
                 DB::raw("({$openRfq}) AS rfq_vendors"),
+                DB::raw('EXISTS (SELECT 1 FROM pur_rfq_outdated o WHERE o.item_id = d.item_id) AS rfq_outdated'),
                 DB::raw("(SELECT string_agg(DISTINCT pd.kind, ',') FROM pur_demand pd WHERE pd.item_id = d.item_id) AS sources"),
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
             ])
@@ -143,7 +144,7 @@ final class DeficitController extends Controller
 
         $rfqLines = DB::table('pur_rfq_lines as rl')->join('pur_rfqs as r', 'r.id', '=', 'rl.rfq_id')
             ->where('rl.item_id', $item->id)->whereIn('r.status', ['draft', 'sent', 'quoted'])
-            ->get(['r.uuid', 'r.number', 'r.status', 'r.supplier_id', 'r.currency_code', 'rl.quantity', 'rl.unit_price']);
+            ->get(['r.uuid', 'r.number', 'r.status', 'r.supplier_id', 'r.currency_code', 'rl.quantity', 'rl.unit_price', 'rl.needed_quantity']);
 
         $vendors = DB::table('inv_suppliers as s')
             ->leftJoin('inv_item_suppliers as isup', fn ($j) => $j->on('isup.supplier_id', '=', 's.id')->where('isup.item_id', '=', $item->id))
@@ -160,6 +161,8 @@ final class DeficitController extends Controller
                 $v->rfq_status = $line->status ?? null;     // draft = can be unticked
                 $v->rfq_number = $line->number ?? null;
                 $v->rfq_uuid = $line->uuid ?? null;
+                $v->rfq_quantity = $line ? Num::plain($line->quantity) : null;
+                $v->rfq_needed = $line ? Num::plain($line->needed_quantity ?? $line->quantity) : null;
                 $v->price = $withPrice ? Num::plain($v->price) : null;
                 $v->price_currency = $withPrice ? $v->price_currency : null;
                 unset($v->link_id);
@@ -225,11 +228,23 @@ final class DeficitController extends Controller
         $itemId = (int) DB::table('inv_items')->where('uuid', $uuid)->whereNull('deleted_at')->value('id');
         abort_if($itemId === 0, 404);
 
+        $needed = RfqService::shortage($itemId) ?? (string) $data['quantity'];
         $count = $this->guardWrite(fn () => DB::table('pur_rfq_lines')->where('item_id', $itemId)
             ->whereIn('rfq_id', DB::table('pur_rfqs')->where('status', 'draft')->select('id'))
-            ->update(['quantity' => $data['quantity'], 'updated_at' => now()]));
+            ->update(['quantity' => $data['quantity'], 'needed_quantity' => $needed, 'updated_at' => now()]));
 
         return response()->json(['updated' => $count]);
+    }
+
+    /** RE-RFQ: the open RFQs of the item get the new quantity (sent ones go back to draft, to be sent again). */
+    public function requote(Request $request, string $uuid, RfqService $rfqs): JsonResponse
+    {
+        $data = $request->validate(['quantity' => ['required', 'numeric', 'gt:0', 'max:99999999']]);
+        $itemId = (int) DB::table('inv_items')->where('uuid', $uuid)->whereNull('deleted_at')->value('id');
+        abort_if($itemId === 0, 404);
+        $numbers = $this->guardWrite(fn () => $rfqs->requote($itemId, (string) $data['quantity'], (int) $request->user()->id));
+
+        return response()->json(['rfqs' => $numbers]);
     }
 
     /** Star: preferred vendor for this item (several allowed). */

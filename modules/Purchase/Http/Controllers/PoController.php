@@ -128,7 +128,7 @@ final class PoController extends Controller
                 'currency_code' => $po->currency_code, 'order_date' => $po->order_date, 'due_date' => $po->due_date,
                 'shipping_mode' => $po->shipping_mode, 'freight_by' => $po->freight_by, 'tax_note' => $po->tax_note,
                 'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => $prices ? Num::plain($po->shipping_cost) : null,
-                'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
+                'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'ordered_online' => (bool) ($po->ordered_online ?? false), 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
                 'prepared_by' => DB::table('users')->where('id', $po->prepared_by)->value('name'),
                 'approved_by' => DB::table('users')->where('id', $po->approved_by)->value('name'),
                 'submitted_by' => DB::table('users')->where('id', $po->submitted_by)->value('name'),
@@ -294,10 +294,10 @@ final class PoController extends Controller
         $this->expect($po, ['approved'], (int) $request->input('version'));
         $this->guardWrite(function () use ($po, $request): void {
             $this->updateVersioned('pur_pos', (int) $po->id, (int) $po->version, ['status' => 'sent', 'sent_at' => now(), 'updated_at' => now()]);
-            $this->po->event((int) $po->id, 'sent', null, $request->user()->id);
+            $this->po->event((int) $po->id, 'sent', ($po->ordered_online ?? false) ? 'Ordered online in the vendor web shop' : null, $request->user()->id);
         });
 
-        return back()->with('success', "{$po->number} marked as sent to the vendor.");
+        return back()->with('success', ($po->ordered_online ?? false) ? "{$po->number} marked as ordered online." : "{$po->number} marked as sent to the vendor.");
     }
 
     public function backToDraft(Request $request, string $uuid): RedirectResponse

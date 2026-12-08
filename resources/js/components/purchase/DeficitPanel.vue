@@ -4,7 +4,7 @@ import CopyText from '@/components/erp/CopyText.vue';
 import { Button } from '@/components/ui/button';
 import { getJson, sendJson } from '@/lib/api';
 import { Link } from '@inertiajs/vue3';
-import { CheckCircle2, ExternalLink, FileQuestion, LoaderCircle, Star, X } from 'lucide-vue-next';
+import { CheckCircle2, ExternalLink, FileQuestion, LoaderCircle, Star, TriangleAlert, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Vendor {
@@ -22,6 +22,8 @@ interface Vendor {
     rfq_status: string | null;
     rfq_number: string | null;
     rfq_uuid: string | null;
+    rfq_quantity: string | null;
+    rfq_needed: string | null;
 }
 interface Details {
     item: {
@@ -108,10 +110,29 @@ const statusText = computed(() => {
     if (!d) return '';
     if (n(d.numbers.shortage) <= 0 && n(d.numbers.on_order) > 0) return 'Ordered – covered by purchase orders';
     if (n(d.numbers.shortage) <= 0) return 'Covered by stock';
+    if (outdated.value.length) return 'RE-RFQ – quantity needed grew';
     if (d.vendors.some((v) => v.rfq_status)) return 'RFQ in progress';
     return 'To be ordered';
 });
 
+// RFQ lines made for a smaller shortage than now
+const outdated = computed(() => (data.value?.vendors ?? []).filter((v) => v.rfq_status && n(v.rfq_needed) + 0.00005 < n(data.value?.numbers.shortage)));
+const requoting = ref(false);
+const requoted = ref<string | null>(null);
+async function requote() {
+    if (!data.value || !(n(qty.value) > 0)) return;
+    requoting.value = true;
+    try {
+        const res = await sendJson<{ rfqs: string[] }>('POST', route('purchase.deficit.requote', props.uuid), { quantity: qty.value });
+        await load(true);
+        emit('changed');
+        requoted.value = `Updated ${res.rfqs.join(', ')}. Sent RFQs went back to draft – send them again.`;
+    } catch (e) {
+        error.value = (e as Error).message;
+    } finally {
+        requoting.value = false;
+    }
+}
 const linkedVendors = computed(() => data.value?.vendors.filter((v) => v.linked || v.rfq_status) ?? []);
 const visibleVendors = computed(() => {
     const all = data.value?.vendors ?? [];
@@ -192,8 +213,17 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 <div class="flex items-center gap-2 font-medium">
                     <CheckCircle2 v-if="statusText.startsWith('Ordered') || statusText.startsWith('Covered')" class="size-4 text-primary" />
                     <FileQuestion v-else-if="statusText === 'RFQ in progress'" class="size-4 text-amber-600" />
-                    {{ statusText }}
+                    <TriangleAlert v-else-if="outdated.length" class="size-4 text-red-600" />
+                    <span :class="outdated.length ? 'text-red-700' : ''">{{ statusText }}</span>
                 </div>
+                <div v-if="outdated.length" class="mt-2 rounded-md bg-red-50 p-2 text-xs text-red-800 dark:bg-red-950/40">
+                    Short now <b>{{ data.numbers.shortage }} {{ data.item.unit }}</b>; RFQ was for
+                    <span v-for="(v, i) in outdated" :key="v.id">{{ i ? ', ' : '' }}{{ v.rfq_needed }} ({{ v.rfq_number }} · {{ v.name }})</span>.
+                    <Button v-if="data.can.rfq" size="sm" class="mt-1.5 h-7 w-full bg-red-600 text-white hover:bg-red-700" :disabled="requoting" @click="requote">
+                        RE-RFQ: update to {{ qty }} {{ data.item.unit }}
+                    </Button>
+                </div>
+                <p v-if="requoted && !outdated.length" class="mt-2 rounded-md bg-green-50 p-2 text-xs text-green-800">{{ requoted }}</p>
                 <ul v-if="data.orders.length" class="mt-2 space-y-1">
                     <li v-for="o in data.orders" :key="o.uuid" class="flex justify-between text-xs">
                         <span>{{ o.number }} · {{ o.vendor }} · {{ o.status }}</span>

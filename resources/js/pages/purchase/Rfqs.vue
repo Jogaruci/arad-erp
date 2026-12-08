@@ -20,6 +20,7 @@ interface Row {
     created_by: string | null;
     lines: number;
     priced: number;
+    outdated: number;
     total: string | null;
 }
 
@@ -93,10 +94,19 @@ const statusClass: Record<string, string> = {
                 <div class="border-b bg-muted px-3 py-2 font-semibold">{{ vendor }} <span class="text-xs font-normal text-muted-foreground">{{ list[0].country }}</span></div>
                 <table class="w-full text-left text-sm">
                     <tbody>
-                        <tr v-for="r in list" :key="r.uuid" class="cursor-pointer border-b last:border-0 hover:bg-muted/40" @click="router.visit(route('purchase.rfqs.show', r.uuid))">
+                        <tr
+                            v-for="r in list"
+                            :key="r.uuid"
+                            :class="['cursor-pointer border-b last:border-0', r.outdated > 0 ? 'bg-red-50 hover:bg-red-100 dark:bg-red-950/30' : 'hover:bg-muted/40']"
+                            @click="router.visit(route('purchase.rfqs.show', r.uuid))"
+                        >
                             <td class="w-40 whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}</td>
                             <td class="w-28 px-3 py-2"><span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span></td>
-                            <td class="px-3 py-2">{{ r.lines }} item{{ r.lines === 1 ? '' : 's' }} <span class="text-muted-foreground">· {{ r.priced }} priced</span></td>
+                            <td class="px-3 py-2">{{ r.lines }} item{{ r.lines === 1 ? '' : 's' }} <span class="text-muted-foreground">· {{ r.priced }} priced</span>
+                                <span v-if="r.outdated > 0" class="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" title="The quantity needed grew after the RFQ">
+                                    ! RE-RFQ {{ r.outdated }}
+                                </span>
+                            </td>
                             <td class="whitespace-nowrap px-3 py-2 text-right">{{ r.total ? `${r.currency_code} ${r.total}` : '' }}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-right text-muted-foreground">
                                 {{ date(r.created_at) }}<span v-if="r.sent_at"> · sent {{ date(r.sent_at) }}</span> · {{ r.created_by }}

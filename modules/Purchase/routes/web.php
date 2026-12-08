@@ -97,10 +97,13 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
     Route::middleware('can:purchase.rfq.manage')->group(function (): void {
         Route::post('deficit/{uuid}/rfq', [DeficitController::class, 'rfq'])->name('deficit.rfq')->whereUuid('uuid');
         Route::put('deficit/{uuid}/quantity', [DeficitController::class, 'quantity'])->name('deficit.quantity')->whereUuid('uuid');
+        Route::post('deficit/{uuid}/requote', [DeficitController::class, 'requote'])->name('deficit.requote')->whereUuid('uuid');
         Route::put('rfqs/{uuid}', [RfqController::class, 'update'])->name('rfqs.update')->whereUuid('uuid');
         Route::post('min-stock/{uuid}', [MinStockController::class, 'add'])->name('min-stock.add')->whereUuid('uuid');
         Route::delete('min-stock/{uuid}', [MinStockController::class, 'remove'])->name('min-stock.remove')->whereUuid('uuid');
         Route::post('rfqs/{uuid}/status', [RfqController::class, 'status'])->name('rfqs.status')->whereUuid('uuid');
+        Route::post('rfqs/{uuid}/cart/preview', [RfqController::class, 'cartPreview'])->name('rfqs.cart.preview')->whereUuid('uuid');
+        Route::post('rfqs/{uuid}/cart', [RfqController::class, 'cartImport'])->name('rfqs.cart.import')->whereUuid('uuid');
         Route::delete('rfqs/{uuid}', [RfqController::class, 'destroy'])->name('rfqs.destroy')->whereUuid('uuid');
     });
 

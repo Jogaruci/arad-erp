@@ -61,7 +61,7 @@ final class PoService
      * Selected, priced RFQ lines → the vendor's open draft PO in the same currency (or a new one).
      * Returns the PO id.
      */
-    public function fromRfq(object $rfq, int $userId): int
+    public function fromRfq(object $rfq, int $userId, bool $separate = false): int
     {
         $lines = DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->where('is_selected', true)->orderBy('sort')->orderBy('id')->get();
         if ($lines->isEmpty()) {
@@ -72,7 +72,8 @@ final class PoService
             throw ValidationException::withMessages(['general' => "{$noPrice} selected line(s) have no price. Enter the quoted prices or untick them."]);
         }
 
-        $poId = DB::table('pur_pos')->where('supplier_id', $rfq->supplier_id)->where('currency_code', $rfq->currency_code)
+        // $separate: always a new PO (an order placed in the vendor's web shop)
+        $poId = $separate ? null : DB::table('pur_pos')->where('supplier_id', $rfq->supplier_id)->where('currency_code', $rfq->currency_code)
             ->where('status', 'draft')->orderByDesc('id')->value('id');
         $poId = $poId !== null ? (int) $poId : $this->createDraft((int) $rfq->supplier_id, $rfq->currency_code, $userId, (int) $rfq->id);
 

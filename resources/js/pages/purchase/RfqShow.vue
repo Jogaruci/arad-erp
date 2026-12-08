@@ -8,8 +8,10 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Send, Trash2, X } from 'lucide-vue-next';
-import { computed, watch } from 'vue';
+import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Send, FileUp, ShoppingCart, Trash2, X } from 'lucide-vue-next';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { sendForm } from '@/lib/api';
+import { computed, ref, watch } from 'vue';
 
 interface Line {
     id: number;
@@ -25,6 +27,8 @@ interface Line {
     pack_quantity: string | null;
     manufacturer: string | null;
     shortage: string | null;
+    needed_quantity: string | null;
+    outdated: boolean;
     moq: string | null;
     supplier_part_number: string | null;
     thumb: string | null;
@@ -62,6 +66,8 @@ const fromProps = () => ({
     lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '' })),
 });
 const form = useForm(fromProps());
+/** RE-RFQ quantity: the shortage now, at least the vendor's MOQ */
+const maxQty = (l: Line) => String(Math.max(Number(l.shortage ?? 0), Number(l.moq ?? 0)));
 // after saving / changing the status the page gets the new version: start from it
 watch(
     () => props.rfq.version,
@@ -115,6 +121,62 @@ const statusClass: Record<string, string> = {
     converted: 'bg-green-100 text-green-800',
     cancelled: 'bg-muted text-muted-foreground',
 };
+// --- vendor web-shop cart back into the RFQ ---------------------------------------
+interface CartLine {
+    id: number;
+    code: string;
+    name: string;
+    part_number: string | null;
+    unit: string;
+    rfq_quantity: string;
+    in_cart: boolean;
+    quantity: string | null;
+    price: string | null;
+    vendor_no: string | null;
+}
+const cartOpen = ref(false);
+const cartFile = ref<File | null>(null);
+const cart = ref<{ lines: CartLine[]; extra: { line: number; vendor_no: string; mpn: string; quantity: number | null }[]; currency: string | null; rfq_currency: string } | null>(
+    null,
+);
+const cartCurrency = ref('');
+const cartPo = ref(true);
+const cartBusy = ref(false);
+const cartError = ref<string | null>(null);
+async function cartPick(e: Event) {
+    cartFile.value = (e.target as HTMLInputElement).files?.[0] ?? null;
+    cart.value = null;
+    cartError.value = null;
+    if (!cartFile.value) return;
+    cartBusy.value = true;
+    try {
+        const f = new FormData();
+        f.append('file', cartFile.value);
+        cart.value = await sendForm(route('purchase.rfqs.cart.preview', props.rfq.uuid), f);
+        cartCurrency.value = cart.value!.currency ?? cart.value!.rfq_currency;
+    } catch (err) {
+        cartError.value = (err as Error).message;
+    } finally {
+        cartBusy.value = false;
+    }
+}
+function cartImport() {
+    if (!cartFile.value) return;
+    cartBusy.value = true;
+    router.post(
+        route('purchase.rfqs.cart.import', props.rfq.uuid),
+        { file: cartFile.value, currency_code: cartCurrency.value, create_po: cartPo.value },
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => (cartOpen.value = false),
+            onError: (e) => (cartError.value = Object.values(e)[0] ?? 'Not imported.'),
+            onFinish: () => (cartBusy.value = false),
+        },
+    );
+}
+const cartFound = computed(() => cart.value?.lines.filter((l) => l.in_cart).length ?? 0);
+
 function csvExport(e: Event) {
     const el = e.target as HTMLSelectElement;
     if (el.value) window.location.href = route('purchase.rfqs.export', [props.rfq.uuid, el.value]);
@@ -167,6 +229,9 @@ function csvExport(e: Event) {
                         <option value="element14">element14 / Farnell</option>
                     </select>
                     <template v-if="can.edit">
+                        <Button variant="outline" title="Import the cart exported from the vendor's web shop: prices, quantities, what was ordered" @click="cartOpen = true">
+                            <ShoppingCart /> Import cart
+                        </Button>
                         <Button v-if="rfq.status === 'draft'" variant="outline" @click="status('sent', 'Mark this RFQ as sent to the vendor?')"><Send /> Mark as sent</Button>
                         <Button v-else variant="ghost" @click="status('draft', 'Back to draft?')">Back to draft</Button>
                         <Button v-if="can.toPo" variant="secondary" :disabled="!selectedCount" @click="toPo"><FileText /> Add this RFQ to PO</Button>
@@ -205,7 +270,11 @@ function csvExport(e: Event) {
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="(l, i) in form.lines" :key="l.id" :class="['border-b', l.is_selected ? '' : 'bg-muted/50 text-muted-foreground']">
+                        <tr
+                            v-for="(l, i) in form.lines"
+                            :key="l.id"
+                            :class="['border-b', l.outdated ? 'bg-red-50 dark:bg-red-950/30' : l.is_selected ? '' : 'bg-muted/50 text-muted-foreground']"
+                        >
                             <td class="px-3 py-1.5">
                                 <input v-model="l.is_selected" type="checkbox" class="size-4 accent-[hsl(var(--primary))]" :disabled="!can.edit" title="Goes to the PO" />
                             </td>
@@ -232,6 +301,11 @@ function csvExport(e: Event) {
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />
                                     <span class="text-xs">{{ l.unit }}</span>
+                                </div>
+                                <!-- RE-RFQ: more is needed now than when the RFQ was made -->
+                                <div v-if="l.outdated" class="mt-0.5 text-right text-[11px] font-medium text-red-700">
+                                    ! needed now {{ l.shortage }} – previous RFQ for {{ l.needed_quantity }}
+                                    <button v-if="can.edit" type="button" class="ml-1 underline" @click="l.quantity = maxQty(l)">use {{ maxQty(l) }}</button>
                                 </div>
                             </td>
                             <td v-if="can.prices" class="px-3 py-1.5 text-right">
@@ -291,5 +365,71 @@ function csvExport(e: Event) {
                 <span v-if="rfq.status === 'sent'" class="text-sm text-muted-foreground">Entering prices marks the RFQ as quoted.</span>
             </div>
         </div>
+        <Dialog :open="cartOpen" @update:open="(v: boolean) => (cartOpen = v)">
+            <DialogContent class="sm:max-w-3xl">
+                <DialogHeader>
+                    <DialogTitle>Import the vendor's cart</DialogTitle>
+                    <DialogDescription>
+                        Export the cart from the vendor's web shop (CSV) after ordering. Lines in the cart get the cart quantity and price; lines not in
+                        the cart are unticked (not ordered from {{ rfq.vendor.name }}). Matched by our code (Customer #), the vendor part number or MPN.
+                    </DialogDescription>
+                </DialogHeader>
+                <label class="inline-flex w-fit cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted">
+                    <FileUp class="size-4" /> {{ cartFile ? cartFile.name : 'Choose the cart CSV…' }}
+                    <input type="file" accept=".csv,text/csv" class="hidden" @change="cartPick" />
+                </label>
+                <p v-if="cartError" class="text-sm text-red-600">{{ cartError }}</p>
+                <template v-if="cart">
+                    <div class="max-h-[45vh] overflow-auto rounded-lg border">
+                        <table class="w-full text-sm">
+                            <thead class="bg-muted text-xs uppercase text-muted-foreground">
+                                <tr>
+                                    <th class="px-2 py-1.5 text-left">RFQ line</th>
+                                    <th class="px-2 py-1.5 text-right">RFQ qty</th>
+                                    <th class="px-2 py-1.5 text-right">Cart qty</th>
+                                    <th class="px-2 py-1.5 text-right">Price ({{ cartCurrency }})</th>
+                                    <th class="px-2 py-1.5 text-left">Vendor no.</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="l in cart.lines" :key="l.id" :class="['border-t', l.in_cart ? '' : 'bg-muted/50 text-muted-foreground']">
+                                    <td class="px-2 py-1">
+                                        {{ l.part_number || l.name }} <span class="font-mono text-[11px] text-muted-foreground">{{ l.code }}</span>
+                                        <span v-if="!l.in_cart" class="ml-1 text-xs">– not in the cart, will be unticked</span>
+                                    </td>
+                                    <td class="px-2 py-1 text-right">{{ l.rfq_quantity }}</td>
+                                    <td :class="['px-2 py-1 text-right', l.in_cart && Number(l.quantity) !== Number(l.rfq_quantity) ? 'font-semibold text-amber-700' : '']">
+                                        {{ l.quantity ?? '' }}
+                                    </td>
+                                    <td class="px-2 py-1 text-right">{{ l.price ?? '' }}</td>
+                                    <td class="px-2 py-1 font-mono text-xs">{{ l.vendor_no ?? '' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p v-if="cart.extra.length" class="text-xs text-amber-700">
+                        {{ cart.extra.length }} cart line(s) are not in this RFQ and are skipped:
+                        {{ cart.extra.map((x) => x.mpn || x.vendor_no).join(', ') }}
+                    </p>
+                    <div class="flex flex-wrap items-center gap-4 text-sm">
+                        <label class="flex items-center gap-2">
+                            Currency of the prices
+                            <select v-model="cartCurrency" class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+                                <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
+                            </select>
+                        </label>
+                        <label v-if="can.toPo" class="flex items-center gap-2">
+                            <input v-model="cartPo" type="checkbox" class="size-4" /> Create the PO now – ordered online (not sent to the vendor)
+                        </label>
+                    </div>
+                </template>
+                <DialogFooter>
+                    <Button variant="ghost" @click="cartOpen = false">Cancel</Button>
+                    <Button :disabled="cartBusy || !cart || !cartFound" @click="cartImport">
+                        Import {{ cartFound }} line(s){{ cartPo && can.toPo ? ' + PO' : '' }}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>
