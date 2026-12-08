@@ -7,6 +7,7 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { ArrowLeftRight, Boxes, Building2, Calculator, Circle, Coins, Factory, FlaskConical, Handshake, KeyRound, ListTree, ScanBarcode, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet } from 'lucide-vue-next';
 import { computed, type Component } from 'vue';
 import AppLogo from './AppLogo.vue';
+import AsterStatus from './AsterStatus.vue';
 
 /** Icons that module manifests may use (module.php -> navigation -> icon). */
 const icons: Record<string, Component> = { ArrowLeftRight, Boxes, Building2, Calculator, Circle, Coins, Factory, FlaskConical, Handshake, KeyRound, ListTree, ScanBarcode, ReceiptText, ShieldCheck, ShoppingCart, SlidersHorizontal, Users, Wallet };
@@ -38,6 +39,9 @@ const groups = computed(() => {
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                    <AsterStatus />
                 </SidebarMenuItem>
             </SidebarMenu>
         </SidebarHeader>

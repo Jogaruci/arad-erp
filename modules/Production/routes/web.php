@@ -84,6 +84,8 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
 
 // API v1 for other systems (Aster Data): token with the ability "serials.write", no session
 Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::class . ':serials.write', 'throttle:120,1'])->group(function (): void {
+    // heartbeat: Aster Data calls it every minute -> "ASTER DATA" dot green in the ERP
+    Route::get('ping', fn () => response()->json(['status' => 'ok', 'time' => now()->toIso8601String()]))->name('ping');
     Route::get('work-orders', [SerialApiController::class, 'workOrder'])->name('work-orders.show');
     Route::post('serials', [SerialApiController::class, 'store'])->name('serials.store');
     Route::get('serials/{serial}', [SerialApiController::class, 'show'])->name('serials.show')->where('serial', '[A-Za-z0-9\\-_.\\/]+');

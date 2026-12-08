@@ -16,6 +16,10 @@ Aster Data łączy się z ERP i wysyła numery seryjne wyprodukowanych sztuk raz
 
 Token zakłada administrator w ERP: **Administration → API tokens**, uprawnienie „serials.write”. Token jest pokazany tylko raz, przechowuj go w konfiguracji Aster Data, nie w kodzie. Wycofany token przestaje działać natychmiast.
 
+## 1a. Heartbeat – `GET /api/v1/ping` co 60 s
+
+W ERP pod logo jest kropka **ASTER DATA**, widoczna dla wszystkich. Jest zielona, gdy Aster Data łączyła się z API w ciągu ostatnich 3 minut, a szara w przeciwnym razie. Liczy się każde zapytanie z poprawnym tokenem. Aster Data nie zawsze ma co wysyłać, więc powinna wywoływać `GET /api/v1/ping` co 60 sekund, dopóki działa. Odpowiedź: `{"status":"ok","time":"…"}`.
+
 ## 2. Sprawdzenie zlecenia (WO)
 
 `GET /api/v1/work-orders?number=WO/26-27/0001`

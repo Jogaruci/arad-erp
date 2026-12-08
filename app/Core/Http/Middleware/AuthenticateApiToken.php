@@ -39,7 +39,8 @@ final class AuthenticateApiToken
         }
         Auth::setUser($user);
         DB::select("SELECT set_config('erp.user_id', ?, false), set_config('erp.ip', ?, false)", [(string) $user->id, (string) $request->ip()]);
-        if ($token->last_used_at === null || strtotime((string) $token->last_used_at) < time() - 60) {
+        // at most once a minute (enough for the "connected" dot, which allows 3 minutes)
+        if ($token->last_used_at === null || strtotime((string) $token->last_used_at) < time() - 50) {
             DB::table('api_tokens')->where('id', $token->id)->update(['last_used_at' => now(), 'last_used_ip' => $request->ip()]);
         }
         $request->attributes->set('api_token', $token);

@@ -32,6 +32,7 @@ export interface SharedData {
     auth: Auth;
     navigation: ModuleNavItem[];
     flash: { success: string | null; error: string | null };
+    aster: { online: boolean; last_seen: string | null } | null;
     errors: Record<string, string>;
     ziggy: {
         location: string;

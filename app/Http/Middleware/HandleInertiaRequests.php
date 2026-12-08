@@ -59,6 +59,8 @@ class HandleInertiaRequests extends Middleware
                 'permissions' => $permissions,
             ],
             'navigation' => $navigation,
+            // green / grey dot "ASTER DATA" under the logo
+            'aster' => fn () => $user ? \App\Core\Support\AsterStatus::get() : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

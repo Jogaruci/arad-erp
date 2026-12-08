@@ -7,6 +7,9 @@ use App\Core\Http\Controllers\RoleController;
 use App\Core\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
+// Aster Data connection (dot under the logo, asked again every minute)
+Route::middleware(['web', 'auth'])->get('aster-status', fn () => response()->json(\App\Core\Support\AsterStatus::get()))->name('aster-status');
+
 Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(function (): void {
     Route::get('users', [UserController::class, 'index'])->name('users.index')->middleware('can:core.user.view');
     Route::get('users/create', [UserController::class, 'create'])->name('users.create')->middleware('can:core.user.create');
