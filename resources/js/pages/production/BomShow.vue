@@ -62,6 +62,7 @@ const props = defineProps<{
     files: { uuid: string; name: string; mime: string; size: number }[];
     workOrders: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string; created_at: string; revision: string }[];
     can: { edit: boolean; price: boolean; createWo: boolean; import: boolean; rndFlag: boolean };
+    currentEmpty: boolean;
 }>();
 
 const breadcrumbs = [
@@ -216,8 +217,11 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <Button variant="ghost" @click="toggleEol">{{ bom.is_eol ? 'Not EOL' : 'Mark as EOL' }}</Button>
                     </template>
                     <Button v-if="can.edit && !bom" @click="createBom">Create BOM</Button>
-                    <Button v-if="can.import" variant="outline" as-child>
+                    <Button v-if="can.import && currentEmpty" variant="outline" as-child title="Import the parts list from CSV">
                         <Link :href="route('production.boms.import', product.uuid)"><FileUp /> Import</Link>
+                    </Button>
+                    <Button v-else-if="can.import" variant="outline" disabled title="The BOM has parts. Remove all parts of the current revision to import a CSV again.">
+                        <FileUp /> Import
                     </Button>
                     <Button v-if="revisionId" variant="outline" as-child title="CSV with substitutes – can be imported again">
                         <a :href="route('production.boms.export', product.uuid) + `?revision=${revisionId}`"><FileDown /> Export CSV</a>

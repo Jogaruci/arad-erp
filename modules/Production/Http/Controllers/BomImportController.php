@@ -10,7 +10,6 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -28,15 +27,21 @@ final class BomImportController extends Controller
     {
     }
 
-    public function show(string $uuid): Response
+    public function show(string $uuid): Response|RedirectResponse
     {
-        return Inertia::render('production/BomImport', $this->props($uuid));
+        $props = $this->props($uuid);
+        if ($props['currentLines'] > 0) {
+            return redirect()->route('production.boms.show', $uuid)
+                ->with('error', 'The BOM already has parts. Remove all parts of the current revision first, then import the CSV again.');
+        }
+
+        return Inertia::render('production/BomImport', $props);
     }
 
     /** Step 1: read the file and match the parts with Inventory by part number. */
     public function preview(Request $request, string $uuid): \Illuminate\Http\JsonResponse
     {
-        $this->product($uuid);
+        $this->assertEmpty($uuid);
         $request->validate(['file' => ['required', 'file', 'max:5120']]);
         $file = $request->file('file');
         if (! in_array(strtolower($file->getClientOriginalExtension()), ['csv', 'txt'], true)) {
@@ -76,8 +81,7 @@ final class BomImportController extends Controller
     {
         $product = $this->product($uuid);
         $data = $request->validate([
-            'target' => ['required', Rule::in(['replace', 'new'])],
-            'revision' => ['nullable', 'required_if:target,new', 'string', 'regex:/^[A-Za-z0-9._-]{1,20}$/'],
+            'revision' => ['nullable', 'string', 'regex:/^[A-Za-z0-9._-]{1,20}$/'],
             'lines' => ['required', 'array', 'min:1', 'max:2000'],
             'lines.*.item_uuid' => ['required', 'uuid'],
             'lines.*.designators' => ['nullable', 'string', 'max:2000'],
@@ -94,10 +98,13 @@ final class BomImportController extends Controller
             $userId = (int) $request->user()->id;
             $bomId = DB::table('prd_boms')->where('item_id', $product->id)->value('id')
                 ?? DB::table('prd_boms')->insertGetId(['item_id' => $product->id, 'created_by' => $userId]);
-            $current = DB::table('prd_bom_revisions')->where('bom_id', $bomId)->where('is_current', true)->first(['id', 'revision']);
+            $current = DB::table('prd_bom_revisions')->where('bom_id', $bomId)->where('is_current', true)->lockForUpdate()->first(['id', 'revision']);
+            // import only into an empty BOM: no revision yet, or the current revision has no parts (all removed)
+            if ($current !== null && DB::table('prd_bom_lines')->where('revision_id', $current->id)->exists()) {
+                throw ValidationException::withMessages(['general' => "Revision {$current->revision} already has parts. Remove all parts first, then import again."]);
+            }
 
-            if ($current === null || $data['target'] === 'new') {
-                DB::table('prd_bom_revisions')->where('bom_id', $bomId)->where('is_current', true)->update(['is_current' => false, 'updated_at' => now()]);
+            if ($current === null) {
                 $revisionId = (int) DB::table('prd_bom_revisions')->insertGetId([
                     'bom_id' => $bomId, 'revision' => $data['revision'] ?? 'A', 'note' => 'Imported', 'created_by' => $userId,
                 ]);
@@ -105,7 +112,6 @@ final class BomImportController extends Controller
             } else {
                 $revisionId = (int) $current->id;
                 $revisionName = $current->revision;
-                DB::table('prd_bom_lines')->where('revision_id', $revisionId)->delete();
                 DB::table('prd_bom_revisions')->where('id', $revisionId)->update(['updated_at' => now()]);
             }
 
@@ -226,8 +232,17 @@ final class BomImportController extends Controller
         return [
             'product' => ['uuid' => $product->uuid, 'code' => $product->code, 'name' => $product->name, 'part_number' => $product->part_number],
             'current' => $bomId ? DB::table('prd_bom_revisions')->where('bom_id', $bomId)->where('is_current', true)->first(['id', 'revision']) : null,
+            'currentLines' => $bomId ? DB::table('prd_bom_lines as l')->join('prd_bom_revisions as r', 'r.id', '=', 'l.revision_id')
+                ->where('r.bom_id', $bomId)->where('r.is_current', true)->count() : 0,
             'openWos' => DB::table('prd_work_orders')->where('item_id', $product->id)->whereIn('status', ['draft', 'parts_ordered'])->where('started_quantity', 0)->count(),
         ];
+    }
+
+    private function assertEmpty(string $uuid): void
+    {
+        if ($this->props($uuid)['currentLines'] > 0) {
+            throw ValidationException::withMessages(['file' => 'The BOM already has parts. Remove all parts first, then import again.']);
+        }
     }
 
     private function product(string $uuid): object

@@ -170,6 +170,9 @@ final class BomController extends Controller
             'workOrders' => DB::table('prd_work_orders as w')->join('prd_bom_revisions as r', 'r.id', '=', 'w.bom_revision_id')
                 ->where('w.item_id', $product->id)->orderByDesc('w.id')->limit(20)
                 ->get(['w.uuid', 'w.number', 'w.status', 'w.quantity', 'w.completed_quantity', 'w.created_at', 'r.revision']),
+            // CSV import only into an empty BOM (no revision, or the current revision has no parts)
+            'currentEmpty' => ! ($bom && DB::table('prd_bom_lines as l')->join('prd_bom_revisions as r', 'r.id', '=', 'l.revision_id')
+                ->where('r.bom_id', $bom->id)->where('r.is_current', true)->exists()),
             'can' => [
                 'edit' => $request->user()->can('production.bom.edit'),
                 'price' => $withPrice,

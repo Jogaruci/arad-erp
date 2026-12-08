@@ -44,6 +44,7 @@ const props = defineProps<{
     product: { uuid: string; code: string; name: string; part_number: string | null };
     current: { id: number; revision: string } | null;
     openWos: number;
+    currentLines: number;
 }>();
 
 const breadcrumbs = [
@@ -56,8 +57,7 @@ const lines = ref<Line[] | null>(null);
 const fileName = ref('');
 const loading = ref(false);
 const error = ref<string | null>(null);
-const target = ref<'replace' | 'new'>(props.current ? 'new' : 'replace');
-const revision = ref(props.current ? String.fromCharCode(props.current.revision.toUpperCase().charCodeAt(0) + 1) : 'A');
+const revision = ref(props.current?.revision ?? 'A');
 const saving = ref(false);
 const saveError = ref<string | null>(null);
 
@@ -110,7 +110,6 @@ function save() {
     router.post(
         route('production.boms.import.store', props.product.uuid),
         {
-            target: target.value,
             revision: revision.value,
             lines: lines.value
                 .filter((l) => l.item && !l.skip)
@@ -233,18 +232,12 @@ function save() {
 
                 <div class="space-y-3 rounded-xl border p-4">
                     <div class="flex flex-wrap items-center gap-4 text-sm">
-                        <label v-if="current" class="flex items-center gap-2">
-                            <input v-model="target" type="radio" value="new" /> New revision
-                            <input v-model="revision" :disabled="target !== 'new'" class="h-8 w-20 rounded border border-input bg-background px-2" />
-                        </label>
-                        <label v-if="current" class="flex items-center gap-2">
-                            <input v-model="target" type="radio" value="replace" /> Replace revision {{ current.revision }}
-                        </label>
+                        <span v-if="current">Parts go into revision <b>{{ current.revision }}</b> (now empty).</span>
                         <label v-else class="flex items-center gap-2">
                             First revision <input v-model="revision" class="h-8 w-20 rounded border border-input bg-background px-2" />
                         </label>
                     </div>
-                    <p v-if="current && target === 'replace' && openWos" class="text-xs text-amber-700">
+                    <p v-if="current && openWos" class="text-xs text-amber-700">
                         {{ openWos }} work order(s) not started yet use revision {{ current.revision }} and will follow the new parts list.
                     </p>
                     <div class="flex items-center gap-3">
