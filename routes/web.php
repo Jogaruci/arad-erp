@@ -10,7 +10,8 @@ Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : redi
 Route::get('dashboard', function (ModuleRegistry $modules, PermissionService $permissions) {
     $user = auth()->user();
     foreach ($modules->navigation() as $item) {
-        if ($item['permission'] === null || $permissions->allows($user, $item['permission'])) {
+        $needed = $item['permission'];
+        if ($needed === null || (is_array($needed) ? $permissions->allowsAny($user, $needed) : $permissions->allows($user, $needed))) {
             return redirect($item['href']);
         }
     }

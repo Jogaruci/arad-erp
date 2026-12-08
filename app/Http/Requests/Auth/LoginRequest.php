@@ -27,7 +27,7 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'max:255'], // e-mail, or a login another module resolves (HR: employee code)
             'password' => ['required', 'string'],
         ];
     }
@@ -41,7 +41,13 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $login = trim((string) $this->input('email'));
+        // without "@": let a module turn the login into the account e-mail (HR module: employee code)
+        if (! str_contains($login, '@') && app()->bound('erp.login.resolver')) {
+            $login = (string) (app('erp.login.resolver')($login) ?? $login);
+        }
+
+        if (! Auth::attempt(['email' => $login, 'password' => (string) $this->input('password')], $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

@@ -21,6 +21,7 @@ final class ApiTokenController extends Controller
 
     public const ABILITIES = [
         'serials.write' => 'Send serial numbers of finished products (Aster Data)',
+        'attendance.punch' => 'Record attendance (NFC reader at the entrance, phone app) – HR module',
     ];
 
     public function index(Request $request): Response

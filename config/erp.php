@@ -49,5 +49,6 @@ return [
         Modules\Rnd\RndServiceProvider::class,
         Modules\Sales\SalesServiceProvider::class,
         Modules\Finance\FinanceServiceProvider::class,
+        Modules\Hr\HrServiceProvider::class,
     ],
 ];
