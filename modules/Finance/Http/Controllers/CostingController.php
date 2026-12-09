@@ -74,6 +74,7 @@ final class CostingController extends Controller
                 }),
             'currencies' => self::currencies(),
             'rates' => PriceController::rates(),
+            'canRecalculate' => $request->user()->can('finance.costing.manage'),
             'counts' => [
                 'unverified' => DB::table('inv_items')->whereNull('deleted_at')->where('cost_status', 'unverified')->count(),
             ],
@@ -136,39 +137,36 @@ final class CostingController extends Controller
         $r = $this->costing->calculate((int) $item->id, $inputs['revision_id'], $inputs);
         abort_if($r['revision_id'] === null, 422, 'The product has no BOM.');
 
+        // the result becomes the price (production cost) of the item – see Costing::save
         $this->guardWrite(function () use ($item, $inputs, $r, $request): void {
-            DB::table('fin_costings')->insert([
-            'item_id' => $item->id,
-            'bom_revision_id' => $r['revision_id'],
-            'revision' => $r['revision'],
-            'currency_code' => $inputs['currency'],
-            'assembly_cost' => sprintf('%.4F', $inputs['assembly_cost']),
-            'price_change_percent' => sprintf('%.2F', $inputs['price_change_percent']),
-            'extra_costs' => json_encode($inputs['extra_costs']),
-            'components_inr' => sprintf('%.4F', $r['components_inr']),
-            'total_inr' => sprintf('%.4F', $r['total_inr']),
-            'missing_count' => count($r['missing']),
-            'snapshot' => json_encode($r),
-            'note' => $inputs['note'],
-            'created_by' => $request->user()->id,
-            ]);
-            // the result is the price of the board / product from now on (its production cost, in INR),
-            // used like the price of any other item: in the costing of higher assemblies, stock value, calculations.
-            // The selling price of a finished product stays separate (Sales price lists).
-            DB::table('inv_items')->where('id', $item->id)->update([
-                'cost_price' => sprintf('%.6F', $r['total_inr']),
-                'cost_currency' => 'INR',
-                'cost_status' => 'costing',
-                'cost_note' => 'Production cost from BOM costing, rev ' . $r['revision'] . ', ' . date('d.m.Y')
-                    . ($r['missing'] ? ' – ' . count($r['missing']) . ' component price(s) missing' : ''),
-                'cost_updated_at' => now(),
-                'cost_approved_at' => now(),
-                'cost_approved_by' => $request->user()->id,
-            ]);
+            $this->costing->save($item, $inputs, $r, (int) $request->user()->id);
         });
 
         return back()->with('success', 'Costing saved. ' . number_format((float) $r['total_inr'], 2, '.', ',') . ' INR is now the price (production cost) of ' . ($item->part_number ?: $item->code) . '.'
             . ($r['missing'] ? ' ' . count($r['missing']) . ' component price(s) are missing.' : ''));
+    }
+
+    /** Recalculates all products with a BOM, lowest levels first; each result becomes the item's price. */
+    public function recalculateAll(Request $request): RedirectResponse
+    {
+        $withoutCosting = $request->boolean('without_costing');
+        @set_time_limit(600);
+        $out = null;
+        $this->guardWrite(function () use (&$out, $request, $withoutCosting): void {
+            $out = $this->costing->recalculateAll((int) $request->user()->id, $withoutCosting);
+        });
+
+        $msg = 'Recalculated: ' . $out['changed'] . ' price(s) changed, ' . $out['unchanged'] . ' unchanged'
+            . ($out['created'] ? ', ' . $out['created'] . ' new costing(s)' : '')
+            . ($out['skipped'] ? ', ' . $out['skipped'] . ' product(s) without a costing skipped' : '') . '.'
+            . ($out['missing'] ? ' ' . $out['missing'] . ' product(s) have missing component prices.' : '')
+            . ($out['cycle'] ? ' BOM loop (calculated last, check the BOMs): ' . implode(', ', array_slice($out['cycle'], 0, 10)) . '.' : '');
+        $changes = array_map(fn ($i) => $i['label'] . ': ' . ($i['old'] === null ? '–' : number_format($i['old'], 2, '.', ',')) . ' → ' . number_format($i['new'], 2, '.', ',') . ' INR', array_slice($out['items'], 0, 15));
+        if ($changes) {
+            $msg .= ' Changes: ' . implode('; ', $changes) . (count($out['items']) > 15 ? '; … and ' . (count($out['items']) - 15) . ' more.' : '.');
+        }
+
+        return back()->with('success', $msg);
     }
 
     /** A saved costing with its lines as they were. */

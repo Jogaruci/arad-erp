@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/AppLayout.vue';
 import FinanceTabs from '@/layouts/finance/FinanceTabs.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
-import { AlertTriangle, ImageOff, Search } from 'lucide-vue-next';
-import { reactive, watch } from 'vue';
+import { AlertTriangle, ImageOff, RefreshCw, Search } from 'lucide-vue-next';
+import { reactive, ref, watch } from 'vue';
 
 interface Row {
     uuid: string;
@@ -28,7 +30,26 @@ const props = defineProps<{
     currencies: string[];
     rates: Record<string, number>;
     counts: { unverified: number };
+    canRecalculate: boolean;
 }>();
+
+const recalcOpen = ref(false);
+const recalcWithout = ref(false);
+const recalcBusy = ref(false);
+const recalculate = () => {
+    router.post(
+        route('finance.costings.recalculate'),
+        { without_costing: recalcWithout.value },
+        {
+            preserveScroll: true,
+            onStart: () => (recalcBusy.value = true),
+            onFinish: () => {
+                recalcBusy.value = false;
+                recalcOpen.value = false;
+            },
+        },
+    );
+};
 
 const breadcrumbs = [
     { title: 'Finance', href: '/finance' },
@@ -68,6 +89,9 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
                     </select>
                 </label>
+                <Button v-if="canRecalculate" type="button" variant="outline" class="ml-auto h-9 bg-background" @click="recalcOpen = true">
+                    <RefreshCw class="size-4" /> Recalculate all
+                </Button>
             </div>
 
             <Link
@@ -126,5 +150,32 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 </table>
             </div>
         </div>
+
+        <Dialog :open="recalcOpen" @update:open="(v: boolean) => !recalcBusy && (recalcOpen = v)">
+            <DialogContent class="sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>Recalculate all boards and products</DialogTitle>
+                    <DialogDescription>
+                        Every product with a current BOM is calculated again with today's component prices and exchange rates, starting from the lowest BOM
+                        levels (boards first, then the devices that use them). Each product keeps the settings of its last costing (currency, assembly
+                        cost, buffer %, extra costs). The result becomes the item's price (production cost). A new costing is saved only when the result
+                        changed. Selling prices are not touched.
+                    </DialogDescription>
+                </DialogHeader>
+                <label class="flex items-start gap-2 text-sm">
+                    <input v-model="recalcWithout" type="checkbox" class="mt-0.5 size-4" />
+                    <span>
+                        Also products that have no costing yet
+                        <span class="block text-xs text-muted-foreground">Components only, no assembly or extra costs. Their current price is replaced.</span>
+                    </span>
+                </label>
+                <DialogFooter>
+                    <Button type="button" variant="outline" :disabled="recalcBusy" @click="recalcOpen = false">Cancel</Button>
+                    <Button type="button" :disabled="recalcBusy" @click="recalculate">
+                        <RefreshCw class="size-4" :class="{ 'animate-spin': recalcBusy }" /> {{ recalcBusy ? 'Recalculating…' : 'Recalculate' }}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>

@@ -90,6 +90,145 @@ final class Costing
     }
 
     /**
+     * Saves a calculated costing and makes its total the price (production cost) of the item.
+     * Used by "Save costing" and by "Recalculate all".
+     */
+    public function save(object $item, array $inputs, array $r, int $userId, ?string $noteSuffix = null): void
+    {
+        DB::table('fin_costings')->insert([
+            'item_id' => $item->id,
+            'bom_revision_id' => $r['revision_id'],
+            'revision' => $r['revision'],
+            'currency_code' => $inputs['currency'],
+            'assembly_cost' => sprintf('%.4F', $inputs['assembly_cost']),
+            'price_change_percent' => sprintf('%.2F', $inputs['price_change_percent']),
+            'extra_costs' => json_encode($inputs['extra_costs']),
+            'components_inr' => sprintf('%.4F', $r['components_inr']),
+            'total_inr' => sprintf('%.4F', $r['total_inr']),
+            'missing_count' => count($r['missing']),
+            'snapshot' => json_encode($r),
+            'note' => $inputs['note'],
+            'created_by' => $userId,
+        ]);
+        $this->setPrice((int) $item->id, $r, $userId, $noteSuffix);
+    }
+
+    /** The costing result is the price of the board / product (production cost, INR); the selling price stays separate. */
+    public function setPrice(int $itemId, array $r, int $userId, ?string $noteSuffix = null): void
+    {
+        DB::table('inv_items')->where('id', $itemId)->update([
+            'cost_price' => sprintf('%.6F', $r['total_inr']),
+            'cost_currency' => 'INR',
+            'cost_status' => 'costing',
+            'cost_note' => 'Production cost from BOM costing, rev ' . $r['revision'] . ', ' . date('d.m.Y')
+                . ($r['missing'] ? ' – ' . count($r['missing']) . ' component price(s) missing' : '')
+                . ($noteSuffix ? " ({$noteSuffix})" : ''),
+            'cost_updated_at' => now(),
+            'cost_approved_at' => now(),
+            'cost_approved_by' => $userId,
+        ]);
+    }
+
+    /**
+     * Recalculates every product with a current BOM, lowest BOM levels first, so a board is recalculated
+     * before the device that uses it. Each product keeps the settings of its last costing (currency,
+     * assembly cost, buffer %, extra costs). A new costing is saved only when the result changed.
+     *
+     * @return array{changed: int, unchanged: int, created: int, skipped: int, missing: int, cycle: list<string>, items: list<array>}
+     */
+    public function recalculateAll(int $userId, bool $withoutCosting): array
+    {
+        $products = DB::table('prd_boms as b')->join('inv_items as i', 'i.id', '=', 'b.item_id')
+            ->join('prd_bom_revisions as r', fn ($j) => $j->on('r.bom_id', '=', 'b.id')->where('r.is_current', true))
+            ->whereNull('i.deleted_at')->where('b.is_eol', false)
+            ->get(['i.id', 'i.code', 'i.name', 'i.part_number', 'r.id as revision_id'])->keyBy('id');
+
+        // dependencies: product → products used in its current BOM
+        $uses = [];
+        $usedBy = [];
+        $byRevision = $products->pluck('id', 'revision_id');
+        foreach (DB::table('prd_bom_lines')->whereIn('revision_id', $products->pluck('revision_id'))
+            ->whereIn('item_id', $products->keys())->get(['revision_id', 'item_id']) as $l) {
+            $parent = (int) $byRevision[$l->revision_id];
+            $child = (int) $l->item_id;
+            if ($parent === $child) {
+                continue;
+            }
+            $uses[$parent][$child] = true;
+            $usedBy[$child][$parent] = true;
+        }
+        // lowest levels first (Kahn); products in a loop go last
+        $left = [];
+        foreach ($products as $id => $p) {
+            $left[$id] = count($uses[$id] ?? []);
+        }
+        $queue = array_keys(array_filter($left, fn ($n) => $n === 0));
+        $order = [];
+        while ($queue) {
+            $id = array_shift($queue);
+            $order[] = $id;
+            foreach (array_keys($usedBy[$id] ?? []) as $parent) {
+                if (--$left[$parent] === 0) {
+                    $queue[] = $parent;
+                }
+            }
+        }
+        $cycle = array_values(array_diff($products->keys()->all(), $order));
+        $order = [...$order, ...$cycle];
+
+        $last = DB::table('fin_costings as fc')->whereIn('fc.item_id', $products->keys())
+            ->select(DB::raw('DISTINCT ON (fc.item_id) fc.item_id, fc.currency_code, fc.assembly_cost, fc.price_change_percent, fc.extra_costs, fc.total_inr, fc.missing_count, fc.bom_revision_id'))
+            ->orderBy('fc.item_id')->orderByDesc('fc.id')->get()->keyBy('item_id');
+
+        $out = ['changed' => 0, 'unchanged' => 0, 'created' => 0, 'skipped' => 0, 'missing' => 0, 'cycle' => [], 'items' => []];
+        foreach ($cycle as $id) {
+            $out['cycle'][] = $products[$id]->part_number ?: $products[$id]->code;
+        }
+        foreach ($order as $id) {
+            $p = $products[$id];
+            $prev = $last[$id] ?? null;
+            if ($prev === null && ! $withoutCosting) {
+                $out['skipped']++;
+                continue;
+            }
+            $inputs = [
+                'revision_id' => (int) $p->revision_id,
+                'currency' => $prev->currency_code ?? 'INR',
+                'assembly_cost' => (float) ($prev->assembly_cost ?? 0),
+                'price_change_percent' => (float) ($prev->price_change_percent ?? 0),
+                'extra_costs' => $prev ? (json_decode((string) $prev->extra_costs, true) ?: []) : [],
+                'note' => 'Recalculate all',
+            ];
+            $r = $this->calculate((int) $id, (int) $p->revision_id, $inputs);
+            if ($r['missing']) {
+                $out['missing']++;
+            }
+            $same = $prev !== null
+                && (int) $prev->bom_revision_id === (int) $r['revision_id']
+                && abs((float) $prev->total_inr - (float) $r['total_inr']) < 0.00005
+                && (int) $prev->missing_count === count($r['missing']);
+            if ($same) {
+                $out['unchanged']++;
+                // the price still follows the costing (it may have been changed by hand in the meantime)
+                $cur = DB::table('inv_items')->where('id', $id)->first(['cost_price', 'cost_status']);
+                if ($cur->cost_status !== 'costing' || abs((float) $cur->cost_price - (float) $r['total_inr']) >= 0.000001) {
+                    $this->setPrice((int) $id, $r, $userId, 'recalculate all');
+                }
+                continue;
+            }
+            $this->save($p, $inputs, $r, $userId, 'recalculate all');
+            $prev === null ? $out['created']++ : $out['changed']++;
+            $out['items'][] = [
+                'label' => $p->part_number ?: $p->code,
+                'old' => $prev ? (float) $prev->total_inr : null,
+                'new' => (float) $r['total_inr'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
      * Components of a BOM revision (no assembly / extra costs).
      *
      * @param list<int> $path products above (no endless loops)

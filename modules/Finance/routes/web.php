@@ -26,6 +26,7 @@ Route::middleware(['web', 'auth'])->prefix('finance')->name('finance.')->group(f
     });
 
     Route::middleware('can:finance.costing.manage')->group(function (): void {
+        Route::post('costings-recalculate', [CostingController::class, 'recalculateAll'])->name('costings.recalculate');
         Route::post('costings/{uuid}', [CostingController::class, 'store'])->name('costings.store')->whereUuid('uuid');
         Route::get('calculations/create', [CalculationController::class, 'create'])->name('calculations.create');
         Route::post('calculations', [CalculationController::class, 'store'])->name('calculations.store');
