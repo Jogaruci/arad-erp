@@ -21,6 +21,7 @@ interface Section {
 interface CategoryOption {
     id: number;
     section_id: number;
+    parent_id: number | null;
     name: string;
     level: number;
 }
@@ -69,6 +70,7 @@ const props = defineProps<{
     categories: CategoryOption[];
     manufacturers: { id: number; name: string }[];
     packages: { id: number; name: string }[];
+    categoryPackages: Record<string, number[]>;
     preferences: { section: number | null; view?: 'list' | 'edit'; filters: Record<string, Partial<Filters>> } | null;
     editView: boolean;
 }>();
@@ -110,7 +112,36 @@ for (const s of props.sections) {
 }
 const filters = computed<Filters>(() => filtersBySection[sectionId.value ?? 0] ?? emptyFilters());
 
-const sectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
+const allSectionCategories = computed(() => props.categories.filter((c) => c.section_id === sectionId.value));
+
+// Category and Package filters narrow each other: only packages used by items of the chosen category (with its subcategories),
+// only categories (with their parents, for the tree) that have items in the chosen package.
+const childrenOf = computed(() => {
+    const m = new Map<number, number[]>();
+    for (const c of props.categories) {
+        if (c.parent_id) m.set(c.parent_id, [...(m.get(c.parent_id) ?? []), c.id]);
+    }
+    return m;
+});
+const subtree = (id: number): number[] => [id, ...(childrenOf.value.get(id) ?? []).flatMap((k) => subtree(k))];
+const packagesIn = (ids: number[]) => new Set(ids.flatMap((id) => props.categoryPackages[id] ?? []));
+const packageOptions = computed(() => {
+    const cat = filters.value.category;
+    const used = packagesIn(cat ? subtree(cat) : allSectionCategories.value.map((c) => c.id));
+    return props.packages.filter((p) => used.has(p.id) || p.id === filters.value.package);
+});
+const sectionCategories = computed(() => {
+    const pkg = filters.value.package;
+    if (!pkg) return allSectionCategories.value;
+    const parent = new Map(props.categories.map((c) => [c.id, c.parent_id]));
+    const keep = new Set<number>();
+    for (const c of allSectionCategories.value) {
+        if (!(props.categoryPackages[c.id] ?? []).includes(pkg)) continue;
+        for (let id: number | null | undefined = c.id; id && !keep.has(id); id = parent.get(id)) keep.add(id);
+    }
+    if (filters.value.category) keep.add(filters.value.category);
+    return allSectionCategories.value.filter((c) => keep.has(c.id));
+});
 const activeFilterCount = computed(() => {
     const f = filters.value;
     return [(f.q ?? '').trim(), f.manufacturer, f.category, f.package, f.inactive, f.sort !== 'code', f.counted, f.stockFrom !== '' || f.stockTo !== ''].filter(Boolean).length;
@@ -181,6 +212,15 @@ function savePreferences() {
         });
     }, 800);
 }
+
+// a new category without the chosen package: drop the package filter (it would show nothing)
+watch(
+    () => filters.value.category,
+    (cat) => {
+        const pkg = filters.value.package;
+        if (cat && pkg && !packagesIn(subtree(cat)).has(pkg)) filters.value.package = null;
+    },
+);
 
 watch(
     filtersBySection,
@@ -405,7 +445,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                 </select>
                 <select v-model="filters.package" :class="[toolbarSelectClass, 'w-32']" title="Package">
                     <option :value="null">Package</option>
-                    <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
+                    <option v-for="p in packageOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
                 </select>
                 <select v-model="filters.counted" :class="[toolbarSelectClass, 'w-36']" title="Stock count (verification)">
                     <option value="">Counted: any</option>

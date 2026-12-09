@@ -55,6 +55,10 @@ final class ItemController extends Controller
             'categories' => $this->orderTree($categories->all()),
             'manufacturers' => DB::table('inv_manufacturers')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'packages' => DB::table('inv_packages')->where('is_active', true)->orderBy('sort')->orderBy('name')->get(['id', 'name']),
+            // which packages the items of each category use: the Category and Package filters narrow each other
+            'categoryPackages' => DB::table('inv_items')->whereNull('deleted_at')->whereNotNull('package_id')
+                ->selectRaw('category_id, array_agg(DISTINCT package_id ORDER BY package_id) AS ids')->groupBy('category_id')->get()
+                ->mapWithKeys(fn ($r) => [(int) $r->category_id => array_map('intval', array_filter(explode(',', trim((string) $r->ids, '{}')), 'strlen'))])->all(),
             'preferences' => $preferences ? json_decode((string) $preferences, true) : null,
             // "Edit" view switch (top right): only with layouts on and the right to edit items
             'editView' => $this->layouts->enabled() && $request->user()->can('inventory.item.edit'),
