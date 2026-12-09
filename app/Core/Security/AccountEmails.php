@@ -13,6 +13,7 @@ use Throwable;
 /**
  * Where the password reset link and the login code of an account go: the login e-mail (unless it is a made-up one),
  * the backup e-mail of the account, and e-mails other modules add (HR: the employee's work / personal e-mail when ticked).
+ * When none of them exists, the employee's personal (else work) e-mail from HR is used anyway.
  */
 final class AccountEmails
 {
@@ -23,9 +24,21 @@ final class AccountEmails
         if (app()->bound('erp.recovery.emails')) {
             $list = array_merge($list, (array) app('erp.recovery.emails')((int) $user->id));
         }
+        $out = self::clean($list);
+        // no usable address at all (e.g. the company e-mail is not made yet): the e-mails other modules know (HR: personal, then work e-mail)
+        if ($out === [] && app()->bound('erp.recovery.fallback')) {
+            $out = self::clean((array) app('erp.recovery.fallback')((int) $user->id));
+        }
+
+        return $out;
+    }
+
+    /** @param list<string> $list @return list<string> */
+    private static function clean(array $list): array
+    {
         $out = [];
         foreach ($list as $e) {
-            $e = mb_strtolower(trim($e));
+            $e = mb_strtolower(trim((string) $e));
             if ($e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) && ! str_ends_with($e, '.invalid') && ! in_array($e, $out, true)) {
                 $out[] = $e;
             }
@@ -56,8 +69,14 @@ final class AccountEmails
         }
         $q = DB::table('users')->whereNull('deleted_at')->where('is_active', true);
 
-        return (clone $q)->whereRaw('lower(email) = lower(?)', [$login])->first()
+        $row = (clone $q)->whereRaw('lower(email) = lower(?)', [$login])->first()
             ?? (clone $q)->whereRaw('lower(backup_email) = lower(?)', [$login])->first();
+        if ($row === null && str_contains($login, '@') && app()->bound('erp.recovery.lookup')) {
+            $id = app('erp.recovery.lookup')($login);          // HR: the personal / work e-mail of an employee
+            $row = $id ? (clone $q)->where('id', $id)->first() : null;
+        }
+
+        return $row;
     }
 
     /**

@@ -652,8 +652,8 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                             Reset link and login codes go to: <b>{{ account.reset_to.join(', ') }}</b>
                         </p>
                         <p v-else class="rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300">
-                            No e-mail for the password reset. Tick “…gets the password reset link” at the work or personal e-mail (Profile &amp; job → Contact) or add a
-                            backup e-mail below.
+                            No e-mail for the password reset. Enter the personal or work e-mail of the employee (Profile &amp; job → Contact) or add a backup e-mail
+                            below.
                         </p>
                         <div v-if="can.resetPassword" class="flex flex-wrap items-end gap-2">
                             <label class="text-xs text-muted-foreground"
@@ -666,6 +666,10 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                             <Button v-if="can.manage" variant="outline" :disabled="!account.reset_to.length" @click="sendResetLink">Send reset link by e-mail</Button>
                             <Button v-if="can.resetPassword" variant="outline" @click="resetPassword">Set a new password now</Button>
                         </div>
+                        <p class="text-xs text-muted-foreground">
+                            When the account has no own e-mail, the personal (else the work) e-mail of the employee is used automatically. Tick “…gets the password reset
+                            link” to use an e-mail always, also next to the company e-mail (e.g. when the company mailbox has a problem).
+                        </p>
                         <p class="text-xs text-muted-foreground">
                             “Send reset link”: the employee sets the password alone. “Set a new password now”: empty = the ERP makes one and shows it once – give it to the
                             employee.<template v-if="!can.resetPassword">

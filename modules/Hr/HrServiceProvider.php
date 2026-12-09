@@ -57,5 +57,29 @@ final class HrServiceProvider extends ModuleServiceProvider
 
             return array_values(array_filter([$e->reset_work_email ? $e->email : null, $e->reset_personal_email ? $e->personal_email : null]));
         });
+
+        // the account has no usable e-mail at all (company e-mail not made yet): the personal, else the work e-mail of the employee
+        $this->app->instance('erp.recovery.fallback', static function (int $userId): array {
+            try {
+                $e = DB::table('hr_employees')->where('user_id', $userId)->first(['email', 'personal_email']);
+            } catch (Throwable) {
+                return [];
+            }
+
+            return $e === null ? [] : array_values(array_filter([$e->personal_email ?: $e->email]));
+        });
+
+        // "Forgot password" with the personal / work e-mail of the employee: the account it belongs to (only one employee may have it)
+        $this->app->instance('erp.recovery.lookup', static function (string $email): ?int {
+            try {
+                $ids = DB::table('hr_employees')->whereNotNull('user_id')
+                    ->where(fn ($q) => $q->whereRaw('lower(personal_email) = lower(?)', [$email])->orWhereRaw('lower(email) = lower(?)', [$email]))
+                    ->limit(2)->pluck('user_id')->all();
+            } catch (Throwable) {
+                return null;
+            }
+
+            return count($ids) === 1 ? (int) $ids[0] : null;
+        });
     }
 }
