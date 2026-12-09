@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Core\Security;
 
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Throwable;
 
 /**
  * Where the password reset link and the login code of an account go: the login e-mail (unless it is a made-up one),
@@ -54,5 +58,36 @@ final class AccountEmails
 
         return (clone $q)->whereRaw('lower(email) = lower(?)', [$login])->first()
             ?? (clone $q)->whereRaw('lower(backup_email) = lower(?)', [$login])->first();
+    }
+
+    /**
+     * Sends the password reset link to every e-mail of the account.
+     * @return array{to: list<string>, error: ?string}
+     */
+    public static function sendResetLink(object $row): array
+    {
+        $to = self::for($row);
+        if ($to === []) {
+            return ['to' => [], 'error' => 'The account has no e-mail address for the reset link.'];
+        }
+        $user = User::query()->find($row->id);
+        $token = Password::broker()->createToken($user);
+        $url = url(route('password.reset', ['token' => $token, 'email' => $user->email], false));
+        $minutes = (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire', 60);
+        $app = (string) config('app.name');
+        $body = "Hello {$user->name},\n\na new password was requested for your {$app} account.\n\n"
+            . "Set a new password here (the link works for {$minutes} minutes):\n{$url}\n\n"
+            . "If you did not ask for it, ignore this e-mail – your password stays the same.\n";
+        try {
+            Mail::raw($body, function ($m) use ($to, $app): void {
+                $m->to($to)->subject("Reset your {$app} password");
+            });
+        } catch (Throwable $e) {
+            report($e);
+
+            return ['to' => $to, 'error' => 'The e-mail could not be sent: ' . mb_substr($e->getMessage(), 0, 200)];
+        }
+
+        return ['to' => $to, 'error' => null];
     }
 }

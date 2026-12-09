@@ -163,7 +163,7 @@ final class EmployeeController extends HrController
             ];
         }
 
-        $user = $e->user_id ? DB::table('users')->where('id', $e->user_id)->first(['id', 'name', 'email', 'is_active', 'is_super_admin', 'last_login_at']) : null;
+        $user = $e->user_id ? DB::table('users')->where('id', $e->user_id)->first(['id', 'name', 'email', 'backup_email', 'is_active', 'is_super_admin', 'last_login_at']) : null;
         $account = null;
         if ($user) {
             $roles = DB::table('user_role as ur')->join('roles as r', 'r.id', '=', 'ur.role_id')->where('ur.user_id', $user->id)->pluck('r.name')->all();
@@ -173,6 +173,7 @@ final class EmployeeController extends HrController
                 'payslips' => in_array('hr.self.payslip', $this->permissions->codesFor(User::find($user->id)), true),
                 'payslip_override' => DB::table('user_permission_overrides')->where('user_id', $user->id)->where('permission_id', $payslipPerm)->value('effect'),
                 'generated_email' => str_ends_with((string) $user->email, '@employee.invalid'),
+                'reset_to' => \App\Core\Security\AccountEmails::for($user),
             ];
         }
 
@@ -435,6 +436,38 @@ final class EmployeeController extends HrController
         DB::table('users')->where('id', $e->user_id)->update(['password' => Hash::make($password), 'remember_token' => null, 'updated_at' => now()]);
 
         return back()->with('success', 'New password' . (($data['password'] ?? null) ? ' saved.' : ": {$password} (shown only now)"));
+    }
+
+    /** E-mail with a link where the employee sets a new password (to all e-mails of the account). */
+    public function accountResetLink(Request $request, string $uuid): RedirectResponse
+    {
+        $e = $this->employeeByUuid($uuid);
+        abort_if($e->user_id === null, 404);
+        $user = DB::table('users')->where('id', $e->user_id)->first();
+        abort_if($user === null, 404);
+        abort_if($user->is_super_admin && ! $request->user()->is_super_admin, 403);
+        $r = \App\Core\Security\AccountEmails::sendResetLink($user);
+        if ($r['error'] !== null) {
+            return back()->with('error', $r['error'] . ($r['to'] === [] ? ' Tick "…gets the password reset link" at an e-mail of the employee (Profile & job → Contact) or add a backup e-mail.' : ''));
+        }
+
+        return back()->with('success', 'Reset link sent to: ' . implode(', ', $r['to']) . '.');
+    }
+
+    /** Backup e-mail of the employee's account (reset link and login codes, not for login). */
+    public function accountBackupEmail(Request $request, string $uuid): RedirectResponse
+    {
+        $e = $this->employeeByUuid($uuid);
+        abort_if($e->user_id === null, 404);
+        abort_unless($this->mayResetPassword($request, (int) $e->user_id), 403, 'This account has more rights than an employee account – change it in Administration → Users.');
+        $d = $request->validate(['backup_email' => ['nullable', 'email', 'max:255']]);
+        $mail = ! empty($d['backup_email']) ? mb_strtolower(trim($d['backup_email'])) : null;
+        if ($mail !== null && mb_strtolower((string) DB::table('users')->where('id', $e->user_id)->value('email')) === $mail) {
+            throw ValidationException::withMessages(['backup_email' => 'This is already the login e-mail.']);
+        }
+        DB::table('users')->where('id', $e->user_id)->update(['backup_email' => $mail, 'updated_at' => now()]);
+
+        return back()->with('success', 'Backup e-mail saved.');
     }
 
     public function accountUnlink(string $uuid): RedirectResponse

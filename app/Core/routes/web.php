@@ -19,6 +19,7 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
     Route::post('users', [UserController::class, 'store'])->name('users.store')->middleware('can:core.user.create');
     Route::get('users/{user}/edit', [UserController::class, 'edit'])->name('users.edit')->whereNumber('user')->middleware('can:core.user.view');
     Route::put('users/{user}', [UserController::class, 'update'])->name('users.update')->whereNumber('user')->middleware('can:core.user.edit');
+    Route::post('users/{user}/reset-link', [UserController::class, 'resetLink'])->name('users.reset-link')->whereNumber('user')->middleware(['can:core.user.edit', 'throttle:10,1']);
 
     Route::get('roles', [RoleController::class, 'index'])->name('roles.index')->middleware('can:core.role.view');
     Route::post('roles', [RoleController::class, 'store'])->name('roles.store')->middleware('can:core.role.manage');

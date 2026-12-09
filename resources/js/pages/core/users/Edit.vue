@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { Check, Minus, ShieldAlert } from 'lucide-vue-next';
 import { computed } from 'vue';
 
@@ -43,6 +43,7 @@ const props = defineProps<{
     canSecurity: boolean;
     passwordRules: string;
     twoFactorFromRole: string[];
+    resetTo: string[];
     isSelf: boolean;
 }>();
 
@@ -157,6 +158,19 @@ function submit() {
                 <InputError :message="form.errors.is_active" class="sm:col-span-2" />
                 <InputError :message="form.errors.two_factor" class="sm:col-span-2" />
                 <p class="text-xs text-muted-foreground sm:col-span-2">{{ passwordRules }}</p>
+                <div v-if="!isNew" class="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm sm:col-span-2">
+                    <span v-if="resetTo.length" class="flex-1">Reset link and login codes go to: <b>{{ resetTo.join(', ') }}</b></span>
+                    <span v-else class="flex-1 text-destructive">No e-mail for the password reset – add a backup e-mail (and save).</span>
+                    <Button
+                        v-if="!readOnly"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        :disabled="!resetTo.length"
+                        @click="router.post(route('admin.users.reset-link', user!.id), {}, { preserveScroll: true })"
+                        >Send reset link</Button
+                    >
+                </div>
             </section>
 
             <!-- roles -->

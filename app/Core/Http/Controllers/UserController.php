@@ -131,6 +131,17 @@ final class UserController extends Controller
         return to_route('admin.users.index')->with('success', "User {$data['name']} saved.");
     }
 
+    /** E-mail with a password reset link to every e-mail of the account (login, backup, HR). */
+    public function resetLink(Request $request, int $user): RedirectResponse
+    {
+        $row = DB::table('users')->whereNull('deleted_at')->where('id', $user)->first();
+        abort_if($row === null, 404);
+        abort_if($row->is_super_admin && ! $request->user()->is_super_admin, 403);
+        $r = \App\Core\Security\AccountEmails::sendResetLink($row);
+
+        return back()->with($r['error'] ? 'error' : 'success', $r['error'] ?? ('Reset link sent to: ' . implode(', ', $r['to']) . '.'));
+    }
+
     // ------------------------------------------------------------------
 
     /** @return array<string, mixed> */
@@ -244,6 +255,7 @@ final class UserController extends Controller
             'canGrantSuperAdmin' => $this->canGrantSuperAdmin($request),
             'canSecurity' => $request->user()->can('core.security.manage'),
             'passwordRules' => \App\Core\Security\PasswordPolicy::describe(),
+            'resetTo' => $user ? \App\Core\Security\AccountEmails::for($user) : [],
             'twoFactorFromRole' => $user ? \Illuminate\Support\Facades\DB::table('user_role as ur')->join('roles as r', 'r.id', '=', 'ur.role_id')
                 ->where('ur.user_id', $user->id)->where('r.two_factor', true)->pluck('r.name')->all() : [],
             'isSelf' => $user !== null && $request->user()->id === $user->id,

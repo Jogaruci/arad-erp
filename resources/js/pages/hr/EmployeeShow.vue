@@ -212,6 +212,11 @@ const calendarCells = computed(() => {
 const accountForm = useForm({ mode: 'create' as 'create' | 'link', user_id: null as number | null, email: '', password: '' });
 const createAccount = () => accountForm.post(route('hr.employees.account', e.value.uuid), { preserveScroll: true });
 const resetPassword = () => confirm('Give this account a new password?') && router.post(route('hr.employees.account.password', e.value.uuid), {}, { preserveScroll: true });
+const sendResetLink = () =>
+    confirm(`Send a password reset link to ${(props.account?.reset_to ?? []).join(', ')}?`) &&
+    router.post(route('hr.employees.account.reset-link', e.value.uuid), {}, { preserveScroll: true });
+const backupEmail = ref(String(props.account?.backup_email ?? ''));
+const saveBackupEmail = () => router.put(route('hr.employees.account.backup-email', e.value.uuid), { backup_email: backupEmail.value }, { preserveScroll: true });
 const unlink = () => confirm('Unlink the account from this employee? (the user account itself stays)') && router.delete(route('hr.employees.account.unlink', e.value.uuid), { preserveScroll: true });
 const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-access', e.value.uuid), { on }, { preserveScroll: true });
 </script>
@@ -641,8 +646,34 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                         <input type="checkbox" class="size-4" :checked="account.payslips" :disabled="!can.payslipAccess" @change="payslipAccess(($event.target as HTMLInputElement).checked)" />
                         Can see own salary and payslips in My HR
                     </label>
+                    <div class="space-y-2 rounded-lg border p-3">
+                        <h4 class="flex items-center gap-1.5 text-sm font-semibold"><KeyRound class="size-4" /> Password</h4>
+                        <p v-if="account.reset_to.length" class="text-sm">
+                            Reset link and login codes go to: <b>{{ account.reset_to.join(', ') }}</b>
+                        </p>
+                        <p v-else class="rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300">
+                            No e-mail for the password reset. Tick “…gets the password reset link” at the work or personal e-mail (Profile &amp; job → Contact) or add a
+                            backup e-mail below.
+                        </p>
+                        <div v-if="can.resetPassword" class="flex flex-wrap items-end gap-2">
+                            <label class="text-xs text-muted-foreground"
+                                >Backup e-mail of the account
+                                <input v-model="backupEmail" type="email" class="mt-1 block h-9 w-72 rounded-md border px-2 text-sm text-foreground" placeholder="e.g. private e-mail" />
+                            </label>
+                            <Button size="sm" variant="outline" :disabled="backupEmail === (account.backup_email ?? '')" @click="saveBackupEmail">Save</Button>
+                        </div>
+                        <div class="flex flex-wrap gap-2 pt-1">
+                            <Button v-if="can.manage" variant="outline" :disabled="!account.reset_to.length" @click="sendResetLink">Send reset link by e-mail</Button>
+                            <Button v-if="can.resetPassword" variant="outline" @click="resetPassword">Set a new password now</Button>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                            “Send reset link”: the employee sets the password alone. “Set a new password now”: empty = the ERP makes one and shows it once – give it to the
+                            employee.<template v-if="!can.resetPassword">
+                                This account has more rights than an employee account – its password and backup e-mail are changed in Administration → Users.</template
+                            >
+                        </p>
+                    </div>
                     <div class="flex flex-wrap gap-2">
-                        <Button v-if="can.resetPassword" variant="outline" @click="resetPassword">New password</Button>
                         <Button v-if="can.manage" variant="ghost" @click="unlink"><Link2 /> Unlink</Button>
                     </div>
                 </div>

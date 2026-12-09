@@ -44,23 +44,8 @@ class PasswordResetLinkController extends Controller
         RateLimiter::hit($key, 300);
 
         $row = AccountEmails::findUser((string) $request->input('email'));
-        $to = $row ? AccountEmails::for($row) : [];
-        if ($row !== null && $to !== []) {
-            $user = User::query()->find($row->id);
-            $token = Password::broker()->createToken($user);
-            $url = url(route('password.reset', ['token' => $token, 'email' => $user->email], false));
-            $minutes = (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire', 60);
-            $app = (string) config('app.name');
-            $body = "Hello {$user->name},\n\nsomeone (hopefully you) asked to reset the password of your {$app} account.\n\n"
-                . "Set a new password here (the link works for {$minutes} minutes):\n{$url}\n\n"
-                . "If you did not ask for it, ignore this e-mail – your password stays the same.\n";
-            try {
-                Mail::raw($body, function ($m) use ($to, $app): void {
-                    $m->to($to)->subject("Reset your {$app} password");
-                });
-            } catch (Throwable $e) {
-                report($e);
-            }
+        if ($row !== null) {
+            AccountEmails::sendResetLink($row);
         }
 
         return back()->with('status', $message);

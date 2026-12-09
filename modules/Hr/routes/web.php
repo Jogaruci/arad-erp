@@ -68,6 +68,8 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::delete('employees/{uuid}/files/{file}', [EmployeeController::class, 'fileDestroy'])->name('employees.files.destroy')->whereUuid(['uuid', 'file']);
         Route::post('employees/{uuid}/account', [EmployeeController::class, 'account'])->name('employees.account')->whereUuid('uuid');
         Route::post('employees/{uuid}/account/password', [EmployeeController::class, 'accountPassword'])->name('employees.account.password')->whereUuid('uuid');
+        Route::post('employees/{uuid}/account/reset-link', [EmployeeController::class, 'accountResetLink'])->name('employees.account.reset-link')->whereUuid('uuid')->middleware('throttle:10,1');
+        Route::put('employees/{uuid}/account/backup-email', [EmployeeController::class, 'accountBackupEmail'])->name('employees.account.backup-email')->whereUuid('uuid');
         Route::delete('employees/{uuid}/account', [EmployeeController::class, 'accountUnlink'])->name('employees.account.unlink')->whereUuid('uuid');
         Route::get('import', [ImportController::class, 'show'])->name('import');
         Route::post('import/preview', [ImportController::class, 'preview'])->name('import.preview');
