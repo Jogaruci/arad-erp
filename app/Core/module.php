@@ -23,6 +23,7 @@ return [
         'core.audit.view' => ['View the audit log'],
         'core.settings.manage' => ['Change global settings', true],
         'core.mail.manage' => ['System e-mail (SMTP / IMAP) – only a Super Admin can open it', true],
+        'core.system.manage' => ['System: backups, moving to another server, server check – only a Super Admin', true],
     ],
 
     // Sidebar entries (shown only with the permission). Icons: lucide-vue-next names.
@@ -31,6 +32,7 @@ return [
         ['title' => 'Company', 'href' => '/admin/company', 'icon' => 'Building2', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'Currency rates', 'href' => '/admin/currency-rates', 'icon' => 'Coins', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'E-mail', 'href' => '/admin/mail', 'icon' => 'Mail', 'permission' => 'core.mail.manage', 'super_admin' => true, 'group' => 'Administration'],
+        ['title' => 'System & backup', 'href' => '/admin/system', 'icon' => 'ServerCog', 'permission' => 'core.system.manage', 'super_admin' => true, 'group' => 'Administration'],
         ['title' => 'API tokens', 'href' => '/admin/api-tokens', 'icon' => 'KeyRound', 'permission' => 'core.settings.manage', 'group' => 'Administration'],
         ['title' => 'Roles & Permissions', 'href' => '/admin/roles', 'icon' => 'ShieldCheck', 'permission' => 'core.role.view', 'group' => 'Administration'],
     ],

@@ -4,6 +4,7 @@ use App\Core\Http\Controllers\ApiTokenController;
 use App\Core\Http\Controllers\CompanyController;
 use App\Core\Http\Controllers\CurrencyRateController;
 use App\Core\Http\Controllers\MailSettingsController;
+use App\Core\Http\Controllers\SystemController;
 use App\Core\Http\Controllers\RoleController;
 use App\Core\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,16 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
     Route::put('mail', [MailSettingsController::class, 'update'])->name('mail.update');
     Route::post('mail/test-smtp', [MailSettingsController::class, 'testSmtp'])->name('mail.test-smtp')->middleware('throttle:10,1');
     Route::post('mail/test-imap', [MailSettingsController::class, 'testImap'])->name('mail.test-imap')->middleware('throttle:10,1');
+
+    // system: backups, installation package, restore – Super Admin only (checked in the controller)
+    Route::get('system', [SystemController::class, 'index'])->name('system.index');
+    Route::get('system/status', [SystemController::class, 'status'])->name('system.status');
+    Route::post('system/backup', [SystemController::class, 'backup'])->name('system.backup')->middleware('throttle:10,1');
+    Route::post('system/package', [SystemController::class, 'package'])->name('system.package')->middleware('throttle:10,1');
+    Route::post('system/upload', [SystemController::class, 'upload'])->name('system.upload');
+    Route::post('system/restore', [SystemController::class, 'restore'])->name('system.restore')->middleware('throttle:5,1');
+    Route::get('system/files/{name}', [SystemController::class, 'download'])->name('system.download')->where('name', '[A-Za-z0-9._-]+');
+    Route::delete('system/files/{name}', [SystemController::class, 'destroy'])->name('system.destroy')->where('name', '[A-Za-z0-9._-]+');
 
     Route::delete('roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy')->whereNumber('role')->middleware('can:core.role.manage');
 });
