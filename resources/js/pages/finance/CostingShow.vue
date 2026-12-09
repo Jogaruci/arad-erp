@@ -274,6 +274,10 @@ const flashError = computed(() => (page.props.errors as Record<string, string>)?
                             <Button class="w-full" :disabled="form.processing || !result || !revisions.length" @click="save">
                                 <Save class="mr-1 size-4" /> Save costing
                             </Button>
+                            <p class="text-xs text-muted-foreground">
+                                Saving makes the total the price of this item (production cost, INR) – used like any other price: in the costing of higher
+                                assemblies, calculations and stock value. The selling price of a product stays in the Sales price lists.
+                            </p>
                         </template>
                     </div>
 

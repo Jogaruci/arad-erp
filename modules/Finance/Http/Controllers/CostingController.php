@@ -136,7 +136,8 @@ final class CostingController extends Controller
         $r = $this->costing->calculate((int) $item->id, $inputs['revision_id'], $inputs);
         abort_if($r['revision_id'] === null, 422, 'The product has no BOM.');
 
-        $this->guardWrite(fn () => DB::table('fin_costings')->insert([
+        $this->guardWrite(function () use ($item, $inputs, $r, $request): void {
+            DB::table('fin_costings')->insert([
             'item_id' => $item->id,
             'bom_revision_id' => $r['revision_id'],
             'revision' => $r['revision'],
@@ -150,9 +151,24 @@ final class CostingController extends Controller
             'snapshot' => json_encode($r),
             'note' => $inputs['note'],
             'created_by' => $request->user()->id,
-        ]));
+            ]);
+            // the result is the price of the board / product from now on (its production cost, in INR),
+            // used like the price of any other item: in the costing of higher assemblies, stock value, calculations.
+            // The selling price of a finished product stays separate (Sales price lists).
+            DB::table('inv_items')->where('id', $item->id)->update([
+                'cost_price' => sprintf('%.6F', $r['total_inr']),
+                'cost_currency' => 'INR',
+                'cost_status' => 'costing',
+                'cost_note' => 'Production cost from BOM costing, rev ' . $r['revision'] . ', ' . date('d.m.Y')
+                    . ($r['missing'] ? ' – ' . count($r['missing']) . ' component price(s) missing' : ''),
+                'cost_updated_at' => now(),
+                'cost_approved_at' => now(),
+                'cost_approved_by' => $request->user()->id,
+            ]);
+        });
 
-        return back()->with('success', 'Costing saved.' . ($r['missing'] ? ' ' . count($r['missing']) . ' component price(s) are missing.' : ''));
+        return back()->with('success', 'Costing saved. ' . number_format((float) $r['total_inr'], 2, '.', ',') . ' INR is now the price (production cost) of ' . ($item->part_number ?: $item->code) . '.'
+            . ($r['missing'] ? ' ' . count($r['missing']) . ' component price(s) are missing.' : ''));
     }
 
     /** A saved costing with its lines as they were. */

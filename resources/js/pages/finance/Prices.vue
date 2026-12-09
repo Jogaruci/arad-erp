@@ -48,6 +48,7 @@ const STATUS: Record<string, string> = {
     approved: 'Approved',
     manual: 'Entered by hand',
     purchase: 'From purchase',
+    costing: 'BOM costing (production cost)',
     missing: 'Without price',
     all: 'All',
 };

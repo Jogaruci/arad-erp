@@ -24,7 +24,7 @@ final class PriceController extends Controller
 {
     use HandlesDatabaseWrites;
 
-    public const STATUSES = ['unverified', 'approved', 'manual', 'purchase', 'missing', 'all'];
+    public const STATUSES = ['unverified', 'approved', 'manual', 'purchase', 'costing', 'missing', 'all'];
 
     public function index(Request $request): Response
     {

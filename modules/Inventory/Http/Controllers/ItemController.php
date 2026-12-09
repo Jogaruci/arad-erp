@@ -376,7 +376,8 @@ final class ItemController extends Controller
                 'price' => $this->number($item->cost_price),
                 'currency' => $item->cost_currency,
                 'updated_at' => $item->cost_updated_at,
-                'status' => $item->cost_status ?? null,   // 'unverified' = not approved yet (grey)
+                'status' => $item->cost_status ?? null,   // 'unverified' = not approved yet (grey), 'costing' = production cost from the BOM costing
+                'note' => $item->cost_status === 'costing' ? $item->cost_note : null,
             ];
         }
         $result['lastCount'] = DB::table('inv_stock_counts as sc')->leftJoin('users as u', 'u.id', '=', 'sc.user_id')

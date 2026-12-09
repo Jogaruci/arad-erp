@@ -45,7 +45,7 @@ interface Details {
         currency_code: string | null;
         price_date: string | null;
     }[];
-    cost?: { price: string | null; currency: string | null; updated_at: string | null; status?: string | null };
+    cost?: { price: string | null; currency: string | null; updated_at: string | null; status?: string | null; note?: string | null };
     lastCount: { counted_at: string; user: string | null } | null;
     warehouses?: { id: number; name: string; is_default: boolean }[];
     can: { edit: boolean; delete: boolean; preferred: boolean; count: boolean; history: boolean; substitutes: boolean; label: boolean };
@@ -373,13 +373,14 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
             </section>
 
             <section v-if="data.cost">
-                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Cost price</h4>
+                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ data.cost.status === 'costing' ? 'Production cost' : 'Cost price' }}</h4>
                 <div class="flex justify-between rounded-lg border px-3 py-1.5">
                     <span :class="data.cost.status === 'unverified' ? 'text-muted-foreground/70' : 'font-medium'" :title="data.cost.status === 'unverified' ? 'Price not approved yet' : ''"
                         >{{ data.cost.price ? `${data.cost.price} ${data.cost.currency ?? ''}` : '—' }}</span
                     >
                     <span v-if="data.cost.updated_at" class="text-xs text-muted-foreground">{{ formatDateTime(data.cost.updated_at) }}</span>
                 </div>
+                <p v-if="data.cost.note" class="mt-1 text-xs text-muted-foreground">{{ data.cost.note }}</p>
             </section>
 
             <!-- built-in fields -->
