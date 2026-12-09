@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, router } from '@inertiajs/vue3';
-import { Plus, RotateCcw, Search } from 'lucide-vue-next';
+import { Mail, Plus, RotateCcw, Search } from 'lucide-vue-next';
 import { reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -20,6 +20,8 @@ interface Row {
     prepared_by: string | null;
     approved_by: string | null;
     lines: number;
+    mail_new: number;
+    mail_count: number;
     total: string | null;
 }
 
@@ -123,7 +125,15 @@ const statusClass: Record<string, string> = {
                     </thead>
                     <tbody>
                         <tr v-for="r in rows" :key="r.uuid" class="cursor-pointer border-b hover:bg-muted/40" @click="router.visit(route('purchase.pos.show', r.uuid))">
-                            <td class="whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}
+                                <span
+                                    v-if="r.mail_new > 0"
+                                    class="ml-1 inline-flex items-center gap-0.5 rounded bg-green-100 px-1 py-0.5 font-sans text-[10px] font-semibold text-green-800"
+                                    :title="`${r.mail_new} new e-mail(s) from the vendor`"
+                                    ><Mail class="size-3" />{{ r.mail_new }}</span
+                                >
+                                <Mail v-else-if="r.mail_count > 0" class="ml-1 inline size-3 text-muted-foreground" title="E-mailed" />
+                            </td>
                             <td class="px-3 py-2">
                                 {{ r.vendor }} <span class="text-xs text-muted-foreground">{{ r.country }}</span>
                             </td>

@@ -424,12 +424,12 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('pack_quantity')" class="grid gap-2">
                             <Label>Quantity per package</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.pack_quantity" placeholder="e.g. 5000" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.pack_quantity" placeholder="e.g. 5000" />
                             <InputError :message="form.errors.pack_quantity" />
                         </div>
                         <div v-if="show('production_moq')" class="grid gap-2">
                             <Label>Production MOQ</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.production_moq" placeholder="minimum for the machine" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.production_moq" placeholder="minimum for the machine" />
                             <InputError :message="form.errors.production_moq" />
                         </div>
                         <div v-if="show('rohs')" class="grid gap-2">
@@ -455,12 +455,12 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('min_stock')" class="grid gap-2">
                             <Label>Minimum stock</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.min_stock" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.min_stock" />
                             <InputError :message="form.errors.min_stock" />
                         </div>
                         <div v-if="show('reorder_qty')" class="grid gap-2">
                             <Label>Reorder quantity</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.reorder_qty" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.reorder_qty" />
                             <InputError :message="form.errors.reorder_qty" />
                         </div>
                         <div v-if="show('lead_time_days')" class="grid gap-2">
@@ -493,7 +493,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('weight_g')" class="grid gap-2">
                             <Label>Weight (g)</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.weight_g" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.weight_g" />
                             <InputError :message="form.errors.weight_g" />
                         </div>
                         <div v-if="show('barcode')" class="grid gap-2">
@@ -503,7 +503,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="can('inventory.price.edit')" class="grid gap-2">
                             <Label>Cost price ({{ item?.cost_currency || 'INR' }})</Label>
-                            <DecimalInput v-model="form.cost_price" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" />
+                            <DecimalInput v-model="form.cost_price" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" />
                             <InputError :message="form.errors.cost_price" />
                         </div>
                         <div v-if="show('datasheet_url')" class="grid gap-2 sm:col-span-2">
@@ -547,7 +547,7 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="grid gap-2">
                             <Label>Quantity ({{ form.unit_code }})</Label>
-                            <DecimalInput number :decimals="4" class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm" v-model="form.initial_quantity" placeholder="0" />
+                            <DecimalInput number :decimals="4" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm" v-model="form.initial_quantity" placeholder="0" />
                             <InputError :message="form.errors.initial_quantity" />
                         </div>
                         <div class="grid gap-2">

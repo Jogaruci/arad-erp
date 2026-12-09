@@ -24,13 +24,15 @@ final class MailSettingsController extends Controller
     public function edit(Request $request): Response
     {
         $this->superAdmin($request);
-        $s = MailSettings::get();
+        $box = $this->box($request);
+        $s = MailSettings::get($box);
         foreach (['smtp', 'imap'] as $k) {
             $s[$k]['password_set'] = ! empty($s[$k]['password']);
             unset($s[$k]['password']);
         }
 
         return Inertia::render('core/Mail', [
+            'box' => $box,
             'settings' => $s,
             'env' => ['mailer' => (string) config('mail.default'), 'from' => (string) config('mail.from.address')],
             'imapExtension' => function_exists('imap_open'),
@@ -40,6 +42,7 @@ final class MailSettingsController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $this->superAdmin($request);
+        $box = $this->box($request);
         $d = $request->validate([
             'smtp.enabled' => ['boolean'],
             'smtp.host' => ['nullable', 'required_if:smtp.enabled,true', 'string', 'max:190', 'regex:/^[A-Za-z0-9.-]+$/'],
@@ -61,7 +64,7 @@ final class MailSettingsController extends Controller
             'imap.clear_password' => ['boolean'],
             'imap.folder' => ['nullable', 'string', 'max:120'],
         ]);
-        $old = MailSettings::get();
+        $old = MailSettings::get($box);
         $new = [];
         foreach (['smtp', 'imap'] as $k) {
             $v = array_intersect_key($d[$k] ?? [], MailSettings::DEFAULTS[$k]);
@@ -70,25 +73,27 @@ final class MailSettingsController extends Controller
                 : (($d[$k]['password'] ?? '') !== '' ? Crypt::encryptString((string) $d[$k]['password']) : ($old[$k]['password'] ?? null));
             $new[$k] = array_replace(MailSettings::DEFAULTS[$k], array_map(fn ($x) => $x ?? '', $v), ['password' => $v['password']]);
         }
-        $this->guardWrite(fn () => MailSettings::put($new, (int) $request->user()->id));
+        $this->guardWrite(fn () => MailSettings::put($new, (int) $request->user()->id, $box));
 
-        return back()->with('success', 'E-mail settings saved.');
+        return back()->with('success', ($box === 'purchase' ? 'Purchase mailbox' : 'E-mail settings') . ' saved.');
     }
 
     public function testSmtp(Request $request): RedirectResponse
     {
         $this->superAdmin($request);
         $to = $request->validate(['to' => ['required', 'email']])['to'];
+        $box = $this->box($request);
         MailSettings::apply();
+        $sender = MailSettings::sender($box);
         try {
             app('mail.manager')->forgetMailers();
-            Mail::raw("This is a test e-mail from " . config('app.name') . ".\nIf you read this, sending e-mails works.", function ($m) use ($to): void {
-                $m->to($to)->subject('Test e-mail – ' . config('app.name'));
+            Mail::mailer($sender['mailer'])->raw("This is a test e-mail from " . config('app.name') . ($box === 'purchase' ? ' (purchase mailbox)' : '') . ".\nIf you read this, sending e-mails works.", function ($m) use ($to, $sender): void {
+                $m->to($to)->from($sender['from']['address'], $sender['from']['name'])->subject('Test e-mail – ' . config('app.name'));
             });
         } catch (Throwable $e) {
             return back()->with('error', 'Sending failed: ' . mb_substr($e->getMessage(), 0, 400));
         }
-        $mailer = (string) config('mail.default');
+        $mailer = (string) ($sender['mailer'] ?? config('mail.default'));
 
         return back()->with($mailer === 'log' ? 'error' : 'success', $mailer === 'log'
             ? 'SMTP is not switched on – the test e-mail only went to the log file.'
@@ -98,13 +103,20 @@ final class MailSettingsController extends Controller
     public function testImap(Request $request): RedirectResponse
     {
         $this->superAdmin($request);
-        $imap = MailSettings::get()['imap'];
+        $imap = MailSettings::get($this->box($request))['imap'];
         if (trim((string) $imap['host']) === '') {
             return back()->with('error', 'Save the IMAP server first.');
         }
         $r = MailSettings::testImap($imap);
 
         return back()->with($r['ok'] ? 'success' : 'error', $r['message']);
+    }
+
+    private function box(Request $request): string
+    {
+        $box = (string) $request->input('box', 'system');
+
+        return isset(MailSettings::BOXES[$box]) ? $box : 'system';
     }
 
     private function superAdmin(Request $request): void

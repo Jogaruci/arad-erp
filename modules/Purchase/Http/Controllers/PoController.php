@@ -31,6 +31,7 @@ final class PoController extends Controller
 
     public function index(Request $request): Response
     {
+        \Modules\Purchase\Services\DocMail::checkSoon();     // vendor replies (also every 5 minutes by the scheduler)
         $f = $request->validate([
             'status' => ['nullable', Rule::in(['open', 'all', ...array_keys(PoService::STATUSES)])],
             'vendor' => ['nullable', 'integer'],
@@ -77,6 +78,7 @@ final class PoController extends Controller
                 'u.name as prepared_by', 'a.name as approved_by',
                 DB::raw('(SELECT count(*) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS lines'),
                 DB::raw('(SELECT COALESCE(sum(pl.quantity * pl.unit_price), 0) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS subtotal'),
+                DB::raw(\Modules\Purchase\Services\DocMail::unseenSql('po', 'p')),
             ])->map(function ($r) use ($prices) {
                 $r->total = $prices ? number_format((float) $r->subtotal + (float) $r->shipping_cost, 2, '.', ',') : null;
                 unset($r->subtotal, $r->shipping_cost);
@@ -123,6 +125,8 @@ final class PoController extends Controller
         $editable = in_array($po->status, PoService::EDITABLE, true);
 
         return Inertia::render('purchase/PoShow', [
+            'mails' => \Modules\Purchase\Services\DocMail::forDocument('po', (int) $po->id, (int) $request->user()->id),
+            'mailState' => \Modules\Purchase\Services\DocMail::state(),
             'po' => [
                 'uuid' => $po->uuid, 'number' => $po->number, 'status' => $po->status, 'version' => $po->version,
                 'currency_code' => $po->currency_code, 'order_date' => $po->order_date, 'due_date' => $po->due_date,
@@ -369,7 +373,14 @@ final class PoController extends Controller
     {
         abort_unless($request->user()->can('purchase.price.view'), 403);
         $po = $this->find($uuid);
-        $vendor = DB::table('inv_suppliers')->where('id', $po->supplier_id)->first();
+        $html = DocumentHtml::render($this->document($po));
+
+        return response($html)->header('Content-Type', 'text/html; charset=UTF-8')->header('Cache-Control', 'no-store');
+    }
+
+    /** The document (RFQ / PO) as data for DocumentHtml (print) and DocumentPdf (e-mail attachment). @return array<string, mixed> */
+    public function document(object $po): array
+    {        $vendor = DB::table('inv_suppliers')->where('id', $po->supplier_id)->first();
         $contact = DB::table('pur_vendor_contacts')->where('supplier_id', $po->supplier_id)->orderByDesc('is_primary')->orderBy('sort')->first();
         $users = DB::table('users')->whereIn('id', array_filter([$po->prepared_by, $po->approved_by]))->pluck('name', 'id');
         $cur = $po->currency_code;
@@ -399,7 +410,7 @@ final class PoController extends Controller
         }
         $total = round($subtotal + (float) $po->shipping_cost, 2);
 
-        $html = DocumentHtml::render([
+        return [
             'mode' => 'po',
             'title' => 'PURCHASE ORDER',
             'watermark' => in_array($po->status, ['approved', 'sent', 'partial', 'received', 'closed'], true) ? null
@@ -420,9 +431,7 @@ final class PoController extends Controller
             'notes' => $po->notes,
             'terms_title' => 'Payment terms',
             'terms' => $po->payment_terms,
-        ]);
-
-        return response($html)->header('Content-Type', 'text/html; charset=UTF-8')->header('Cache-Control', 'no-store');
+        ];
     }
 
     // ------------------------------------------------------------------

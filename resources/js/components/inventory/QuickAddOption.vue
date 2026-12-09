@@ -49,7 +49,7 @@ const save = async () => {
 <template>
     <button
         type="button"
-        class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        class="inline-flex h-10 w-10 shrink-0 items-center justify-center self-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
         :title="`Add a new ${label.toLowerCase()}`"
         @click="start"
     >

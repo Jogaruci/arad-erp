@@ -9,6 +9,8 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import DocMails from '@/components/purchase/DocMails.vue';
+import SendMailDialog from '@/components/purchase/SendMailDialog.vue';
 import { ArrowLeft, Ban, Check, FileDown, PackageCheck, ReceiptText, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
@@ -62,6 +64,8 @@ const props = defineProps<{
     returns: { uuid: string; number: string; status: string }[];
     invoices: { uuid: string; number: string; vendor_invoice_no: string; status: string }[];
     events: { event: string; note: string | null; created_at: string; user: string | null }[];
+    mails: any[];
+    mailState: { checked_at: string | null; error: string | null; ready: boolean };
     statuses: Record<string, string>;
     currencies: string[];
     can: {
@@ -195,6 +199,7 @@ function destroy() {
 
 const dt = (v: string) => new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const EVENTS: Record<string, string> = {
+    mailed: 'E-mailed',
     created: 'Created',
     from_rfq: 'Lines from RFQ',
     edited: 'Changed',
@@ -273,6 +278,12 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <Button v-if="can.prices" variant="outline" as-child>
                         <a :href="route('purchase.pos.print', po.uuid)" target="_blank" rel="noopener"><FileDown /> PDF</a>
                     </Button>
+                    <SendMailDialog
+                        v-if="can.prices && ['approved', 'sent', 'partial', 'received', 'closed'].includes(po.status)"
+                        type="po"
+                        :uuid="po.uuid"
+                        :number="po.number"
+                    />
                     <Button v-if="can.submit" @click="action('submit', 'Send this PO for approval?')"><Send /> Send for approval</Button>
                     <Button v-if="can.approve" @click="action('approve', 'Approve this PO? Its prices become the purchase prices of the items.')"><Check /> Approve</Button>
                     <Button v-if="can.reject" variant="outline" @click="reject"><Undo2 /> Return to draft</Button>
@@ -469,6 +480,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                 <Button :disabled="form.processing || !form.isDirty" @click="save">Save</Button>
                 <span v-if="form.isDirty" class="text-sm text-amber-700">Unsaved changes</span>
             </div>
+
+            <DocMails :mails="mails" :state="mailState" />
 
             <div class="rounded-xl border p-4">
                 <div class="mb-2 text-sm font-medium">History</div>

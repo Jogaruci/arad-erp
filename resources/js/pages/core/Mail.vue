@@ -4,24 +4,26 @@ import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { Inbox, Save, Send } from 'lucide-vue-next';
 import { ref } from 'vue';
 
 type Dict = Record<string, any>;
-const props = defineProps<{ settings: { smtp: Dict; imap: Dict }; env: { mailer: string; from: string }; imapExtension: boolean }>();
+const props = defineProps<{ box: 'system' | 'purchase'; settings: { smtp: Dict; imap: Dict }; env: { mailer: string; from: string }; imapExtension: boolean }>();
+const isPurchase = props.box === 'purchase';
 
 const breadcrumbs = [{ title: 'E-mail', href: '/admin/mail' }];
 const { password_set: smtpSet, ...smtp } = props.settings.smtp;
 const { password_set: imapSet, ...imap } = props.settings.imap;
 const form = useForm({
+    box: props.box,
     smtp: { ...smtp, password: '', clear_password: false },
     imap: { ...imap, password: '', clear_password: false },
 });
 const save = () => form.put(route('admin.mail.update'), { preserveScroll: true, onSuccess: () => ((form.smtp.password = ''), (form.imap.password = '')) });
 const to = ref('');
-const testSmtp = () => router.post(route('admin.mail.test-smtp'), { to: to.value }, { preserveScroll: true });
-const testImap = () => router.post(route('admin.mail.test-imap'), {}, { preserveScroll: true });
+const testSmtp = () => router.post(route('admin.mail.test-smtp'), { to: to.value, box: props.box }, { preserveScroll: true });
+const testImap = () => router.post(route('admin.mail.test-imap'), { box: props.box }, { preserveScroll: true });
 const portFor = (kind: 'smtp' | 'imap', enc: string) => {
     if (kind === 'smtp') form.smtp.port = enc === 'ssl' ? 465 : enc === 'tls' ? 587 : 25;
     else form.imap.port = enc === 'ssl' ? 993 : 143;
@@ -33,7 +35,26 @@ const cls = 'mt-1 h-9 w-full rounded-md border border-input bg-background px-2 t
     <AppLayout :breadcrumbs="breadcrumbs">
         <Head title="System e-mail" />
         <form class="max-w-4xl space-y-6 px-4 py-6" @submit.prevent="save">
-            <Heading title="System e-mail" description="The mailbox the ERP sends from (payslips, documents) and reads (IMAP, for later functions). Only a Super Admin sees this page." />
+            <Heading
+                :title="isPurchase ? 'Purchase mailbox' : 'System e-mail'"
+                :description="
+                    isPurchase
+                        ? 'The mailbox of the purchase department: RFQs and POs are sent from it, replies of vendors are read from it (IMAP). Only a Super Admin sees this page.'
+                        : 'The mailbox the ERP sends from (payslips, password resets, login codes). Only a Super Admin sees this page.'
+                "
+            />
+            <nav class="inline-flex gap-1 rounded-lg border bg-muted/60 p-1 text-sm">
+                <Link
+                    v-for="b in [
+                        { key: 'system', label: 'System e-mail' },
+                        { key: 'purchase', label: 'Purchase mailbox' },
+                    ]"
+                    :key="b.key"
+                    :href="route('admin.mail.edit', { box: b.key })"
+                    :class="['rounded-md px-3 py-1.5 font-medium', box === b.key ? 'bg-primary text-primary-foreground shadow' : 'text-muted-foreground hover:bg-accent']"
+                    >{{ b.label }}</Link
+                >
+            </nav>
             <FlashMessage />
 
             <section class="space-y-3 rounded-lg border p-4">
@@ -42,7 +63,11 @@ const cls = 'mt-1 h-9 w-full rounded-md border border-input bg-background px-2 t
                     <h3 class="flex-1 font-medium">Sending (SMTP)</h3>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.smtp.enabled" type="checkbox" class="size-4" /> Use these settings</label>
                 </div>
-                <p v-if="!form.smtp.enabled" class="text-xs text-muted-foreground">Off: the values of .env are used (now: mailer “{{ env.mailer }}”{{ env.mailer === 'log' ? ' – e-mails are not sent, only written to the log' : '' }}).</p>
+                <p v-if="!form.smtp.enabled && isPurchase" class="text-xs text-muted-foreground">
+                    Off: RFQs and POs go out through the system e-mail. Fill at least “From – e-mail” (e.g. purchase@yourcompany.in) – the system server must allow
+                    sending with that address.
+                </p>
+                <p v-else-if="!form.smtp.enabled" class="text-xs text-muted-foreground">Off: the values of .env are used (now: mailer “{{ env.mailer }}”{{ env.mailer === 'log' ? ' – e-mails are not sent, only written to the log' : '' }}).</p>
                 <div class="grid gap-3 sm:grid-cols-4">
                     <label class="text-sm sm:col-span-2">Server (host)<input v-model="form.smtp.host" placeholder="smtp.gmail.com / smtp.office365.com / mail.yourdomain.in" :class="cls" /></label>
                     <label class="text-sm"
@@ -79,7 +104,13 @@ const cls = 'mt-1 h-9 w-full rounded-md border border-input bg-background px-2 t
                     <h3 class="flex-1 font-medium">Mailbox (IMAP)</h3>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.imap.enabled" type="checkbox" class="size-4" /> Use</label>
                 </div>
-                <p class="text-xs text-muted-foreground">For reading incoming e-mails (e.g. replies, invoices from suppliers) – used by later functions. Usually the same account as above.</p>
+                <p class="text-xs text-muted-foreground">
+                    {{
+                        isPurchase
+                            ? 'Read every few minutes: a reply of a vendor to an RFQ or PO is shown with an envelope at that document. Usually the same account as above.'
+                            : 'For reading incoming e-mails – used by later functions. Usually the same account as above.'
+                    }}
+                </p>
                 <div class="grid gap-3 sm:grid-cols-4">
                     <label class="text-sm sm:col-span-2">Server (host)<input v-model="form.imap.host" placeholder="imap.gmail.com / outlook.office365.com" :class="cls" /></label>
                     <label class="text-sm"

@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Purchase\Http\Controllers\DeficitController;
+use Modules\Purchase\Http\Controllers\DocMailController;
 use Modules\Purchase\Http\Controllers\InvoiceController;
 use Modules\Purchase\Http\Controllers\MinStockController;
 use Modules\Purchase\Http\Controllers\PoController;
@@ -16,6 +17,11 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
     // checked in the controllers: Purchase or "may make requests" (those land on Requests)
     Route::get('/', [DeficitController::class, 'index'])->name('deficit.index');
     Route::get('requests', [RequestController::class, 'index'])->name('requests.index');
+
+    // RFQ / PO by e-mail (rights checked in the controller) and the vendor replies
+    Route::get('mail/{type}/{uuid}/compose', [DocMailController::class, 'compose'])->name('mail.compose')->whereIn('type', ['rfq', 'po'])->whereUuid('uuid');
+    Route::post('mail/{type}/{uuid}', [DocMailController::class, 'send'])->name('mail.send')->whereIn('type', ['rfq', 'po'])->whereUuid('uuid')->middleware('throttle:20,1');
+    Route::post('mail/check', [DocMailController::class, 'check'])->name('mail.check')->middleware(['can:purchase.list.view', 'throttle:6,1']);
 
     Route::middleware('can:purchase.list.view')->group(function (): void {
         Route::get('deficit/search', [DeficitController::class, 'search'])->name('deficit.search');

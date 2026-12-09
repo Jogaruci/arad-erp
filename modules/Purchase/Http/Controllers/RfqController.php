@@ -34,6 +34,7 @@ final class RfqController extends Controller
 
     public function index(Request $request): Response
     {
+        \Modules\Purchase\Services\DocMail::checkSoon();     // vendor replies (also every 5 minutes by the scheduler)
         $f = $request->validate([
             'status' => ['nullable', Rule::in(['open', 'all', ...array_keys(self::STATUSES)])],
             'vendor' => ['nullable', 'integer'],
@@ -79,6 +80,7 @@ final class RfqController extends Controller
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.unit_price IS NOT NULL) AS priced'),
                 DB::raw('(SELECT sum(rl.quantity * rl.unit_price) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.is_selected) AS total'),
                 DB::raw('(SELECT count(*) FROM pur_rfq_outdated o WHERE o.rfq_id = r.id) AS outdated'),
+                DB::raw(\Modules\Purchase\Services\DocMail::unseenSql('rfq', 'r')),
             ])->map(fn ($r) => tap($r, fn () => $r->total = $r->total !== null && $prices ? Num::money($r->total) : null)),
         ]);
     }
@@ -88,6 +90,8 @@ final class RfqController extends Controller
         $rfq = $this->find($uuid);
 
         return Inertia::render('purchase/RfqShow', [
+            'mails' => \Modules\Purchase\Services\DocMail::forDocument('rfq', (int) $rfq->id, (int) $request->user()->id),
+            'mailState' => \Modules\Purchase\Services\DocMail::state(),
             'rfq' => [
                 'uuid' => $rfq->uuid, 'number' => $rfq->number, 'status' => $rfq->status, 'currency_code' => $rfq->currency_code,
                 'notes' => $rfq->notes, 'version' => $rfq->version, 'created_at' => $rfq->created_at, 'sent_at' => $rfq->sent_at,
@@ -295,7 +299,14 @@ final class RfqController extends Controller
     public function print(string $uuid): HttpResponse
     {
         $rfq = $this->find($uuid);
-        $vendor = DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first();
+        $html = DocumentHtml::render($this->document($rfq));
+
+        return response($html)->header('Content-Type', 'text/html; charset=UTF-8')->header('Cache-Control', 'no-store');
+    }
+
+    /** The document (RFQ / PO) as data for DocumentHtml (print) and DocumentPdf (e-mail attachment). @return array<string, mixed> */
+    public function document(object $rfq): array
+    {        $vendor = DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first();
         $contact = DB::table('pur_vendor_contacts')->where('supplier_id', $rfq->supplier_id)->orderByDesc('is_primary')->orderBy('sort')->first();
         $prepared = DB::table('users')->where('id', $rfq->created_by)->value('name');
 
@@ -317,7 +328,7 @@ final class RfqController extends Controller
             ];
         }
 
-        $html = DocumentHtml::render([
+        return [
             'mode' => 'rfq',
             'title' => 'REQUEST FOR QUOTATION',
             'meta' => [
@@ -336,9 +347,7 @@ final class RfqController extends Controller
             'terms_title' => 'Please quote',
             'terms' => "Unit price in {$rfq->currency_code} for the exact manufacturer and part number, MOQ, package quantity, lead time"
                 . ' and shipping cost. If you offer an alternative part, please mark it clearly.',
-        ]);
-
-        return response($html)->header('Content-Type', 'text/html; charset=UTF-8')->header('Cache-Control', 'no-store');
+        ];
     }
 
     // ------------------------------------------------------------------

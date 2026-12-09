@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, router } from '@inertiajs/vue3';
-import { RotateCcw, Search } from 'lucide-vue-next';
+import { Mail, RotateCcw, Search } from 'lucide-vue-next';
 import { computed, reactive, watch } from 'vue';
 
 interface Row {
@@ -19,6 +19,8 @@ interface Row {
     country: string;
     created_by: string | null;
     lines: number;
+    mail_new: number;
+    mail_count: number;
     priced: number;
     outdated: number;
     total: string | null;
@@ -100,7 +102,15 @@ const statusClass: Record<string, string> = {
                             :class="['cursor-pointer border-b last:border-0', r.outdated > 0 ? 'bg-red-50 hover:bg-red-100 dark:bg-red-950/30' : 'hover:bg-muted/40']"
                             @click="router.visit(route('purchase.rfqs.show', r.uuid))"
                         >
-                            <td class="w-40 whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}</td>
+                            <td class="w-40 whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}
+                                <span
+                                    v-if="r.mail_new > 0"
+                                    class="ml-1 inline-flex items-center gap-0.5 rounded bg-green-100 px-1 py-0.5 font-sans text-[10px] font-semibold text-green-800"
+                                    :title="`${r.mail_new} new e-mail(s) from the vendor`"
+                                    ><Mail class="size-3" />{{ r.mail_new }}</span
+                                >
+                                <Mail v-else-if="r.mail_count > 0" class="ml-1 inline size-3 text-muted-foreground" title="E-mailed" />
+                            </td>
                             <td class="w-28 px-3 py-2"><span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span></td>
                             <td class="px-3 py-2">{{ r.lines }} item{{ r.lines === 1 ? '' : 's' }} <span class="text-muted-foreground">· {{ r.priced }} priced</span>
                                 <span v-if="r.outdated > 0" class="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" title="The quantity needed grew after the RFQ">

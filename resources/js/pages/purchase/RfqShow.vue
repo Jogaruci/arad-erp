@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import DocMails from '@/components/purchase/DocMails.vue';
+import SendMailDialog from '@/components/purchase/SendMailDialog.vue';
 import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Send, FileUp, ShoppingCart, Trash2, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { sendForm } from '@/lib/api';
@@ -50,6 +52,8 @@ const props = defineProps<{
     statuses: Record<string, string>;
     currencies: string[];
     can: { edit: boolean; toPo: boolean; prices: boolean };
+    mails: any[];
+    mailState: { checked_at: string | null; error: string | null; ready: boolean };
     po: { uuid: string; number: string }[];
 }>();
 
@@ -228,6 +232,7 @@ function csvExport(e: Event) {
                         <option value="lcsc">LCSC</option>
                         <option value="element14">element14 / Farnell</option>
                     </select>
+                    <SendMailDialog v-if="can.edit && rfq.status !== 'cancelled'" type="rfq" :uuid="rfq.uuid" :number="rfq.number" />
                     <template v-if="can.edit">
                         <Button variant="outline" title="Import the cart exported from the vendor's web shop: prices, quantities, what was ordered" @click="cartOpen = true">
                             <ShoppingCart /> Import cart
@@ -358,6 +363,8 @@ function csvExport(e: Event) {
                     ></textarea>
                 </div>
             </div>
+
+            <DocMails :mails="mails" :state="mailState" />
 
             <div v-if="can.edit" class="flex items-center gap-3">
                 <Button :disabled="form.processing || !form.isDirty" @click="save">Save</Button>

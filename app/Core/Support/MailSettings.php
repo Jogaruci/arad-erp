@@ -17,6 +17,9 @@ final class MailSettings
 {
     private const CACHE = 'erp.mail_settings';
 
+    /** Mailboxes: the system one (payslips, passwords …) and the purchase one (RFQ / PO to vendors and their replies). key => settings key */
+    public const BOXES = ['system' => 'mail', 'purchase' => 'mail_purchase'];
+
     public const DEFAULTS = [
         'smtp' => ['enabled' => false, 'host' => '', 'port' => 587, 'encryption' => 'tls', 'username' => '', 'password' => null,
             'from_address' => '', 'from_name' => '', 'reply_to' => '', 'timeout' => 20],
@@ -24,9 +27,9 @@ final class MailSettings
     ];
 
     /** @return array{smtp: array<string, mixed>, imap: array<string, mixed>} */
-    public static function get(): array
+    public static function get(string $box = 'system'): array
     {
-        $v = (array) Settings::get('core', 'mail', []);
+        $v = (array) Settings::get('core', self::BOXES[$box] ?? 'mail', []);
 
         return [
             'smtp' => array_replace(self::DEFAULTS['smtp'], (array) ($v['smtp'] ?? [])),
@@ -34,10 +37,34 @@ final class MailSettings
         ];
     }
 
-    public static function put(array $value, ?int $userId): void
+    public static function put(array $value, ?int $userId, string $box = 'system'): void
     {
-        Settings::put('core', 'mail', $value, $userId);
+        Settings::put('core', self::BOXES[$box] ?? 'mail', $value, $userId);
         Cache::forget(self::CACHE);
+        Cache::forget(self::CACHE . '.purchase');
+    }
+
+    /**
+     * Name of the Laravel mailer for a mailbox: "purchase" when the purchase mailbox has its own SMTP,
+     * else the system one. Sender address and name of that mailbox (falls back to the system sender).
+     *
+     * @return array{mailer: ?string, from: array{address: string, name: string}, reply_to: ?string}
+     */
+    public static function sender(string $box): array
+    {
+        $system = ['address' => (string) config('mail.from.address'), 'name' => (string) config('mail.from.name')];
+        if ($box !== 'purchase') {
+            return ['mailer' => null, 'from' => $system, 'reply_to' => null];
+        }
+        $smtp = self::get('purchase')['smtp'];
+        $own = ! empty($smtp['enabled']) && trim((string) $smtp['host']) !== '';
+        $address = (string) ($smtp['from_address'] ?: ($own ? $smtp['username'] : ''));
+
+        return [
+            'mailer' => $own ? 'purchase' : null,
+            'from' => $address !== '' ? ['address' => $address, 'name' => (string) ($smtp['from_name'] ?: $system['name'])] : $system,
+            'reply_to' => ($smtp['reply_to'] ?? '') ?: null,
+        ];
     }
 
     public static function secret(?string $cipher): ?string
@@ -60,6 +87,14 @@ final class MailSettings
         } catch (Throwable) {
             return;      // no database yet (install, migrations)
         }
+        try {
+            $purchase = Cache::rememberForever(self::CACHE . '.purchase', fn () => self::get('purchase')['smtp']);
+        } catch (Throwable) {
+            $purchase = [];
+        }
+        if (! empty($purchase['enabled']) && trim((string) ($purchase['host'] ?? '')) !== '') {
+            config(['mail.mailers.purchase' => self::mailerConfig($purchase)]);
+        }
         if (empty($smtp['enabled']) || trim((string) $smtp['host']) === '') {
             return;
         }
@@ -80,6 +115,21 @@ final class MailSettings
         if (! empty($smtp['reply_to'])) {
             config(['mail.reply_to' => ['address' => $smtp['reply_to'], 'name' => $smtp['from_name'] ?: config('app.name')]]);
         }
+    }
+
+    /** @param array<string, mixed> $smtp @return array<string, mixed> */
+    private static function mailerConfig(array $smtp): array
+    {
+        return [
+            'transport' => 'smtp',
+            'scheme' => ($smtp['encryption'] ?? '') === 'ssl' ? 'smtps' : 'smtp',
+            'host' => $smtp['host'],
+            'port' => (int) $smtp['port'],
+            'username' => $smtp['username'] ?: null,
+            'password' => self::secret($smtp['password'] ?? null),
+            'timeout' => (int) ($smtp['timeout'] ?? 20),
+            'local_domain' => parse_url((string) config('app.url'), PHP_URL_HOST) ?: null,
+        ];
     }
 
     /**
