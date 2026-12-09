@@ -54,6 +54,17 @@ const props = defineProps<{
     customers: { id: number; name: string; currency_code: string; category: string | null; price_percent: string | null }[];
     addresses: { id: number; customer_id: number; label: string; address: string; city: string | null; is_default: boolean }[];
     currencies: string[];
+    prefill?: {
+        lead_uuid: string;
+        lead_number: string;
+        customer_id: number | null;
+        currency_code: string;
+        address_id: number | null;
+        quantity: string;
+        customer_ref: string | null;
+        internal_note: string;
+    } | null;
+    leads?: { uuid: string; number: string; title: string }[];
 }>();
 const { can } = usePermissions();
 
@@ -65,17 +76,18 @@ const editable = computed(() => can('sales.order.manage') && (!props.order || pr
 
 const fromProps = () => ({
     version: props.order?.version ?? 0,
-    customer_id: props.order?.customer_id ?? (null as number | null),
-    address_id: props.order?.address_id ?? (null as number | null),
+    customer_id: props.order?.customer_id ?? props.prefill?.customer_id ?? (null as number | null),
+    address_id: props.order?.address_id ?? props.prefill?.address_id ?? (null as number | null),
     item_uuid: props.item?.uuid ?? '',
-    quantity: props.order?.quantity ?? '',
+    quantity: props.order?.quantity ?? props.prefill?.quantity ?? '',
     unit_price: props.order?.unit_price ?? '',
-    currency_code: props.order?.currency_code ?? 'INR',
+    currency_code: props.order?.currency_code ?? props.prefill?.currency_code ?? 'INR',
     due_date: props.order?.due_date ?? '',
     priority: props.order?.priority ?? 0,
-    customer_ref: props.order?.customer_ref ?? '',
+    customer_ref: props.order?.customer_ref ?? props.prefill?.customer_ref ?? '',
     production_note: props.order?.production_note ?? '',
-    internal_note: props.order?.internal_note ?? '',
+    internal_note: props.order?.internal_note ?? props.prefill?.internal_note ?? '',
+    lead_uuid: props.order ? '' : (props.prefill?.lead_uuid ?? ''),
 });
 const form = useForm(fromProps());
 watch(
@@ -169,6 +181,15 @@ const done = computed(() => props.wo?.status === 'done');
                     <div v-if="order" class="text-sm text-muted-foreground">
                         created {{ date(order.created_at) }}<span v-if="order.sent_at"> · sent {{ date(order.sent_at) }}</span>
                         <span v-if="order.approved_at"> · approved {{ date(order.approved_at) }} by {{ order.approved_by }} for {{ order.production_quantity }}</span>
+                    </div>
+                    <div v-if="!order && prefill" class="mt-1 inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
+                        From CRM lead <Link :href="route('sales.crm.show', prefill.lead_uuid)" class="font-medium underline">{{ prefill.lead_number }}</Link> – the lead becomes won when you save.
+                    </div>
+                    <div v-if="leads?.length" class="text-sm">
+                        CRM lead:
+                        <template v-for="(l, i) in leads" :key="l.uuid">
+                            <span v-if="i">, </span><Link :href="route('sales.crm.show', l.uuid)" class="underline">{{ l.number }}</Link> {{ l.title }}
+                        </template>
                     </div>
                     <div v-if="wo" class="text-sm">
                         Work order <b>{{ wo.number }}</b> · {{ wo.status }} · done {{ wo.completed_quantity }} of {{ wo.quantity }}

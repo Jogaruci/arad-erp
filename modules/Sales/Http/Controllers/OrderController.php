@@ -71,9 +71,35 @@ final class OrderController extends Controller
         ]);
     }
 
-    public function create(): Response
+    public function create(Request $request): Response
     {
-        return Inertia::render('sales/OrderForm', $this->formProps(null));
+        $props = $this->formProps(null);
+        // from a CRM lead (won): customer, product, quantity and the customer's PO go along
+        $lead = $request->query('lead') ? DB::table('crm_leads')->where('uuid', (string) $request->query('lead'))->first() : null;
+        if ($lead !== null && \Modules\Sales\Services\Crm\Leads::canEdit($request->user(), $lead)) {
+            $line = DB::table('crm_lead_items as li')->join('inv_items as i', 'i.id', '=', 'li.item_id')->where('li.lead_id', $lead->id)
+                ->where('i.is_assembly', true)->whereNull('i.deleted_at')
+                ->whereNotIn('li.item_id', DB::table('crm_lead_orders as lo')->join('sal_orders as o', 'o.id', '=', 'lo.order_id')->where('lo.lead_id', $lead->id)->select('o.item_id'))
+                ->orderBy('li.sort')->first(['li.item_id', 'li.quantity']);
+            if ($line) {
+                $props['item'] = DB::table('inv_items as i')->leftJoin('sal_list_prices as p', 'p.item_id', '=', 'i.id')->where('i.id', $line->item_id)
+                    ->first(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'p.price as list_price', 'p.currency_code as list_currency',
+                        DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock')]);
+            }
+            $customer = $lead->customer_id ? DB::table('sal_customers')->where('id', $lead->customer_id)->first(['id', 'currency_code']) : null;
+            $props['prefill'] = [
+                'lead_uuid' => $lead->uuid,
+                'lead_number' => $lead->number,
+                'customer_id' => $customer->id ?? null,
+                'currency_code' => $customer->currency_code ?? $lead->currency_code,
+                'address_id' => $customer ? DB::table('sal_customer_addresses')->where('customer_id', $customer->id)->orderByDesc('is_default')->orderBy('sort')->value('id') : null,
+                'quantity' => $line && $line->quantity !== null ? rtrim(rtrim((string) $line->quantity, '0'), '.') : '',
+                'customer_ref' => $lead->customer_po,
+                'internal_note' => "From lead {$lead->number}: {$lead->title}",
+            ];
+        }
+
+        return Inertia::render('sales/OrderForm', $props);
     }
 
     public function show(string $uuid): Response
@@ -87,13 +113,21 @@ final class OrderController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
-        $uuid = $this->guardWrite(function () use ($data, $request): string {
+        $lead = $request->filled('lead_uuid') ? DB::table('crm_leads')->where('uuid', (string) $request->input('lead_uuid'))->first() : null;
+        if ($lead !== null && ! \Modules\Sales\Services\Crm\Leads::canEdit($request->user(), $lead)) {
+            $lead = null;
+        }
+        $uuid = $this->guardWrite(function () use ($data, $request, $lead): string {
             $id = DB::table('sal_orders')->insertGetId($data + ['created_by' => $request->user()->id]);
+            if ($lead !== null) {
+                LeadController::attachOrder($lead, (int) $id, (int) $request->user()->id);   // the lead becomes won
+            }
 
             return (string) DB::table('sal_orders')->where('id', $id)->value('uuid');
         });
 
-        return redirect()->route('sales.orders.show', $uuid)->with('success', 'Sales order saved as draft. "Send to production" when it is ready.');
+        return redirect()->route('sales.orders.show', $uuid)->with('success', 'Sales order saved as draft. "Send to production" when it is ready.'
+            . ($lead !== null ? " Linked to lead {$lead->number}." : ''));
     }
 
     public function update(Request $request, string $uuid): RedirectResponse
@@ -282,6 +316,8 @@ final class OrderController extends Controller
             ] : null,
             'item' => $item,
             'wo' => $wo,
+            'leads' => $order ? DB::table('crm_lead_orders as lo')->join('crm_leads as l', 'l.id', '=', 'lo.lead_id')->where('lo.order_id', $order->id)
+                ->get(['l.uuid', 'l.number', 'l.title']) : [],
             'statuses' => self::STATUSES,
             'customers' => DB::table('sal_customers as c')->leftJoin('sal_customer_categories as cc', 'cc.id', '=', 'c.category_id')
                 ->where('c.is_active', true)->orWhere('c.id', $order->customer_id ?? 0)->orderBy('c.name')

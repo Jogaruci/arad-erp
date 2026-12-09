@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Sales\Services\Crm;
+
+use App\Core\Support\Settings;
+
+/** CRM options (Sales → CRM → Settings). */
+final class CrmSettings
+{
+    public const DEFAULTS = [
+        'approval_required' => true,      // leads added by a salesperson wait for the sales manager
+        'see_colleagues' => false,        // salespeople may look at (not change) leads of colleagues
+        'sla_hours' => 8.0,               // first response, in working hours (a source may have its own)
+        'escalate_hours' => 24.0,         // timer over for so long → the sales manager is told
+        'work_days' => [1, 2, 3, 4, 5, 6], // ISO: 1 = Monday
+        'work_start' => '09:30',
+        'work_end' => '18:30',
+        'timezone' => 'Asia/Kolkata',
+        'use_holidays' => true,           // holidays of HR are not working days
+        'digest' => true,                 // morning e-mail "my leads today" to each salesperson
+        'share_days' => 30,               // links with documents for customers are valid for so many days
+        'web_source_id' => null,          // website form: source of the lead
+        'web_owner_id' => null,           // website form: owner (empty = Unassigned, the sales manager assigns)
+        'web_map' => '',                  // website form: own field names, one per line "drupal_field = lead_field"
+    ];
+
+    public const WEB_TARGETS = ['title', 'contact_name', 'company_name', 'email', 'phone', 'whatsapp', 'country', 'state', 'city',
+        'website', 'industry', 'contact_role', 'description', 'campaign', 'ignore'];
+
+    /** @return array<string, mixed> */
+    public static function get(): array
+    {
+        $s = array_merge(self::DEFAULTS, (array) Settings::get('sales', 'crm', []));
+        $s['work_days'] = array_values(array_map('intval', (array) $s['work_days']));
+        foreach (['sla_hours', 'escalate_hours'] as $k) {
+            $s[$k] = (float) $s[$k];
+        }
+        $s['share_days'] = max(1, (int) $s['share_days']);
+        if (! in_array($s['timezone'], timezone_identifiers_list(), true)) {
+            $s['timezone'] = 'Asia/Kolkata';
+        }
+
+        return $s;
+    }
+
+    public static function put(array $values, ?int $userId): void
+    {
+        Settings::put('sales', 'crm', array_intersect_key(array_merge(self::get(), $values), self::DEFAULTS), $userId);
+    }
+
+    /** @return array<string, string> lower-case Drupal field name → lead field (own mapping) */
+    public static function webMap(): array
+    {
+        $map = [];
+        foreach (preg_split('/\R/', (string) self::get()['web_map']) ?: [] as $line) {
+            if (preg_match('/^\s*([^=#]+?)\s*=\s*([a-z_]+)\s*$/', $line, $m) && in_array($m[2], self::WEB_TARGETS, true)) {
+                $map[mb_strtolower($m[1])] = $m[2];
+            }
+        }
+
+        return $map;
+    }
+}

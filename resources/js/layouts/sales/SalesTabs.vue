@@ -1,19 +1,28 @@
 <script setup lang="ts">
+import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, ReceiptText, ScanBarcode, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
+import { ClipboardList, FileText, Handshake, ReceiptText, ScanBarcode, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
 
 const page = usePage();
+const { can } = usePermissions();
 const tabs = [
+    ...(can('sales.crm.use') ? [{ title: 'CRM', href: '/sales/crm', icon: Handshake }] : []),
     { title: 'Sales Orders', href: '/sales', icon: ClipboardList },
     { title: 'Customers', href: '/sales/customers', icon: Users },
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
     { title: 'Delivery notes', href: '/sales/deliveries', icon: Truck },
     { title: 'Returns (RMA)', href: '/sales/returns', icon: Undo2 },
     { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode },
+    ...(can('sales.crm.use') ? [{ title: 'Documents', href: '/sales/crm/documents', icon: FileText }] : []),
     { title: 'Invoices', href: null, icon: ReceiptText },
 ];
 const path = () => page.url.split('?')[0];
-const active = (href: string) => (href === '/sales' ? path() === '/sales' || path().startsWith('/sales/orders') : path().startsWith(href));
+const active = (href: string) =>
+    href === '/sales'
+        ? path() === '/sales' || path().startsWith('/sales/orders')
+        : href === '/sales/crm'
+          ? path().startsWith('/sales/crm') && !path().startsWith('/sales/crm/documents')
+          : path().startsWith(href);
 </script>
 
 <template>

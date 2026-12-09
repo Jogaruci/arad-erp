@@ -1,7 +1,7 @@
 <?php
 
 /*
-| Sales module manifest: customers, price list, sales orders sent to production.
+| Sales module manifest: CRM (leads), customers, price list, sales orders sent to production.
 */
 
 return [
@@ -17,6 +17,9 @@ return [
         'sales.customer.manage' => ['Add and edit customers'],
         'sales.price.manage' => ['Edit the price list and customer categories', true],
         'sales.delivery.manage' => ['Delivery notes and customer returns (RMA): ship goods, scan serial numbers, take goods back'],
+        'sales.crm.use' => ['CRM: own leads (enquiries) – add, work on, log calls and e-mails, share documents'],
+        'sales.crm.manage' => ['CRM: all leads – assign to salespeople, approve leads added by them, CRM settings', true],
+        'sales.document.manage' => ['CRM: upload and edit documents in the catalogue (datasheets, brochures)'],
     ],
 
     'navigation' => [
@@ -28,12 +31,12 @@ return [
             'name' => 'Sales Manager',
             'description' => 'Head of sales: everything in Sales.',
             'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage', 'inventory.item.view', 'inventory.stock.view',
-                'sales.delivery.manage', 'production.serial.view'],
+                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.crm.manage', 'sales.document.manage'],
         ],
         'sales' => [
             'name' => 'Sales',
             'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'inventory.item.view', 'inventory.stock.view',
-                'sales.delivery.manage', 'production.serial.view'],
+                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use'],
         ],
     ],
 

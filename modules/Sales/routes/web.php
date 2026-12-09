@@ -1,9 +1,14 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Core\Http\Middleware\AuthenticateApiToken;
+use Modules\Sales\Http\Controllers\Api\LeadApiController;
+use Modules\Sales\Http\Controllers\CrmSettingsController;
 use Modules\Sales\Http\Controllers\CustomerController;
 use Modules\Sales\Http\Controllers\CustomerReturnController;
 use Modules\Sales\Http\Controllers\DeliveryController;
+use Modules\Sales\Http\Controllers\DocumentController;
+use Modules\Sales\Http\Controllers\LeadController;
 use Modules\Sales\Http\Controllers\OrderController;
 use Modules\Sales\Http\Controllers\PriceController;
 
@@ -57,4 +62,61 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::put('prices/{uuid}', [PriceController::class, 'savePrice'])->name('prices.save')->whereUuid('uuid');
         Route::put('categories', [PriceController::class, 'categories'])->name('categories.save');
     });
+
+    // ---------------------------------------------------------------- CRM
+    Route::middleware('can:sales.crm.use')->prefix('crm')->name('crm.')->group(function (): void {
+        Route::get('/', [LeadController::class, 'index'])->name('index');
+        Route::post('/', [LeadController::class, 'store'])->name('store');
+        Route::get('duplicates', [LeadController::class, 'duplicates'])->name('duplicates');
+        Route::post('assign', [LeadController::class, 'assignMany'])->name('assign-many');
+
+        Route::get('documents', [DocumentController::class, 'index'])->name('documents.index');
+        Route::get('documents/lookup', [DocumentController::class, 'lookup'])->name('documents.lookup');
+        Route::get('documents/zip', [DocumentController::class, 'zip'])->name('documents.zip');
+        Route::post('documents/share', [DocumentController::class, 'share'])->name('documents.share');
+        Route::get('documents/{uuid}/file', [DocumentController::class, 'file'])->name('documents.file')->whereUuid('uuid');
+
+        Route::get('{uuid}', [LeadController::class, 'show'])->name('show')->whereUuid('uuid');
+        Route::put('{uuid}', [LeadController::class, 'update'])->name('update')->whereUuid('uuid');
+        Route::post('{uuid}/next', [LeadController::class, 'nextAction'])->name('next')->whereUuid('uuid');
+        Route::post('{uuid}/stage', [LeadController::class, 'stage'])->name('stage')->whereUuid('uuid');
+        Route::post('{uuid}/won', [LeadController::class, 'won'])->name('won')->whereUuid('uuid');
+        Route::post('{uuid}/lost', [LeadController::class, 'lost'])->name('lost')->whereUuid('uuid');
+        Route::post('{uuid}/reopen', [LeadController::class, 'reopen'])->name('reopen')->whereUuid('uuid');
+        Route::post('{uuid}/assign', [LeadController::class, 'assign'])->name('assign')->whereUuid('uuid');
+        Route::post('{uuid}/approve', [LeadController::class, 'approve'])->name('approve')->whereUuid('uuid');
+        Route::post('{uuid}/reject', [LeadController::class, 'reject'])->name('reject')->whereUuid('uuid');
+        Route::post('{uuid}/activities', [LeadController::class, 'activity'])->name('activities.store')->whereUuid('uuid');
+        Route::delete('{uuid}/activities/{activity}', [LeadController::class, 'deleteActivity'])->name('activities.destroy')->whereUuid('uuid')->whereUuid('activity');
+        Route::get('{uuid}/files/{file}', [LeadController::class, 'file'])->name('files.show')->whereUuid('uuid')->whereUuid('file');
+        Route::post('{uuid}/share', [LeadController::class, 'share'])->name('share')->whereUuid('uuid');
+        Route::post('{uuid}/customer', [LeadController::class, 'createCustomer'])->name('customer')->whereUuid('uuid');
+        Route::post('{uuid}/order', [LeadController::class, 'createOrder'])->name('order')->whereUuid('uuid');
+        Route::post('{uuid}/orders', [LeadController::class, 'linkOrder'])->name('orders.link')->whereUuid('uuid');
+        Route::delete('{uuid}/orders/{order}', [LeadController::class, 'unlinkOrder'])->name('orders.unlink')->whereUuid('uuid')->whereUuid('order');
+    });
+
+    Route::middleware('can:sales.document.manage')->prefix('crm/documents')->name('crm.documents.')->group(function (): void {
+        Route::post('/', [DocumentController::class, 'store'])->name('store');
+        Route::post('{uuid}', [DocumentController::class, 'update'])->name('update')->whereUuid('uuid');   // POST: may carry a new file
+        Route::delete('{uuid}', [DocumentController::class, 'destroy'])->name('destroy')->whereUuid('uuid');
+    });
+
+    Route::middleware('can:sales.crm.manage')->prefix('crm/settings')->name('crm.settings.')->group(function (): void {
+        Route::get('/', [CrmSettingsController::class, 'index'])->name('index');
+        Route::put('lists/{list}', [CrmSettingsController::class, 'saveList'])->name('list')->whereIn('list', ['stages', 'sources', 'reasons']);
+        Route::put('options', [CrmSettingsController::class, 'saveOptions'])->name('options');
+    });
+});
+
+// documents for a customer: link without login (expires)
+Route::middleware(['web', 'throttle:60,1'])->prefix('d')->name('crm.')->group(function (): void {
+    Route::get('{token}', [DocumentController::class, 'publicShow'])->name('share')->where('token', '[A-Za-z0-9]{32}');
+    Route::get('{token}/zip', [DocumentController::class, 'publicZip'])->name('share.zip')->where('token', '[A-Za-z0-9]{32}');
+    Route::get('{token}/{doc}', [DocumentController::class, 'publicFile'])->name('share.file')->where('token', '[A-Za-z0-9]{32}')->whereUuid('doc');
+});
+
+// enquiries from the website (Drupal Webform, handler "Remote post")
+Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::class . ':leads.create', 'throttle:30,1'])->group(function (): void {
+    Route::post('leads', [LeadApiController::class, 'store'])->name('leads.store');
 });
