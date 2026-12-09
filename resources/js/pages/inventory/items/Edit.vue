@@ -4,6 +4,7 @@ import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { checkboxClass, fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
 import ItemSuppliers from '@/components/inventory/ItemSuppliers.vue';
+import QuickAddOption from '@/components/inventory/QuickAddOption.vue';
 import type { SupplierLink } from '@/types/suppliers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -73,6 +74,21 @@ const breadcrumbs = [
     { title: isNew ? 'New item' : `${props.item?.code}`, href: '#' },
 ];
 
+// option lists the item form can extend without a reload ("+" next to the select)
+const manufacturerList = ref([...props.manufacturers]);
+const packageList = ref([...props.packages]);
+const mountingList = ref([...props.mountingTypes]);
+const packingList = ref([...props.packingTypes]);
+const optionLists = { manufacturer_id: manufacturerList, package_id: packageList, mounting_type_id: mountingList, packing_type_id: packingList };
+const added = (field: keyof typeof optionLists, o: { id: number; name: string }) => {
+    const list = optionLists[field];
+    if (!list.value.some((x) => x.id === o.id)) {
+        list.value = [...list.value, o as Option].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    }
+    form[field] = o.id;
+};
+const canAddOptions = can('inventory.item.edit') || can('inventory.item.create');
+
 const form = useForm({
     category_id: props.categoryId as number | null,
     name: v('name', ''),
@@ -137,7 +153,7 @@ let packingWasAutoSet = false;
 watch(
     () => form.mounting_type_id,
     (id) => {
-        const mounting = props.mountingTypes.find((m) => m.id === id);
+        const mounting = mountingList.value.find((m) => m.id === id);
         const smdPacking = schema.value?.smd_packing_type_id ?? null;
         if (mounting && mounting.name.trim().toLowerCase() === 'smd' && smdPacking) {
             if (!form.packing_type_id || packingWasAutoSet) {
@@ -358,13 +374,17 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                 <!-- main fields -->
                 <section class="space-y-3">
                     <h3 class="text-lg font-medium">Item</h3>
+                    <div class="rounded-xl border-2 border-primary/40 bg-accent/40 p-4 shadow-sm">
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div v-if="show('manufacturer_id')" class="grid gap-2">
                             <Label>Manufacturer</Label>
-                            <select v-model="form.manufacturer_id" :class="selectClass">
-                                <option :value="null">—</option>
-                                <option v-for="m in manufacturers" :key="m.id" :value="m.id">{{ m.name }}</option>
-                            </select>
+                            <div class="flex gap-1.5">
+                                <select v-model="form.manufacturer_id" :class="selectClass">
+                                    <option :value="null">—</option>
+                                    <option v-for="m in manufacturerList" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </select>
+                                <QuickAddOption v-if="canAddOptions" list="manufacturers" label="Manufacturer" :existing="manufacturerList" @created="(o) => added('manufacturer_id', o)" />
+                            </div>
                             <InputError :message="form.errors.manufacturer_id" />
                         </div>
                         <div v-if="show('part_number')" class="grid gap-2">
@@ -374,24 +394,33 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         </div>
                         <div v-if="show('package_id')" class="grid gap-2">
                             <Label>Package</Label>
-                            <select v-model="form.package_id" :class="selectClass">
-                                <option :value="null">—</option>
-                                <option v-for="p in packages" :key="p.id" :value="p.id">{{ p.name }}</option>
-                            </select>
+                            <div class="flex gap-1.5">
+                                <select v-model="form.package_id" :class="selectClass">
+                                    <option :value="null">—</option>
+                                    <option v-for="p in packageList" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                </select>
+                                <QuickAddOption v-if="canAddOptions" list="packages" label="Package" :existing="packageList" @created="(o) => added('package_id', o)" />
+                            </div>
                         </div>
                         <div v-if="show('mounting_type_id')" class="grid gap-2">
                             <Label>Mounting</Label>
-                            <select v-model="form.mounting_type_id" :class="selectClass">
-                                <option :value="null">—</option>
-                                <option v-for="m in mountingTypes" :key="m.id" :value="m.id">{{ m.name }}</option>
-                            </select>
+                            <div class="flex gap-1.5">
+                                <select v-model="form.mounting_type_id" :class="selectClass">
+                                    <option :value="null">—</option>
+                                    <option v-for="m in mountingList" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </select>
+                                <QuickAddOption v-if="canAddOptions" list="mounting-types" label="Mounting type" :existing="mountingList" @created="(o) => added('mounting_type_id', o)" />
+                            </div>
                         </div>
                         <div v-if="show('packing_type_id')" class="grid gap-2">
                             <Label>Packing</Label>
-                            <select v-model="form.packing_type_id" :class="selectClass">
-                                <option :value="null">—</option>
-                                <option v-for="p in packingTypes" :key="p.id" :value="p.id">{{ p.name }}</option>
-                            </select>
+                            <div class="flex gap-1.5">
+                                <select v-model="form.packing_type_id" :class="selectClass">
+                                    <option :value="null">—</option>
+                                    <option v-for="p in packingList" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                </select>
+                                <QuickAddOption v-if="canAddOptions" list="packing-types" label="Packing type" :existing="packingList" @created="(o) => added('packing_type_id', o)" />
+                            </div>
                         </div>
                         <div v-if="show('pack_quantity')" class="grid gap-2">
                             <Label>Quantity per package</Label>
@@ -409,6 +438,9 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                                 <option v-for="(label, key) in choices.rohs" :key="key" :value="key">{{ label }}</option>
                             </select>
                         </div>
+                    </div>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="grid gap-2">
                             <Label>Status</Label>
                             <select v-model="form.status" :class="selectClass">

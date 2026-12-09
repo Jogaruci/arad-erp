@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SettingsLayout from '@/layouts/inventory/SettingsLayout.vue';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
@@ -26,6 +27,7 @@ const props = defineProps<{
     description: string;
     fields: Field[];
     rows: Row[];
+    usage: Record<string, number> | null;
 }>();
 
 const breadcrumbs = computed(() => [
@@ -81,11 +83,37 @@ function submit() {
     }
 }
 
+// deleting a used entry: choose the entry that replaces it on all items
+const used = (row: Row) => props.usage?.[String(row.id)] ?? 0;
+const replacing = ref<Row | null>(null);
+const replaceWith = ref<number | null>(null);
+const replaceSearch = ref('');
+const replaceOptions = computed(() => {
+    const q = replaceSearch.value.trim().toLowerCase();
+    return props.rows.filter((r) => r.id !== replacing.value?.id && (!q || String(r.name ?? '').toLowerCase().includes(q)));
+});
+const deleting = ref(false);
 function remove(row: Row) {
     const name = (row.name ?? row.code ?? '') as string;
+    if (props.usage && used(row) > 0) {
+        replacing.value = row;
+        replaceWith.value = null;
+        replaceSearch.value = '';
+        return;
+    }
     if (confirm(`Delete ${props.singular} "${name}"?`)) {
         router.delete(route('inventory.settings.lists.destroy', { list: props.list, id: row.id }), { preserveScroll: true });
     }
+}
+function replaceAndDelete() {
+    if (!replacing.value || !replaceWith.value) return;
+    deleting.value = true;
+    router.delete(route('inventory.settings.lists.destroy', { list: props.list, id: replacing.value.id }), {
+        data: { replace_with: replaceWith.value },
+        preserveScroll: true,
+        onSuccess: () => (replacing.value = null),
+        onFinish: () => (deleting.value = false),
+    });
 }
 
 const errors = computed(() => form.errors as Record<string, string | undefined>);
@@ -140,6 +168,7 @@ const values = computed(() => form as unknown as Record<string, unknown>);
                     <thead>
                         <tr>
                             <th v-for="f in fields" :key="f.key" :class="[thClass, f.type === 'boolean' ? 'text-center' : '']">{{ f.label }}</th>
+                            <th v-if="usage" :class="[thClass, 'text-right']">Items</th>
                             <th :class="thClass"></th>
                         </tr>
                     </thead>
@@ -152,17 +181,48 @@ const values = computed(() => form as unknown as Record<string, unknown>);
                                 </a>
                                 <span v-else-if="f.type !== 'boolean'" class="whitespace-pre-line">{{ row[f.key] }}</span>
                             </td>
+                            <td v-if="usage" :class="[tdClass, 'text-right tabular-nums text-muted-foreground']">{{ used(row) || '–' }}</td>
                             <td :class="[tdClass, 'whitespace-nowrap text-right']">
                                 <Button variant="ghost" size="icon" title="Edit" @click="startEdit(row)"><Pencil /></Button>
                                 <Button variant="ghost" size="icon" title="Delete" @click="remove(row)"><Trash2 /></Button>
                             </td>
                         </tr>
                         <tr v-if="!filtered.length">
-                            <td :class="[tdClass, 'text-muted-foreground']" :colspan="fields.length + 1">Nothing found.</td>
+                            <td :class="[tdClass, 'text-muted-foreground']" :colspan="fields.length + (usage ? 2 : 1)">Nothing found.</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </SettingsLayout>
+
+        <Dialog :open="!!replacing" @update:open="(v: boolean) => !v && (replacing = null)">
+            <DialogContent class="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Delete {{ singular }} “{{ replacing?.name }}”</DialogTitle>
+                    <DialogDescription>
+                        It is used by {{ replacing ? used(replacing) : 0 }} item(s). Choose the {{ singular }} that replaces it – all these items move to it, then “{{
+                            replacing?.name
+                        }}” is deleted.
+                    </DialogDescription>
+                </DialogHeader>
+                <input v-model="replaceSearch" :class="fieldClass" placeholder="Find…" />
+                <div class="max-h-64 overflow-y-auto rounded-md border">
+                    <label
+                        v-for="r in replaceOptions"
+                        :key="r.id"
+                        :class="['flex cursor-pointer items-center gap-2 border-b px-3 py-1.5 text-sm last:border-0', replaceWith === r.id ? 'bg-accent' : 'hover:bg-muted']"
+                    >
+                        <input v-model="replaceWith" type="radio" :value="r.id" />
+                        <span class="flex-1" :class="{ 'opacity-50': r.is_active === false }">{{ r.name }}</span>
+                        <span class="text-xs text-muted-foreground">{{ used(r) || '' }}</span>
+                    </label>
+                    <p v-if="!replaceOptions.length" class="px-3 py-2 text-sm text-muted-foreground">Nothing found.</p>
+                </div>
+                <DialogFooter>
+                    <Button variant="ghost" @click="replacing = null">Cancel</Button>
+                    <Button variant="destructive" :disabled="!replaceWith || deleting" @click="replaceAndDelete">Replace and delete</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>

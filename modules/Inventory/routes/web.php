@@ -36,6 +36,9 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
 
     Route::get('items/create', [ItemController::class, 'create'])->name('items.create')->middleware('can:inventory.item.create');
     Route::post('items', [ItemController::class, 'store'])->name('items.store')->middleware('can:inventory.item.create');
+    // add a manufacturer / package / mounting / packing type straight from the item form (JSON, no reload)
+    Route::post('quick-lists/{list}', [DictionaryController::class, 'quickStore'])->name('quick-list.store')
+        ->where('list', 'manufacturers|packages|mounting-types|packing-types')->middleware('throttle:30,1');
     Route::get('items/{uuid}/edit', [ItemController::class, 'edit'])->name('items.edit')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::put('items/{uuid}', [ItemController::class, 'update'])->name('items.update')->whereUuid('uuid')->middleware('can:inventory.item.edit');
     Route::middleware('can:inventory.supplier.manage')->group(function (): void {
