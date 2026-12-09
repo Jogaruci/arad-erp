@@ -16,6 +16,8 @@ return [
     'permissions' => [
         'hr.employee.view' => ['HR: view the employee list and employee details (without salary and ID numbers)'],
         'hr.employee.manage' => ['HR: add and edit employees, their documents, ERP accounts, import'],
+        'hr.photo.original' => ['HR: see the official photo of employees (others see the picture the employee chose)'],
+        'hr.cards.manage' => ['HR: design and print ID cards and business cards'],
         'hr.employee.sensitive' => ['HR: see PAN, Aadhaar and bank account numbers', true],
         'hr.salary.view' => ['HR: see salary structures of employees', true],
         'hr.salary.manage' => ['HR: change salary structures', true],
@@ -38,7 +40,7 @@ return [
 
     'navigation' => [
         ['title' => 'HR', 'href' => '/hr', 'icon' => 'Contact', 'group' => 'Modules',
-            'permission' => ['hr.employee.view', 'hr.payroll.view', 'hr.leave.view', 'hr.attendance.view', 'hr.expense.view', 'hr.policy.manage', 'hr.settings.manage']],
+            'permission' => ['hr.employee.view', 'hr.payroll.view', 'hr.leave.view', 'hr.attendance.view', 'hr.expense.view', 'hr.policy.manage', 'hr.settings.manage', 'hr.cards.manage']],
         ['title' => 'My HR', 'href' => '/hr/me', 'icon' => 'UserRound', 'permission' => 'hr.self.view', 'group' => 'Modules'],
     ],
 
@@ -51,7 +53,7 @@ return [
         'hr_manager' => [
             'name' => 'HR Manager',
             'description' => 'Employees, documents, leave, attendance, shifts, policies, HR settings.',
-            'permissions' => ['hr.employee.*', 'hr.leave.*', 'hr.attendance.*', 'hr.expense.view', 'hr.policy.manage', 'hr.settings.manage', 'hr.salary.view', 'hr.self.*'],
+            'permissions' => ['hr.employee.*', 'hr.photo.original', 'hr.cards.manage', 'hr.leave.*', 'hr.attendance.*', 'hr.expense.view', 'hr.policy.manage', 'hr.settings.manage', 'hr.salary.view', 'hr.self.*'],
         ],
         'payroll_manager' => [
             'name' => 'Payroll Manager',

@@ -18,6 +18,39 @@ final class Barcode128
         '411311', '113141', '114131', '311141', '411131', '211412', '211214', '211232', '2331112',
     ];
 
+    /**
+     * Bars without the quiet zone: list of [start, width] in modules, and the total width in modules.
+     * @return array{bars: list<array{int, int}>, width: int}
+     */
+    public static function bars(string $text): array
+    {
+        $text = preg_replace('/[^\x20-\x7E]/', '', $text) ?? '';
+        $codes = [104];
+        foreach (str_split($text) as $ch) {
+            $codes[] = ord($ch) - 32;
+        }
+        $sum = 104;
+        foreach (array_slice($codes, 1) as $i => $c) {
+            $sum += $c * ($i + 1);
+        }
+        $codes[] = $sum % 103;
+        $codes[] = 106;
+        $x = 0;
+        $bars = [];
+        foreach ($codes as $c) {
+            $black = true;
+            foreach (str_split(self::PATTERNS[$c]) as $w) {
+                if ($black) {
+                    $bars[] = [$x, (int) $w];
+                }
+                $x += (int) $w;
+                $black = ! $black;
+            }
+        }
+
+        return ['bars' => $bars, 'width' => $x];
+    }
+
     public static function svg(string $text, int $height = 40, float $module = 1.6): string
     {
         $text = preg_replace('/[^\x20-\x7E]/', '', $text) ?? '';

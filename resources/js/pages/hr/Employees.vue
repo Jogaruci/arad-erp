@@ -8,7 +8,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import HrTabs from '@/layouts/hr/HrTabs.vue';
 import { date, statusClass } from '@/lib/hr';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { CreditCard, FileUp, KeyRound, Plus, Search, UserRound } from 'lucide-vue-next';
+import { Contact, CreditCard, FileUp, KeyRound, Plus, Printer, Search, UserRound } from 'lucide-vue-next';
 import { computed, reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -39,7 +39,7 @@ const props = defineProps<{
     filters: { q: string; status: string; department: number | null; position: number | null; group: number | null };
     counts: Record<string, number>;
     options: { departments: Opt[]; positions: Opt[]; groups: Opt[] };
-    can: { manage: boolean };
+    can: { manage: boolean; cards: boolean };
 }>();
 
 const breadcrumbs = [
@@ -61,6 +61,8 @@ const idCards = () => {
     selected.value.forEach((u) => q.append('ids[]', u));
     window.open(route('hr.idcards') + (selected.value.length ? `?${q.toString()}` : ''), '_blank');
 };
+
+const cardUrl = (kind: 'id_card' | 'business_card', uuid: string) => route('hr.cards.print', { kind, 'ids[]': uuid });
 
 const addOpen = ref(false);
 const form = useForm({ first_name: '', last_name: '', code: '', department: null as number | null, position: null as number | null, join_date: '', phone: '', email: '' });
@@ -104,8 +106,15 @@ const add = () => form.post(route('hr.employees.store'), { onSuccess: () => (add
                     <option v-for="o in options.groups" :key="o.id" :value="o.id">{{ o.name }}</option>
                 </select>
                 <div class="ml-auto flex flex-wrap gap-2">
-                    <Button variant="outline" :title="selected.length ? 'ID cards of the ticked employees' : 'ID cards of all active employees'" @click="idCards">
-                        <CreditCard /> ID cards{{ selected.length ? ` (${selected.length})` : '' }}
+                    <Button
+                        variant="outline"
+                        :title="selected.length ? 'ID cards of the ticked employees on A4 sheets' : 'ID cards of all active employees on A4 sheets'"
+                        @click="idCards"
+                    >
+                        <CreditCard /> ID cards (A4){{ selected.length ? ` (${selected.length})` : '' }}
+                    </Button>
+                    <Button v-if="can.cards" variant="outline" as-child>
+                        <Link :href="route('hr.cards.index')"><Printer /> Print ID / cards</Link>
                     </Button>
                     <Button v-if="can.manage" variant="outline" as-child>
                         <Link :href="route('hr.import')"><FileUp /> Import</Link>
@@ -127,17 +136,18 @@ const add = () => form.post(route('hr.employees.store'), { onSuccess: () => (add
                             <th class="px-2 py-2">Joined</th>
                             <th class="px-2 py-2">Status</th>
                             <th class="px-2 py-2" title="ERP account (My HR)">Login</th>
+                            <th v-if="can.cards" class="px-2 py-2" title="ID card and business card as PDF">Cards</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-if="!rows.length">
-                            <td colspan="9" class="px-3 py-8 text-center text-muted-foreground">No employees. {{ can.manage ? 'Add one or import your list.' : '' }}</td>
+                            <td :colspan="can.cards ? 10 : 9" class="px-3 py-8 text-center text-muted-foreground">No employees. {{ can.manage ? 'Add one or import your list.' : '' }}</td>
                         </tr>
                         <tr v-for="r in rows" :key="r.uuid" class="border-t hover:bg-muted/40">
                             <td class="px-3 py-1.5"><input v-model="selected" type="checkbox" :value="r.uuid" class="size-4" /></td>
                             <td class="px-2 py-1.5">
                                 <Link :href="route('hr.employees.show', r.uuid)" class="flex items-center gap-2.5 hover:underline">
-                                    <img v-if="r.photo" :src="route('hr.employees.photo', r.uuid)" class="size-8 rounded-full object-cover" alt="" loading="lazy" />
+                                    <img v-if="r.photo" :src="route('hr.employees.photo', r.uuid) + `?t=${r.photo}`" class="size-8 rounded-full object-cover" alt="" loading="lazy" />
                                     <span v-else class="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground"><UserRound class="size-4" /></span>
                                     <span>
                                         <span class="font-medium">{{ r.name }}</span>
@@ -158,6 +168,18 @@ const add = () => form.post(route('hr.employees.store'), { onSuccess: () => (add
                             <td class="px-2 py-1.5">
                                 <KeyRound v-if="r.user_id" class="size-4 text-green-600" :title="r.login ?? ''" />
                                 <span v-else class="text-xs text-muted-foreground">–</span>
+                            </td>
+                            <td v-if="can.cards" class="px-2 py-1.5 whitespace-nowrap">
+                                <a :href="cardUrl('id_card', r.uuid)" class="inline-flex rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground" title="ID card (PDF)">
+                                    <CreditCard class="size-4" />
+                                </a>
+                                <a
+                                    :href="cardUrl('business_card', r.uuid)"
+                                    class="inline-flex rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    title="Business card (PDF)"
+                                >
+                                    <Contact class="size-4" />
+                                </a>
                             </td>
                         </tr>
                     </tbody>

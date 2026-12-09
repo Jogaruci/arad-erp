@@ -63,6 +63,8 @@ final class MeController extends HrController
             'emergency_name' => $e->emergency_name, 'emergency_relation' => $e->emergency_relation, 'emergency_phone' => $e->emergency_phone,
             'blood_group' => $e->blood_group, 'bank_name' => $e->bank_name, 'bank_account' => Sensitive::show($e->bank_account_enc, false),
             'pan' => Sensitive::show($e->pan_enc, false), 'uan' => $e->uan, 'photo' => $e->photo_file_id !== null,
+            'avatar' => $e->avatar_file_id ? DB::table('files')->where('id', $e->avatar_file_id)->value('uuid') : null,
+            'business_card' => $u->can('hr.self.view') && DB::table('hr_card_designs')->where('kind', 'business_card')->exists(),
         ];
         $year = (int) ($request->query('year') ?: $today->year);
 
@@ -231,5 +233,36 @@ final class MeController extends HrController
         $e = $this->me($request);
 
         return redirect()->route('hr.employees.photo', $e->uuid);
+    }
+
+    /** The picture (photo or drawing) the employee shows to colleagues; HR still sees the official photo too. */
+    public function avatar(Request $request): RedirectResponse
+    {
+        $e = $this->me($request);
+        $request->validate(['avatar' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120']]);
+        $this->guardWrite(function () use ($e, $request): void {
+            $fileId = Attachments::store($request->file('avatar'), 'hr/avatars', $this->userId($request));
+            DB::table('hr_employees')->where('id', $e->id)->update(['avatar_file_id' => $fileId]);
+        });
+
+        return back()->with('success', 'Your picture is saved. Colleagues now see it instead of the official photo.');
+    }
+
+    /** The employee's own business card (default business card design) as PDF. */
+    public function businessCard(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $e = $this->me($request);
+        abort_unless(DB::table('hr_card_designs')->where('kind', 'business_card')->exists(), 404, 'HR has not prepared a business card design yet.');
+        $design = CardController::defaultDesign('business_card', null);
+
+        return CardController::download($design, \Modules\Hr\Services\CardRenderer::employees([$e->uuid]));
+    }
+
+    public function avatarDestroy(Request $request): RedirectResponse
+    {
+        $e = $this->me($request);
+        $this->guardWrite(fn () => DB::table('hr_employees')->where('id', $e->id)->update(['avatar_file_id' => null]));
+
+        return back()->with('success', 'Your picture is removed. Colleagues see the official photo.');
     }
 }

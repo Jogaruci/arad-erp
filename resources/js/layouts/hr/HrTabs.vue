@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { CalendarClock, CalendarDays, ClipboardCheck, Clock, FileText, TreePalm, Receipt, Settings, Users, Wallet } from 'lucide-vue-next';
+import { CalendarClock, CalendarDays, ClipboardCheck, Clock, CreditCard, FileText, TreePalm, Receipt, Settings, Users, Wallet } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 const page = usePage();
@@ -16,6 +16,7 @@ const tabs = computed(() =>
         { title: 'Work shifts', href: '/hr/shifts', icon: CalendarClock, show: can('hr.attendance.view') },
         { title: 'Calendar', href: '/hr/calendar', icon: CalendarDays, show: true },
         { title: 'Expenses', href: '/hr/expenses', icon: Receipt, show: can('hr.expense.view') },
+        { title: 'ID & cards', href: '/hr/cards', icon: CreditCard, show: can('hr.cards.manage') },
         { title: 'Policies', href: '/hr/policies', icon: FileText, show: can('hr.policy.manage') },
         { title: 'Settings', href: '/hr/settings', icon: Settings, show: can('hr.settings.manage') },
         { title: 'My HR', href: '/hr/me', icon: ClipboardCheck, show: can('hr.self.view') },

@@ -7,7 +7,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import HrTabs from '@/layouts/hr/HrTabs.vue';
 import { date, dateTime, dayClass, money, monthName, num, shiftMonth, statusClass, WEEKDAYS } from '@/lib/hr';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { Camera, ChevronLeft, ChevronRight, CreditCard, Download, FileText, KeyRound, Link2, Plus, Save, Trash2, Upload, UserRound } from 'lucide-vue-next';
+import { Camera, ChevronLeft, ChevronRight, Contact, CreditCard, Download, FileText, KeyRound, Link2, Plus, Save, Trash2, Upload, UserRound } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 type Dict = Record<string, any>;
@@ -137,6 +137,11 @@ const uploadPhoto = (ev: Event) => {
     if (file) router.post(route('hr.employees.photo.store', e.value.uuid), { photo: file }, { forceFormData: true, preserveScroll: true });
 };
 const photoVersion = ref(Date.now());
+const photoUrl = (variant: 'official' | 'avatar' | 'public', key: string | null) => route('hr.employees.photo', e.value.uuid) + `?v=${variant}&t=${key ?? photoVersion.value}`;
+const removeAvatar = () => {
+    if (confirm('Remove the picture this employee chose? Colleagues will see the official photo again.'))
+        router.delete(route('hr.employees.avatar.destroy', e.value.uuid), { preserveScroll: true });
+};
 
 // ---------------------------------------------------------------- documents
 const docForm = useForm({ files: [] as File[], document_type_id: null as number | null, note: '', valid_until: '' });
@@ -219,8 +224,9 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
 
             <!-- header -->
             <div class="flex flex-wrap items-center gap-4 rounded-xl border p-4">
-                <div class="group relative">
-                    <img v-if="e.photo" :src="route('hr.employees.photo', e.uuid) + `?v=${photoVersion}`" class="size-20 rounded-xl object-cover" alt="" />
+                <div class="group relative" :title="e.can_official_photo ? 'Official photo (HR, ID card)' : ''">
+                    <img v-if="e.can_official_photo && e.photo" :src="photoUrl('official', e.photo)" class="size-20 rounded-xl object-cover" alt="" />
+                    <img v-else-if="!e.can_official_photo && (e.avatar || e.has_photo)" :src="photoUrl('public', e.avatar)" class="size-20 rounded-xl object-cover" alt="" />
                     <div v-else class="flex size-20 items-center justify-center rounded-xl bg-muted text-muted-foreground"><UserRound class="size-8" /></div>
                     <button
                         v-if="can.manage"
@@ -232,6 +238,20 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                         <Camera class="size-6" />
                     </button>
                     <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="uploadPhoto" />
+                    <span v-if="e.can_official_photo" class="mt-1 block text-center text-[10px] uppercase tracking-wide text-muted-foreground">Official</span>
+                </div>
+                <div v-if="e.can_official_photo && e.avatar" class="relative" title="Picture the employee chose – this is what colleagues see">
+                    <img :src="photoUrl('avatar', e.avatar)" class="size-20 rounded-xl border-2 border-dashed border-primary/50 object-cover" alt="" />
+                    <span class="mt-1 block text-center text-[10px] uppercase tracking-wide text-muted-foreground">Shown to others</span>
+                    <button
+                        v-if="can.manage"
+                        type="button"
+                        class="absolute -right-2 -top-2 rounded-full border bg-background p-1 text-destructive shadow hover:bg-destructive hover:text-white"
+                        title="Remove this picture (not suitable)"
+                        @click="removeAvatar"
+                    >
+                        <Trash2 class="size-3.5" />
+                    </button>
                 </div>
                 <div class="min-w-0 flex-1">
                     <h2 class="text-xl font-semibold">
@@ -246,7 +266,15 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <Button variant="outline" as-child>
+                    <template v-if="e.can_cards">
+                        <Button variant="outline" as-child>
+                            <a :href="route('hr.cards.print', { kind: 'id_card', 'ids[]': e.uuid })"><CreditCard /> ID card (PDF)</a>
+                        </Button>
+                        <Button variant="outline" as-child>
+                            <a :href="route('hr.cards.print', { kind: 'business_card', 'ids[]': e.uuid })"><Contact /> Business card</a>
+                        </Button>
+                    </template>
+                    <Button v-else variant="outline" as-child>
                         <a :href="route('hr.idcards') + `?ids[]=${e.uuid}`" target="_blank"><CreditCard /> ID card</a>
                     </Button>
                     <Button v-if="can.manage && tab === 'profile'" :disabled="form.processing" @click="save"><Save /> Save</Button>

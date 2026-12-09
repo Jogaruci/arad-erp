@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\Hr\Http\Controllers\Api\PunchApiController;
 use Modules\Hr\Http\Controllers\AttendanceController;
 use Modules\Hr\Http\Controllers\CalendarController;
+use Modules\Hr\Http\Controllers\CardController;
 use Modules\Hr\Http\Controllers\EmployeeController;
 use Modules\Hr\Http\Controllers\ExpenseController;
 use Modules\Hr\Http\Controllers\ImportController;
@@ -28,6 +29,9 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::post('expenses', [MeController::class, 'expenseStore'])->name('me.expenses')->middleware('can:hr.self.expense');
         Route::post('expenses/{uuid}/cancel', [MeController::class, 'expenseCancel'])->name('me.expenses.cancel')->whereUuid('uuid');
         Route::post('policies/{uuid}/acknowledge', [MeController::class, 'acknowledge'])->name('me.ack')->whereUuid('uuid');
+        Route::post('avatar', [MeController::class, 'avatar'])->name('me.avatar');
+        Route::delete('avatar', [MeController::class, 'avatarDestroy'])->name('me.avatar.destroy');
+        Route::get('business-card', [MeController::class, 'businessCard'])->name('me.card');
     });
 
     // ---------------------------------------------------------------- shared: rights checked inside (HR, approvers, the employee)
@@ -41,6 +45,7 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
     Route::post('expenses/{uuid}/reject', [ExpenseController::class, 'reject'])->name('expenses.reject')->whereUuid('uuid');
     Route::get('files/{file}', [EmployeeController::class, 'fileShow'])->name('files.show')->whereUuid('file');
     Route::get('employees/{uuid}/photo', [EmployeeController::class, 'photoShow'])->name('employees.photo')->whereUuid('uuid');
+    Route::delete('employees/{uuid}/avatar', [EmployeeController::class, 'avatarDestroy'])->name('employees.avatar.destroy')->whereUuid('uuid');
     Route::get('payslips/{uuid}/pdf', [PayrollController::class, 'pdf'])->name('payslips.pdf')->whereUuid('uuid');
     Route::get('calendar', [CalendarController::class, 'index'])->name('calendar');
 
@@ -67,6 +72,20 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::get('import/logins/{token}', [ImportController::class, 'logins'])->name('import.logins')->whereUuid('token');
     });
     Route::put('employees/{uuid}/payslip-access', [EmployeeController::class, 'payslipAccess'])->name('employees.payslip-access')->whereUuid('uuid');
+
+    // ---------------------------------------------------------------- ID cards and business cards
+    Route::middleware('can:hr.cards.manage')->prefix('cards')->name('cards.')->group(function (): void {
+        Route::get('/', [CardController::class, 'index'])->name('index');
+        Route::match(['get', 'post'], 'print', [CardController::class, 'print'])->name('print');
+        Route::post('designs', [CardController::class, 'store'])->name('store');
+        Route::get('designs/{uuid}', [CardController::class, 'edit'])->name('edit')->whereUuid('uuid');
+        Route::put('designs/{uuid}', [CardController::class, 'update'])->name('update')->whereUuid('uuid');
+        Route::delete('designs/{uuid}', [CardController::class, 'destroy'])->name('destroy')->whereUuid('uuid');
+        Route::get('designs/{uuid}/background/{side}', [CardController::class, 'backgroundShow'])->name('bg')->whereUuid('uuid')->whereIn('side', ['front', 'back']);
+        Route::post('designs/{uuid}/background/{side}', [CardController::class, 'background'])->name('bg.store')->whereUuid('uuid')->whereIn('side', ['front', 'back']);
+        Route::delete('designs/{uuid}/background/{side}', [CardController::class, 'backgroundDestroy'])->name('bg.destroy')->whereUuid('uuid')->whereIn('side', ['front', 'back']);
+        Route::get('photo/{uuid}', [CardController::class, 'photo'])->name('photo')->whereUuid('uuid');
+    });
 
     // ---------------------------------------------------------------- salary
     Route::middleware('can:hr.salary.manage')->group(function (): void {

@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { getJson } from '@/lib/api';
+import { pictureFile } from '@/lib/cards';
 import { date, dayClass, money, monthName, num, shiftMonth, statusClass, WEEKDAYS } from '@/lib/hr';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { Check, ChevronLeft, ChevronRight, Download, FileText, LogIn, LogOut, MapPin, Paperclip, Pencil, Plus, UserRound, X } from 'lucide-vue-next';
+import { Camera, Check, ChevronLeft, ChevronRight, Contact, Download, FileText, LogIn, LogOut, MapPin, Paperclip, Pencil, Plus, Trash2, UserRound, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 type Dict = Record<string, any>;
@@ -40,6 +41,34 @@ const props = defineProps<{
 }>();
 
 const breadcrumbs = [{ title: 'My HR', href: '/hr/me' }];
+// ---------------------------------------------------------------- my picture (what colleagues see)
+const avatarInput = ref<HTMLInputElement | null>(null);
+const avatarBusy = ref(false);
+const avatarError = ref('');
+const uploadAvatar = async (ev: Event) => {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    avatarError.value = '';
+    try {
+        avatarBusy.value = true;
+        const pic = await pictureFile(file, 800);
+        router.post(route('hr.me.avatar'), { avatar: pic }, {
+            forceFormData: true,
+            preserveScroll: true,
+            onError: (e) => (avatarError.value = Object.values(e).join(' ')),
+            onFinish: () => (avatarBusy.value = false),
+        });
+    } catch (e) {
+        avatarBusy.value = false;
+        avatarError.value = (e as Error).message;
+    }
+};
+const removeAvatar = () => {
+    if (confirm('Remove your picture? Colleagues will see your official photo again.')) router.delete(route('hr.me.avatar.destroy'), { preserveScroll: true });
+};
+
 const tabs = computed(() =>
     [
         ['overview', 'Overview'],
@@ -167,14 +196,46 @@ const rejectClaim = (c: Dict) => {
             <template v-else-if="me">
                 <!-- header -->
                 <div class="flex flex-wrap items-center gap-4 rounded-xl border p-4">
-                    <img v-if="me.photo" :src="route('hr.employees.photo', me.uuid)" class="size-16 rounded-xl object-cover" alt="" />
-                    <div v-else class="flex size-16 items-center justify-center rounded-xl bg-muted text-muted-foreground"><UserRound class="size-7" /></div>
+                    <div class="group relative shrink-0">
+                        <img
+                            v-if="me.avatar || me.photo"
+                            :src="route('hr.employees.photo', me.uuid) + `?t=${me.avatar ?? 'official'}`"
+                            class="size-16 rounded-xl object-cover"
+                            alt=""
+                        />
+                        <div v-else class="flex size-16 items-center justify-center rounded-xl bg-muted text-muted-foreground"><UserRound class="size-7" /></div>
+                        <button
+                            type="button"
+                            class="absolute inset-0 flex items-center justify-center rounded-xl bg-black/40 text-white opacity-0 transition group-hover:opacity-100"
+                            :title="me.avatar ? 'Change your picture' : 'Add your own picture (photo or drawing) – colleagues will see it'"
+                            :disabled="avatarBusy"
+                            @click="avatarInput?.click()"
+                        >
+                            <Camera class="size-5" />
+                        </button>
+                        <input ref="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml,.svg" class="hidden" @change="uploadAvatar" />
+                    </div>
                     <div class="min-w-0 flex-1">
                         <h2 class="text-xl font-semibold">Hello, {{ me.first_name }}</h2>
                         <p class="text-sm text-muted-foreground">
                             <span class="font-mono">{{ me.code }}</span><template v-if="me.position"> · {{ me.position }}</template><template v-if="me.department"> · {{ me.department }}</template>
                             <template v-if="me.approvers?.length"> · reports to {{ me.approvers.join(', ') }}</template>
                         </p>
+                        <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                            <button type="button" class="text-primary hover:underline" :disabled="avatarBusy" @click="avatarInput?.click()">
+                                {{ avatarBusy ? 'Uploading…' : me.avatar ? 'Change my picture' : 'Add my own picture' }}
+                            </button>
+                            <button v-if="me.avatar" type="button" class="inline-flex items-center gap-1 text-muted-foreground hover:text-destructive" @click="removeAvatar">
+                                <Trash2 class="size-3" /> Remove my picture
+                            </button>
+                            <span class="text-muted-foreground">{{
+                                me.avatar ? 'Colleagues see your picture; HR also keeps your official photo.' : 'Colleagues see your official photo.'
+                            }}</span>
+                            <a v-if="me.business_card" :href="route('hr.me.card')" class="inline-flex items-center gap-1 text-primary hover:underline">
+                                <Contact class="size-3" /> My business card (PDF)
+                            </a>
+                        </p>
+                        <p v-if="avatarError" class="mt-1 text-xs text-destructive">{{ avatarError }}</p>
                     </div>
                     <div v-if="can.punch && tab === 'overview'" class="flex items-center gap-3">
                         <div class="text-right text-sm">

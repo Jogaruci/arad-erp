@@ -43,7 +43,7 @@ final class EmployeeController extends HrController
         foreach ([
             'hr.employee.view' => 'hr.employees.index', 'hr.payroll.view' => 'hr.payroll.index', 'hr.leave.view' => 'hr.leave.index',
             'hr.attendance.view' => 'hr.attendance.index', 'hr.expense.view' => 'hr.expenses.index', 'hr.policy.manage' => 'hr.policies.index',
-            'hr.settings.manage' => 'hr.settings.index',
+            'hr.settings.manage' => 'hr.settings.index', 'hr.cards.manage' => 'hr.cards.index',
         ] as $perm => $route) {
             if ($u->can($perm)) {
                 return redirect()->route($route);
@@ -71,7 +71,8 @@ final class EmployeeController extends HrController
             ->leftJoin('hr_groups as g', 'g.id', '=', 'e.group_id')
             ->leftJoin('hr_employees as m', 'm.id', '=', 'e.manager_id')
             ->leftJoin('users as u', 'u.id', '=', 'e.user_id')
-            ->leftJoin('files as ph', 'ph.id', '=', 'e.photo_file_id')
+            ->leftJoin('files as ph', 'ph.id', '=', 'e.avatar_file_id')
+            ->leftJoin('files as po', 'po.id', '=', 'e.photo_file_id')
             ->when($status !== 'all', fn ($q) => $q->where('e.status', $status))
             ->when($f['department'] ?? null, fn ($q, $v) => $q->where('e.department_id', $v))
             ->when($f['position'] ?? null, fn ($q, $v) => $q->where('e.position_id', $v))
@@ -84,14 +85,14 @@ final class EmployeeController extends HrController
             ->orderBy('e.name')
             ->get(['e.uuid', 'e.code', 'e.name', 'e.status', 'e.phone', 'e.email', 'e.join_date', 'e.exit_date', 'e.department_id', 'e.position_id', 'e.group_id',
                 'd.name as department', 'p.name as position', 'g.name as group', 'm.name as manager', 'u.id as user_id', 'u.email as login',
-                'ph.uuid as photo']);
+                DB::raw('COALESCE(ph.uuid, po.uuid) AS photo')]);
 
         return Inertia::render('hr/Employees', [
             'rows' => $rows,
             'filters' => ['q' => $f['q'] ?? '', 'status' => $status, 'department' => $f['department'] ?? null, 'position' => $f['position'] ?? null, 'group' => $f['group'] ?? null],
             'counts' => DB::table('hr_employees')->groupBy('status')->selectRaw('status, count(*) AS n')->get()->mapWithKeys(fn ($r) => [$r->status => (int) $r->n]),
             'options' => $this->options(false),
-            'can' => ['manage' => $request->user()->can('hr.employee.manage')],
+            'can' => ['manage' => $request->user()->can('hr.employee.manage'), 'cards' => $request->user()->can('hr.cards.manage')],
         ]);
     }
 
@@ -133,7 +134,12 @@ final class EmployeeController extends HrController
         }
         $employee['custom'] = (array) json_decode((string) $e->custom, true);
         $employee['approvers'] = DB::table('hr_employee_approvers')->where('employee_id', $e->id)->pluck('approver_id')->map(fn ($v) => (int) $v)->all();
-        $employee['photo'] = $e->photo_file_id ? DB::table('files')->where('id', $e->photo_file_id)->value('uuid') : null;
+        $canOfficial = $u->can('hr.photo.original');
+        $employee['photo'] = $canOfficial && $e->photo_file_id ? DB::table('files')->where('id', $e->photo_file_id)->value('uuid') : null;
+        $employee['avatar'] = $e->avatar_file_id ? DB::table('files')->where('id', $e->avatar_file_id)->value('uuid') : null;
+        $employee['has_photo'] = $e->photo_file_id !== null;
+        $employee['can_official_photo'] = $canOfficial;
+        $employee['can_cards'] = $u->can('hr.cards.manage');
 
         $documents = DB::table('hr_employee_files as l')->join('files as f', 'f.id', '=', 'l.file_id')
             ->leftJoin('hr_document_types as t', 't.id', '=', 'l.document_type_id')->leftJoin('users as u', 'u.id', '=', 'l.created_by')
@@ -261,16 +267,41 @@ final class EmployeeController extends HrController
         return back()->with('success', 'Photo saved.');
     }
 
+    /**
+     * The employee's picture. Default (?v=public): the picture the employee chose, else the official photo – what colleagues see.
+     * ?v=official: the official photo – HR (hr.photo.original), Admin, Super Admin and the employee. ?v=avatar: only the chosen picture.
+     */
     public function photoShow(Request $request, string $uuid): StreamedResponse
     {
         $e = $this->employeeByUuid($uuid);
-        $me = HrAccess::employee($request->user());
-        abort_unless($request->user()->can('hr.employee.view') || ($me && (int) $me->id === (int) $e->id)
-            || in_array((int) $e->id, HrAccess::team($request->user()), true), 403);
-        $file = $e->photo_file_id ? DB::table('files')->where('id', $e->photo_file_id)->first() : null;
+        $u = $request->user();
+        $me = HrAccess::employee($u);
+        $self = $me !== null && (int) $me->id === (int) $e->id;
+        abort_unless($self || $u->can('hr.employee.view') || $u->can('hr.self.view') || $u->can('hr.photo.original')
+            || in_array((int) $e->id, HrAccess::team($u), true), 403);
+        $v = (string) $request->query('v', 'public');
+        if ($v === 'official') {
+            abort_unless($self || $u->can('hr.photo.original'), 403);
+            $fileId = $e->photo_file_id;
+        } elseif ($v === 'avatar') {
+            $fileId = $e->avatar_file_id;
+        } else {
+            $fileId = $e->avatar_file_id ?: $e->photo_file_id;
+        }
+        $file = $fileId ? DB::table('files')->where('id', $fileId)->first() : null;
         abort_if($file === null, 404);
 
         return Attachments::response($file);
+    }
+
+    /** HR removes the picture an employee chose (e.g. not suitable); colleagues then see the official photo again. */
+    public function avatarDestroy(Request $request, string $uuid): RedirectResponse
+    {
+        abort_unless($request->user()->can('hr.employee.manage') || $request->user()->can('hr.photo.original'), 403);
+        $e = $this->employeeByUuid($uuid);
+        $this->guardWrite(fn () => DB::table('hr_employees')->where('id', $e->id)->update(['avatar_file_id' => null]));
+
+        return back()->with('success', 'The chosen picture was removed. Colleagues see the official photo.');
     }
 
     public function fileStore(Request $request, string $uuid): RedirectResponse
