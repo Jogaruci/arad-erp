@@ -49,6 +49,21 @@ watch(f, () => {
     t = setTimeout(() => router.get(route('hr.attendance.index'), { ...f, month: props.month }, { preserveState: true, preserveScroll: true, replace: true }), 250);
 });
 const goMonth = (d: number) => router.get(route('hr.attendance.index'), { ...f, month: shiftMonth(props.month, d) }, { preserveScroll: true });
+const readTimes = () => {
+    try {
+        return localStorage.getItem('hr.attendance.times') === '1';
+    } catch {
+        return false;
+    }
+};
+const showTimes = ref(readTimes());
+watch(showTimes, (v) => {
+    try {
+        localStorage.setItem('hr.attendance.times', v ? '1' : '0');
+    } catch {
+        /* storage not available */
+    }
+});
 const dates = computed(() => Object.keys(props.rows[0]?.days ?? {}));
 const dow = (d: string) => (new Date(d + 'T00:00:00').getDay() + 6) % 7;
 
@@ -106,7 +121,10 @@ const saveBulk = () => bulk.post(route('hr.attendance.bulk'), { preserveScroll: 
                     <option :value="null">All groups</option>
                     <option v-for="g in options.groups" :key="g.id" :value="g.id">{{ g.name }}</option>
                 </select>
-                <Button v-if="can.manage" variant="outline" class="ml-auto" @click="startBulk"><ListChecks /> Fill days</Button>
+                <label class="ml-auto flex items-center gap-1.5 text-sm"
+                    ><input v-model="showTimes" type="checkbox" class="size-4" /> Show times (in – out)</label
+                >
+                <Button v-if="can.manage" variant="outline" @click="startBulk"><ListChecks /> Fill days</Button>
             </div>
             <div class="flex flex-wrap gap-3 text-xs text-muted-foreground">
                 <span><b class="rounded bg-green-100 px-1 text-green-800">P</b> present</span>
@@ -149,11 +167,20 @@ const saveBulk = () => bulk.post(route('hr.attendance.bulk'), { preserveScroll: 
                                 <button
                                     type="button"
                                     :disabled="!can.manage || c.c === 'NE'"
-                                    :class="['relative h-6 w-full min-w-7 rounded-sm text-[10px] font-semibold', dayClass(c.c, c.u), can.manage ? 'hover:ring-1 hover:ring-primary' : '']"
+                                    :class="[
+                                        'relative w-full rounded-sm text-[10px] font-semibold',
+                                        showTimes ? 'min-h-6 min-w-10 py-0.5 leading-tight' : 'h-6 min-w-7',
+                                        dayClass(c.c, c.u),
+                                        can.manage ? 'hover:ring-1 hover:ring-primary' : '',
+                                    ]"
                                     :title="`${date(String(d))}: ${c.t}${c.in ? ` ${c.in}–${c.out ?? '…'}` : ''}${c.u ? ` · unpaid ${c.u}` : ''}`"
                                     @click="openCell(r, String(d))"
                                 >
                                     {{ c.c === 'NE' ? '' : c.c }}
+                                    <template v-if="showTimes && c.in">
+                                        <span class="block text-[9px] font-normal">{{ c.in }}</span>
+                                        <span class="block text-[9px] font-normal">{{ c.out ?? '…' }}</span>
+                                    </template>
                                     <span v-if="c.m" class="absolute right-0 top-0 text-[8px]">•</span>
                                 </button>
                             </td>

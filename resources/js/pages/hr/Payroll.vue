@@ -61,9 +61,9 @@ const total = (k: string) => props.slips.reduce((s, r) => s + Number(r[k] || 0),
 
                 <form v-if="can.manage" class="space-y-2 rounded-xl border p-4" @submit.prevent="create">
                     <h3 class="font-semibold">Calculate a month</h3>
-                    <div class="flex gap-2">
-                        <input v-model="form.month" type="month" required class="h-9 flex-1 rounded border px-2" />
-                        <Button type="submit" :disabled="form.processing"><Calculator /> Calculate</Button>
+                    <div class="flex flex-wrap gap-2">
+                        <input v-model="form.month" type="month" required class="h-9 min-w-0 flex-1 basis-36 rounded border px-2" />
+                        <Button type="submit" class="shrink-0" :disabled="form.processing"><Calculator /> Calculate</Button>
                     </div>
                     <InputError :message="form.errors.month" />
                     <p class="text-xs text-muted-foreground">Uses salaries, leave, attendance, holidays, reimbursements and encashments of the month. A month can be recalculated until it is locked.</p>
