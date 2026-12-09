@@ -43,6 +43,7 @@ return [
     | then run: php artisan migrate --database=pgsql_owner && php artisan erp:sync
     */
     'modules' => [
+        Modules\Links\LinksServiceProvider::class,
         Modules\Inventory\InventoryServiceProvider::class,
         Modules\Purchase\PurchaseServiceProvider::class,
         Modules\Production\ProductionServiceProvider::class,
