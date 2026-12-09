@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
-import SalesTabs from '@/layouts/sales/SalesTabs.vue';
+import SettingsLayout from '@/layouts/sales/SettingsLayout.vue';
 import { stageColor } from '@/lib/crm';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, Globe, Plus, Trash2 } from 'lucide-vue-next';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-vue-next';
 
 interface StageRow {
     id: number | null;
@@ -33,6 +32,7 @@ interface ReasonRow {
 }
 
 const props = defineProps<{
+    section: 'crm' | 'stages' | 'sources' | 'reasons' | 'website';
     stages: StageRow[];
     sources: SourceRow[];
     reasons: ReasonRow[];
@@ -61,13 +61,12 @@ const props = defineProps<{
 
 const breadcrumbs = [
     { title: 'Sales', href: '/sales' },
-    { title: 'CRM', href: '/sales/crm' },
-    { title: 'Settings', href: '/sales/crm/settings' },
+    { title: 'Settings', href: '/sales/settings' },
 ];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const options = useForm({ ...props.options, work_days: [...props.options.work_days] });
-const saveOptions = () => options.put(route('sales.crm.settings.options'), { preserveScroll: true });
+const saveOptions = () => options.put(route('sales.settings.options'), { preserveScroll: true });
 
 const stages = useForm({ rows: props.stages.map((s) => ({ ...s })) });
 const sources = useForm({ rows: props.sources.map((s) => ({ ...s })) });
@@ -79,22 +78,19 @@ function move<T>(rows: T[], i: number, d: number) {
     [rows[i], rows[j]] = [rows[j], rows[i]];
 }
 const saveList = (list: 'stages' | 'sources' | 'reasons', form: typeof stages | typeof sources | typeof reasons) =>
-    form.put(route('sales.crm.settings.list', list), { preserveScroll: true });
+    form.put(route('sales.settings.list', list), { preserveScroll: true });
 
 const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
+const host = window.location.origin;
 </script>
 
 <template>
     <AppLayout :breadcrumbs="breadcrumbs">
-        <Head title="CRM settings" />
-        <div class="space-y-4 px-4 py-4">
-            <FlashMessage />
-            <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><SalesTabs /></div>
-            <Link :href="route('sales.crm.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ArrowLeft class="size-4" /> Leads</Link>
-
-            <div class="grid gap-4 xl:grid-cols-2">
+        <Head title="Sales settings" />
+        <SettingsLayout>
+            <div class="max-w-4xl space-y-4">
                 <!-- options -->
-                <section class="space-y-3 rounded-xl border p-4">
+                <section v-if="section === 'crm'" class="space-y-3 rounded-xl border p-4">
                     <h3 class="font-semibold">Rules and timers</h3>
                     <label class="flex items-start gap-2 text-sm">
                         <input v-model="options.approval_required" type="checkbox" class="mt-0.5 size-4" />
@@ -146,7 +142,7 @@ const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
                 </section>
 
                 <!-- stages -->
-                <section class="space-y-3 rounded-xl border p-4">
+                <section v-if="section === 'stages'" class="space-y-3 rounded-xl border p-4">
                     <h3 class="font-semibold">Stages</h3>
                     <p class="text-xs text-muted-foreground">
                         In this order on the board. "Won" and "Lost" close the lead. The probability is suggested when a lead moves to the stage. A stage that is used cannot be deleted – it is
@@ -186,7 +182,7 @@ const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
                 </section>
 
                 <!-- sources -->
-                <section class="space-y-3 rounded-xl border p-4">
+                <section v-if="section === 'sources'" class="space-y-3 rounded-xl border p-4">
                     <h3 class="font-semibold">Sources (where leads come from)</h3>
                     <p class="text-xs text-muted-foreground">With the time for the first response in working hours (empty = the default above).</p>
                     <div v-for="(r, i) in sources.rows" :key="i" class="flex flex-wrap items-center gap-2">
@@ -209,7 +205,7 @@ const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
                 </section>
 
                 <!-- lost reasons -->
-                <section class="space-y-3 rounded-xl border p-4">
+                <section v-if="section === 'reasons'" class="space-y-3 rounded-xl border p-4">
                     <h3 class="font-semibold">Reasons for lost leads</h3>
                     <div v-for="(r, i) in reasons.rows" :key="i" class="flex flex-wrap items-center gap-2">
                         <input v-model="r.name" :class="fieldClass" class="!w-72" maxlength="100" />
@@ -229,29 +225,55 @@ const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
                 </section>
 
                 <!-- website form -->
-                <section class="space-y-3 rounded-xl border p-4 xl:col-span-2">
-                    <h3 class="flex items-center gap-2 font-semibold"><Globe class="size-4" /> Enquiries from the website (Drupal Webform)</h3>
-                    <ol class="list-decimal space-y-1 pl-5 text-sm">
-                        <li>
-                            Make a token: <Link :href="route('admin.api-tokens.index')" class="text-primary underline">Administration → API tokens</Link>, with
-                            <code class="rounded bg-muted px-1">leads.create</code> only. The leads are added under the user of the token.
-                        </li>
-                        <li>In Drupal: Structure → Webforms → your form → <b>Settings → Emails / Handlers → Add handler → Remote post</b>.</li>
-                        <li>
-                            <b>Completed URL</b>: <code class="select-all rounded bg-muted px-1">{{ apiUrl }}</code>, method <b>POST</b>, post type <b>JSON</b> (or x-www-form-urlencoded).
-                        </li>
-                        <li>
-                            <b>Custom options</b> (Advanced): <pre class="mt-1 inline-block rounded bg-muted px-2 py-1 text-xs">{{ yaml }}</pre>
-                        </li>
-                        <li>Send a test enquiry: it appears in CRM under "Unassigned" (or with the owner below), and the sales managers get an e-mail.</li>
-                    </ol>
-                    <p class="text-xs text-muted-foreground">
-                        Fields are recognised by their usual names (name, first_name, email, phone, mobile, company, country, city, subject, product, message…). Anything else goes into
-                        the description. Captcha and honeypot stay in Drupal. The same submission never makes two leads.
-                    </p>
-                    <div class="grid gap-3 sm:grid-cols-2">
+                <section v-if="section === 'website'" class="space-y-4 rounded-xl border p-4">
+                    <h3 class="font-semibold">Enquiries from the website (Drupal Webform)</h3>
+                    <p class="text-sm text-muted-foreground">Each submission of the form on the website becomes a lead in CRM. Drupal sends it with the handler "Remote post" of the Webform module – nothing to install.</p>
+
+                    <div class="space-y-2 text-sm">
+                        <div class="font-medium">1. In the ERP: a token</div>
+                        <p>
+                            <Link :href="route('admin.api-tokens.index')" class="text-primary underline">Administration → API tokens</Link> → name e.g. "Website", user e.g. the sales manager, tick only
+                            <code class="rounded bg-muted px-1">leads.create</code> → Create token → copy it (it is shown once).
+                        </p>
+                    </div>
+
+                    <div class="space-y-2 text-sm">
+                        <div class="font-medium">2. In Drupal: the handler</div>
+                        <p>Structure → Webforms → your form → <b>Settings</b> → <b>Emails / Handlers</b> → <b>+ Add handler</b> → <b>Remote post</b> → Add handler. Fill in:</p>
+                        <table class="w-full text-left text-sm">
+                            <tbody>
+                                <tr class="border-b"><td class="w-56 py-1 pr-3 text-muted-foreground">Title</td><td>ERP CRM</td></tr>
+                                <tr class="border-b"><td class="py-1 pr-3 text-muted-foreground">Completed URL</td><td><code class="select-all rounded bg-muted px-1">{{ apiUrl }}</code></td></tr>
+                                <tr class="border-b"><td class="py-1 pr-3 text-muted-foreground">Updated URL, Deleted URL</td><td>empty</td></tr>
+                                <tr class="border-b"><td class="py-1 pr-3 text-muted-foreground">Method</td><td>POST</td></tr>
+                                <tr class="border-b"><td class="py-1 pr-3 text-muted-foreground">Post type</td><td>JSON</td></tr>
+                                <tr class="border-b"><td class="py-1 pr-3 text-muted-foreground">Excluded data</td><td>nothing needed (captcha, honeypot and Drupal data are ignored by the ERP)</td></tr>
+                                <tr class="border-b">
+                                    <td class="py-1 pr-3 align-top text-muted-foreground">Custom options (Advanced)</td>
+                                    <td><pre class="inline-block rounded bg-muted px-2 py-1 text-xs">{{ yaml }}</pre><div class="text-xs text-muted-foreground">two spaces before Authorization; the token after "Bearer "</div></td>
+                                </tr>
+                                <tr class="border-b">
+                                    <td class="py-1 pr-3 align-top text-muted-foreground">Completed custom data (optional)</td>
+                                    <td><pre class="inline-block rounded bg-muted px-2 py-1 text-xs">source: 'Website'&#10;campaign: 'Contact form'</pre><div class="text-xs text-muted-foreground">source = a name from Sources; campaign = shown in the lead</div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p>Save. Then send a test enquiry from the website: it appears in CRM → <b>Unassigned</b> (or with the owner below) and the sales managers get an e-mail. With "Enable debugging" (Development) Drupal shows the answer of the ERP.</p>
+                    </div>
+
+                    <div class="space-y-2 text-sm">
+                        <div class="font-medium">3. The fields of the form</div>
+                        <p>
+                            The ERP recognises the usual <b>keys</b> of the form elements (Drupal: Build → the "Key" of each element): <code>name</code>, <code>first_name</code> + <code>last_name</code>,
+                            <code>email</code>, <code>phone</code> / <code>mobile</code>, <code>whatsapp</code>, <code>company</code> / <code>organization</code>, <code>designation</code>,
+                            <code>country</code>, <code>state</code>, <code>city</code>, <code>website</code>, <code>industry</code>, <code>subject</code> / <code>product</code>, <code>message</code> /
+                            <code>requirement</code>. Other keys go into the description of the lead. Other names can be mapped below. The form needs an e-mail or a phone number.
+                        </p>
+                    </div>
+
+                    <div class="grid gap-3 border-t pt-3 sm:grid-cols-2">
                         <label class="grid gap-1 text-sm">
-                            Source of these leads
+                            Source of these leads (when the form does not send one)
                             <select v-model="options.web_source_id" :class="selectClass">
                                 <option :value="null">"Website"</option>
                                 <option v-for="s in sources.rows.filter((x) => x.id)" :key="s.id!" :value="s.id">{{ s.name }}</option>
@@ -265,14 +287,15 @@ const yaml = `headers:\n  Authorization: 'Bearer PASTE_THE_TOKEN_HERE'`;
                             </select>
                         </label>
                         <label class="grid gap-1 text-sm sm:col-span-2">
-                            Own field names (optional), one per line: <code class="text-xs">drupal_field = lead_field</code>
+                            Own field keys (optional), one per line: <code class="text-xs">drupal_key = lead_field</code>
                             <textarea v-model="options.web_map" rows="4" :class="fieldClass" class="font-mono text-xs" placeholder="your_requirement = description&#10;organisation_type = industry&#10;newsletter = ignore"></textarea>
                             <span class="text-xs text-muted-foreground">Lead fields: {{ webTargets.join(', ') }}</span>
                         </label>
                     </div>
                     <div class="flex justify-end"><Button :disabled="options.processing" @click="saveOptions">Save</Button></div>
+                    <p class="text-xs text-muted-foreground">ERP address used above: {{ host }}. The same submission never makes two leads.</p>
                 </section>
             </div>
-        </div>
+        </SettingsLayout>
     </AppLayout>
 </template>

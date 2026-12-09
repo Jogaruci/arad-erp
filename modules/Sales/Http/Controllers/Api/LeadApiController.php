@@ -36,6 +36,8 @@ final class LeadApiController extends Controller
         'contact_role' => ['designation', 'job_title', 'position', 'role'],
         'title' => ['subject', 'product', 'product_interest', 'interested_in', 'enquiry_type', 'inquiry_type', 'enquiry_for', 'topic'],
         'description' => ['message', 'comments', 'comment', 'enquiry', 'inquiry', 'requirement', 'requirements', 'details', 'your_message', 'description', 'query'],
+        'campaign' => ['campaign', 'utm_campaign', 'event'],
+        'source' => ['source', 'lead_source', 'utm_source'],
     ];
 
     /** Webform metadata that is not part of the enquiry. */
@@ -114,6 +116,12 @@ final class LeadApiController extends Controller
         }
 
         $s = CrmSettings::get();
+        // "source" sent by the form (Completed custom data) = a name from Sources; otherwise the setting, otherwise "Website"
+        $sourceId = isset($lead['source']) ? DB::table('crm_sources')->whereRaw('lower(name) = ?', [mb_strtolower(trim($lead['source']))])->value('id') : null;
+        if (isset($lead['source']) && ! $sourceId) {
+            $extra[] = 'Source (from the form): ' . $lead['source'];
+        }
+        $sourceId = $sourceId ?: ($s['web_source_id'] ?: DB::table('crm_sources')->whereRaw("lower(name) = 'website'")->value('id'));
         $who = $lead['company_name'] ?? $lead['contact_name'] ?? $lead['email'] ?? $lead['phone'] ?? 'website';
         $description = trim(($lead['description'] ?? '') . ($extra ? "\n\n" . implode("\n", $extra) : ''));
         $data = [
@@ -131,7 +139,7 @@ final class LeadApiController extends Controller
             'city' => self::cut($lead['city'] ?? null, 100),
             'description' => $description !== '' ? $description : null,
             'campaign' => self::cut($lead['campaign'] ?? ($webformId !== '' ? 'Website: ' . $webformId : 'Website form'), 150),
-            'source_id' => $s['web_source_id'] ?: DB::table('crm_sources')->whereRaw("lower(name) = 'website'")->value('id'),
+            'source_id' => $sourceId,
             'owner_id' => $s['web_owner_id'] ?: null,
             'priority' => 'warm',
             'currency_code' => 'INR',

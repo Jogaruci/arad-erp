@@ -102,11 +102,14 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::delete('{uuid}', [DocumentController::class, 'destroy'])->name('destroy')->whereUuid('uuid');
     });
 
-    Route::middleware('can:sales.crm.manage')->prefix('crm/settings')->name('crm.settings.')->group(function (): void {
-        Route::get('/', [CrmSettingsController::class, 'index'])->name('index');
+    // ---------------------------------------------------------------- Sales settings
+    Route::middleware('can:sales.settings.manage')->prefix('settings')->name('settings.')->group(function (): void {
+        Route::get('/', fn () => redirect()->route('sales.settings.show', 'crm'))->name('index');
+        Route::get('{section}', [CrmSettingsController::class, 'index'])->name('show')->whereIn('section', CrmSettingsController::SECTIONS);
         Route::put('lists/{list}', [CrmSettingsController::class, 'saveList'])->name('list')->whereIn('list', ['stages', 'sources', 'reasons']);
         Route::put('options', [CrmSettingsController::class, 'saveOptions'])->name('options');
     });
+    Route::get('crm/settings', fn () => redirect('/sales/settings'));   // old address
 });
 
 // documents for a customer: link without login (expires)

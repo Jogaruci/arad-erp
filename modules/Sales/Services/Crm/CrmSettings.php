@@ -27,7 +27,7 @@ final class CrmSettings
     ];
 
     public const WEB_TARGETS = ['title', 'contact_name', 'company_name', 'email', 'phone', 'whatsapp', 'country', 'state', 'city',
-        'website', 'industry', 'contact_role', 'description', 'campaign', 'ignore'];
+        'website', 'industry', 'contact_role', 'description', 'campaign', 'source', 'ignore'];
 
     /** @return array<string, mixed> */
     public static function get(): array

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, FileText, Handshake, ReceiptText, ScanBarcode, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
+import { ClipboardList, FileText, Handshake, ReceiptText, ScanBarcode, Settings, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
 
 const page = usePage();
 const { can } = usePermissions();
@@ -15,6 +15,7 @@ const tabs = [
     { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode },
     ...(can('sales.crm.use') ? [{ title: 'Documents', href: '/sales/crm/documents', icon: FileText }] : []),
     { title: 'Invoices', href: null, icon: ReceiptText },
+    ...(can('sales.settings.manage') ? [{ title: 'Settings', href: '/sales/settings', icon: Settings }] : []),
 ];
 const path = () => page.url.split('?')[0];
 const active = (href: string) =>

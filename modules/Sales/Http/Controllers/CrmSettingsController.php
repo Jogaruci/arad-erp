@@ -15,21 +15,24 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Sales\Services\Crm\CrmSettings;
 
-/** CRM settings: stages, sources (with the time for the first response), reasons for lost leads, options, website form. */
+/** Sales settings (CRM): stages, sources (with the time for the first response), reasons for lost leads, options, website form. */
 final class CrmSettingsController extends Controller
 {
     use HandlesDatabaseWrites;
 
+    public const SECTIONS = ['crm', 'stages', 'sources', 'reasons', 'website'];
+
     public const COLORS = ['slate', 'gray', 'blue', 'cyan', 'teal', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'violet'];
 
-    public function index(): Response
+    public function index(string $section = 'crm'): Response
     {
         $usage = fn (string $col) => DB::table('crm_leads')->whereNotNull($col)->groupBy($col)->selectRaw("{$col} AS k, count(*) AS n")->pluck('n', 'k');
         $stageUse = $usage('stage_id');
         $sourceUse = $usage('source_id');
         $reasonUse = $usage('lost_reason_id');
 
-        return Inertia::render('sales/crm/Settings', [
+        return Inertia::render('sales/Settings', [
+            'section' => $section,
             'stages' => DB::table('crm_stages')->orderBy('sort')->orderBy('id')->get(['id', 'name', 'kind', 'probability', 'color', 'is_active'])
                 ->map(fn ($r) => tap($r, fn ($x) => $x->used = (int) ($stageUse[$x->id] ?? 0))),
             'sources' => DB::table('crm_sources')->orderBy('sort')->orderBy('id')->get(['id', 'name', 'sla_hours', 'is_active'])

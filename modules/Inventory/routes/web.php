@@ -24,12 +24,14 @@ use Modules\Inventory\Http\Controllers\Settings\ListLayoutController;
 use Modules\Inventory\Http\Controllers\Settings\SectionController;
 
 Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->group(function (): void {
+    // photos of items are shown in Sales, Production, Purchase, Finance too (without Inventory access: item photos only)
+    Route::get('files/{uuid}/{size}', [FileController::class, 'show'])->name('files.show')->whereUuid('uuid')->where('size', 'large|thumb');
+
     Route::middleware('can:inventory.item.view')->group(function (): void {
         Route::get('/', [ItemController::class, 'index'])->name('index');
         Route::get('search', [ItemController::class, 'search'])->name('search');
         Route::get('items/{uuid}', [ItemController::class, 'show'])->name('items.show')->whereUuid('uuid');
         Route::get('category-schema/{category}', [ItemController::class, 'schema'])->name('items.schema')->whereNumber('category');
-        Route::get('files/{uuid}/{size}', [FileController::class, 'show'])->name('files.show')->whereUuid('uuid')->where('size', 'large|thumb');
         Route::put('preferences', [PreferenceController::class, 'update'])->name('preferences.update');
         Route::post('name-preview', [ItemController::class, 'namePreview'])->name('items.name-preview');
     });

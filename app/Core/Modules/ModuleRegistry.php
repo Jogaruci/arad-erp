@@ -115,6 +115,7 @@ final class ModuleRegistry
                 $roles[$code]['name'] = $role['name'] ?? $roles[$code]['name'];
                 $roles[$code]['description'] = $role['description'] ?? $roles[$code]['description'];
                 $roles[$code]['system'] = $roles[$code]['system'] || (bool) ($role['system'] ?? false);
+                $roles[$code]['home'] ??= $role['home'] ?? null;   // start page after login (href + permission)
                 $roles[$code]['permissions'] = array_values(array_unique(array_merge(
                     $roles[$code]['permissions'],
                     $role['permissions'] ?? []

@@ -20,6 +20,7 @@ return [
         'sales.crm.use' => ['CRM: own leads (enquiries) – add, work on, log calls and e-mails, share documents'],
         'sales.crm.manage' => ['CRM: all leads – assign to salespeople, approve leads added by them, CRM settings', true],
         'sales.document.manage' => ['CRM: upload and edit documents in the catalogue (datasheets, brochures)'],
+        'sales.settings.manage' => ['Sales settings: CRM rules and timers, stages, sources, reasons, website form', true],
     ],
 
     'navigation' => [
@@ -30,12 +31,14 @@ return [
         'sales_manager' => [
             'name' => 'Sales Manager',
             'description' => 'Head of sales: everything in Sales.',
-            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage', 'inventory.item.view', 'inventory.stock.view',
-                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.crm.manage', 'sales.document.manage'],
+            'home' => ['href' => '/sales/crm', 'permission' => 'sales.crm.use'],   // start page after login
+            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage',
+                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.crm.manage', 'sales.document.manage', 'sales.settings.manage'],
         ],
         'sales' => [
             'name' => 'Sales',
-            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'inventory.item.view', 'inventory.stock.view',
+            'home' => ['href' => '/sales/crm', 'permission' => 'sales.crm.use'],
+            'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage',
                 'sales.delivery.manage', 'production.serial.view', 'sales.crm.use'],
         ],
     ],

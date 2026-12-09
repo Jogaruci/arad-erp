@@ -6,6 +6,7 @@ import LeadFields from '@/components/sales/crm/LeadFields.vue';
 import TimerBadge from '@/components/sales/crm/TimerBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SalesTabs from '@/layouts/sales/SalesTabs.vue';
 import { getJson } from '@/lib/api';
@@ -61,6 +62,7 @@ const props = defineProps<{
     me: number;
 }>();
 
+const { can } = usePermissions();
 const breadcrumbs = [
     { title: 'Sales', href: '/sales' },
     { title: 'CRM', href: '/sales/crm' },
@@ -228,8 +230,8 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                     </button>
                 </template>
                 <div class="ml-auto flex items-center gap-2">
-                    <Link v-if="isManager" :href="route('sales.crm.settings.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
-                        <Settings class="size-4" /> CRM settings
+                    <Link v-if="can('sales.settings.manage')" :href="route('sales.settings.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+                        <Settings class="size-4" /> Settings
                     </Link>
                     <Button @click="openNew"><Plus /> New lead</Button>
                 </div>
