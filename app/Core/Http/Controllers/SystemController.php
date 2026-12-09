@@ -360,8 +360,11 @@ final class SystemController extends Controller
         $add('Server', 'Free disk space', $free === false ? null : $free > 2 * 1024 ** 3, $free === false ? '?' : round($free / 1024 ** 3, 1) . ' GB');
         $add('Server', 'storage writable', is_writable(storage_path('app')) && is_writable(storage_path('logs')), storage_path());
         try {
-            Cache::put('erp.system.check', 1, 10);
-            $add('Server', 'Cache (' . config('cache.default') . ')', Cache::get('erp.system.check') === 1, 'works');
+            // Redis keeps numbers as text – compare a text value
+            $probe = 'ok-' . bin2hex(random_bytes(4));
+            Cache::put('erp.system.check', $probe, 10);
+            $works = Cache::get('erp.system.check') === $probe;
+            $add('Server', 'Cache (' . config('cache.default') . ')', $works, $works ? 'works' : 'value not read back');
         } catch (Throwable $e) {
             $add('Server', 'Cache (' . config('cache.default') . ')', false, $e->getMessage());
         }
