@@ -65,6 +65,8 @@ final class MeController extends HrController
             'pan' => Sensitive::show($e->pan_enc, false), 'uan' => $e->uan, 'photo' => $e->photo_file_id !== null,
             'avatar' => $e->avatar_file_id ? DB::table('files')->where('id', $e->avatar_file_id)->value('uuid') : null,
             'business_card' => $u->can('hr.self.view') && DB::table('hr_card_designs')->where('kind', 'business_card')->exists(),
+            'app' => (bool) HrSettings::get('attendance.mobile'),
+            'devices' => AttendAppController::devices((int) $e->id),
         ];
         $year = (int) ($request->query('year') ?: $today->year);
 

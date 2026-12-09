@@ -4,6 +4,7 @@ use App\Core\Http\Middleware\AuthenticateApiToken;
 use Illuminate\Support\Facades\Route;
 use Modules\Hr\Http\Controllers\Api\PunchApiController;
 use Modules\Hr\Http\Controllers\AttendanceController;
+use Modules\Hr\Http\Controllers\AttendAppController;
 use Modules\Hr\Http\Controllers\CalendarController;
 use Modules\Hr\Http\Controllers\CardController;
 use Modules\Hr\Http\Controllers\EmployeeController;
@@ -32,6 +33,8 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::post('avatar', [MeController::class, 'avatar'])->name('me.avatar');
         Route::delete('avatar', [MeController::class, 'avatarDestroy'])->name('me.avatar.destroy');
         Route::get('business-card', [MeController::class, 'businessCard'])->name('me.card');
+        Route::post('app/pair', [AttendAppController::class, 'pairCode'])->name('me.app.pair')->middleware('throttle:10,1');
+        Route::delete('app/devices/{uuid}', [AttendAppController::class, 'deviceDestroy'])->name('me.app.destroy')->whereUuid('uuid');
     });
 
     // ---------------------------------------------------------------- shared: rights checked inside (HR, approvers, the employee)
@@ -56,6 +59,7 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
         Route::get('id-cards', [EmployeeController::class, 'idCards'])->name('idcards');
     });
     Route::middleware('can:hr.employee.manage')->group(function (): void {
+        Route::delete('app-devices/{uuid}', [AttendAppController::class, 'deviceDestroyHr'])->name('app.devices.destroy')->whereUuid('uuid');
         Route::post('employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('employees/{uuid}', [EmployeeController::class, 'update'])->name('employees.update')->whereUuid('uuid');
         Route::post('employees/{uuid}/photo', [EmployeeController::class, 'photo'])->name('employees.photo.store')->whereUuid('uuid');
@@ -164,4 +168,14 @@ Route::middleware(['web', 'auth'])->prefix('hr')->name('hr.')->group(function ()
 // API for attendance devices (NFC reader, phone app): token with the ability "attendance.punch"
 Route::prefix('api/v1/hr')->name('api.v1.hr.')->middleware([AuthenticateApiToken::class . ':attendance.punch', 'throttle:120,1'])->group(function (): void {
     Route::post('punch', [PunchApiController::class, 'store'])->name('punch');
+});
+
+// Phone app for Check in / Check out: the page (installable, no ERP session) and its API (own token per phone)
+Route::get('attend', [AttendAppController::class, 'page'])->middleware('web')->name('hr.attend');
+Route::prefix('api/v1/attend')->name('api.v1.attend.')->middleware('throttle:60,1')->group(function (): void {
+    Route::post('login', [AttendAppController::class, 'login'])->name('login');
+    Route::post('pair', [AttendAppController::class, 'pair'])->name('pair');
+    Route::get('me', [AttendAppController::class, 'me'])->name('me');
+    Route::post('punch', [AttendAppController::class, 'punch'])->name('punch')->middleware('throttle:20,1');
+    Route::post('logout', [AttendAppController::class, 'logout'])->name('logout');
 });

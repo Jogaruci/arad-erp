@@ -25,7 +25,7 @@ final class HrSettings
         'payslip.footer' => 'This is a computer-generated payslip and does not require a signature.',
         'attendance.web' => true,                // "Check in" button in My HR
         'attendance.web_location' => 'record',   // off | record | required (inside a work location)
-        'attendance.mobile' => false,            // phone app (API) – later
+        'attendance.mobile' => false,            // phone app /attend (Check in / out)
         'attendance.nfc' => false,               // NFC reader at the entrance (API)
         'expense.self_approval' => false,        // an approver may approve own claims
         'idcard' => [

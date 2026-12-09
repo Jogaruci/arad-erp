@@ -195,6 +195,7 @@ final class EmployeeController extends HrController
             ] : null,
             'attendance' => ['month' => substr($month, 0, 7), 'days' => $attendanceDays],
             'account' => $account,
+            'appDevices' => AttendAppController::devices((int) $e->id),
             'linkableUsers' => $u->can('hr.employee.manage') ? DB::table('users as u')->whereNull('u.deleted_at')
                 ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('hr_employees as x')->whereColumn('x.user_id', 'u.id'))
                 ->orderBy('u.name')->get(['u.id', 'u.name', 'u.email']) : [],

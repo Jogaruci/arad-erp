@@ -348,7 +348,7 @@ const cls = 'mt-1 h-9 w-full rounded-md border border-input bg-background px-2 t
                                 <option value="required">required – only inside a work location</option>
                             </select>
                         </label>
-                        <label class="flex items-center gap-2 text-sm"><input v-model="general.attendance_mobile" type="checkbox" class="size-4" /> Phone app (API, coming later)</label>
+                        <label class="flex items-center gap-2 text-sm"><input v-model="general.attendance_mobile" type="checkbox" class="size-4" /> Phone app for Check in / Check out (employees connect it in My HR; installable app at /attend; location as set above)</label>
                         <label class="flex items-center gap-2 text-sm"><input v-model="general.attendance_nfc" type="checkbox" class="size-4" /> NFC card reader at the entrance (API; card ID on the employee)</label>
                         <p class="text-xs text-muted-foreground">Phone app and NFC reader use an API token with the right "attendance.punch" (Administration → API tokens), address POST /api/v1/hr/punch.</p>
                     </section>

@@ -51,6 +51,7 @@ const props = defineProps<{
     leave: { year: number; balances: Balance[]; requests: Dict[]; ledger: Dict[] } | null;
     attendance: { month: string; days: Record<string, Day> };
     account: Dict | null;
+    appDevices: { uuid: string; name: string; created_at: string; last_used_at: string | null }[];
     linkableUsers: { id: number; name: string; email: string }[];
     payslips: Dict[];
     customFields: { key: string; label: string; type: string; options: string[] }[];
@@ -611,6 +612,21 @@ const payslipAccess = (on: boolean) => router.put(route('hr.employees.payslip-ac
 
             <!-- account -->
             <section v-if="tab === 'account'" class="max-w-2xl space-y-3">
+                <div v-if="appDevices.length" class="rounded-xl border p-4">
+                    <h3 class="mb-2 font-semibold">Phones with the attendance app</h3>
+                    <div v-for="d in appDevices" :key="d.uuid" class="flex items-center gap-2 border-t py-1.5 text-sm first:border-0">
+                        <span class="flex-1">{{ d.name }}</span>
+                        <span class="text-xs text-muted-foreground">connected {{ dateTime(d.created_at) }} · last used {{ dateTime(d.last_used_at) }}</span>
+                        <Button
+                            v-if="can.manage"
+                            size="sm"
+                            variant="ghost"
+                            class="text-destructive"
+                            @click="router.delete(route('hr.app.devices.destroy', d.uuid), { preserveScroll: true })"
+                            ><Trash2 /> Disconnect</Button
+                        >
+                    </div>
+                </div>
                 <div v-if="account" class="space-y-3 rounded-xl border p-4">
                     <div class="flex items-center gap-2">
                         <KeyRound class="size-5 text-green-600" />

@@ -4,11 +4,11 @@ import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { getJson } from '@/lib/api';
+import { getJson, sendJson } from '@/lib/api';
 import { pictureFile } from '@/lib/cards';
 import { date, dayClass, money, monthName, num, shiftMonth, statusClass, WEEKDAYS } from '@/lib/hr';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { Camera, Check, ChevronLeft, ChevronRight, Contact, Download, FileText, LogIn, LogOut, MapPin, Paperclip, Pencil, Plus, Trash2, UserRound, X } from 'lucide-vue-next';
+import { Camera, Check, Smartphone, ChevronLeft, ChevronRight, Contact, Download, FileText, LogIn, LogOut, MapPin, Paperclip, Pencil, Plus, Trash2, UserRound, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 type Dict = Record<string, any>;
@@ -67,6 +67,34 @@ const uploadAvatar = async (ev: Event) => {
 };
 const removeAvatar = () => {
     if (confirm('Remove your picture? Colleagues will see your official photo again.')) router.delete(route('hr.me.avatar.destroy'), { preserveScroll: true });
+};
+
+// ---------------------------------------------------------------- phone app (Check in / out)
+const pairOpen = ref(false);
+const pairing = ref<{ code: string; url: string; app: string; minutes: number; qr: string[] } | null>(null);
+const pairError = ref('');
+const pairPath = computed(() =>
+    (pairing.value?.qr ?? [])
+        .map((row, y) =>
+            row
+                .split('')
+                .map((c, x) => (c === '1' ? `M${x} ${y}h1v1h-1z` : ''))
+                .join(''),
+        )
+        .join(''),
+);
+const connectPhone = async () => {
+    pairError.value = '';
+    pairing.value = null;
+    pairOpen.value = true;
+    try {
+        pairing.value = await sendJson('POST', route('hr.me.app.pair'));
+    } catch (e) {
+        pairError.value = (e as Error).message;
+    }
+};
+const disconnectPhone = (uuid: string) => {
+    if (confirm('Disconnect this phone? The app on it will ask to connect again.')) router.delete(route('hr.me.app.destroy', uuid), { preserveScroll: true });
 };
 
 const tabs = computed(() =>
@@ -293,6 +321,20 @@ const rejectClaim = (c: Dict) => {
                             </div>
                         </div>
                         <div class="space-y-3">
+                            <div v-if="me.app" class="rounded-xl border p-4">
+                                <div class="mb-1 flex items-center gap-2">
+                                    <Smartphone class="size-4 text-primary" />
+                                    <h3 class="flex-1 font-semibold">Phone app – Check in / out</h3>
+                                    <Button size="sm" variant="outline" @click="connectPhone">Connect a phone</Button>
+                                </div>
+                                <p class="text-xs text-muted-foreground">
+                                    Check in and out with one swipe on your phone. The location is read only at that moment, never in between.
+                                </p>
+                                <div v-for="d in me.devices" :key="d.uuid" class="mt-2 flex items-center gap-2 border-t pt-2 text-sm">
+                                    <span class="flex-1">{{ d.name }}<span class="block text-xs text-muted-foreground">last used {{ date(d.last_used_at) }}</span></span>
+                                    <button type="button" class="text-xs text-destructive hover:underline" @click="disconnectPhone(d.uuid)">Disconnect</button>
+                                </div>
+                            </div>
                             <div class="rounded-xl border p-4">
                                 <h3 class="mb-2 font-semibold">Coming holidays</h3>
                                 <div v-for="h in holidays" :key="h.date" class="flex justify-between border-t py-1 text-sm">
@@ -612,6 +654,31 @@ const rejectClaim = (c: Dict) => {
                 <label class="text-sm">Paid with the salary of<input v-model="claimForm.payroll_month" type="month" class="mt-1 h-9 w-full rounded border px-2" /></label>
                 <InputError :message="Object.values(claimForm.errors)[0]" />
                 <DialogFooter><Button :disabled="claimForm.processing" @click="saveClaim">Approve</Button></DialogFooter>
+            </DialogContent>
+        </Dialog>
+        <Dialog :open="pairOpen" @update:open="(v: boolean) => (pairOpen = v)">
+            <DialogContent class="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Connect your phone</DialogTitle>
+                    <DialogDescription>Scan the code with the phone camera (or in the app: “Scan QR”). The code works once, for {{ pairing?.minutes ?? 10 }} minutes.</DialogDescription>
+                </DialogHeader>
+                <p v-if="pairError" class="text-sm text-destructive">{{ pairError }}</p>
+                <div v-else-if="!pairing" class="py-6 text-center text-sm text-muted-foreground">Preparing…</div>
+                <div v-else class="space-y-3 text-center">
+                    <svg :viewBox="`-4 -4 ${pairing.qr.length + 8} ${pairing.qr.length + 8}`" class="mx-auto size-60 rounded bg-white" shape-rendering="crispEdges">
+                        <rect x="-4" y="-4" :width="pairing.qr.length + 8" :height="pairing.qr.length + 8" fill="#fff" />
+                        <path :d="pairPath" fill="#000" />
+                    </svg>
+                    <div class="text-sm">or type the code in the app: <b class="font-mono text-lg tracking-widest">{{ pairing.code }}</b></div>
+                    <ol class="list-decimal space-y-1 pl-5 text-left text-xs text-muted-foreground">
+                        <li>Open the code (or <span class="font-mono">{{ pairing.app }}</span>) in Chrome on the phone.</li>
+                        <li>Chrome menu ⋮ → <b>Install app</b> / <b>Add to Home screen</b> (iPhone: Share → Add to Home Screen).</li>
+                        <li>The app stays connected. You can disconnect the phone here at any time.</li>
+                    </ol>
+                </div>
+                <DialogFooter>
+                    <Button variant="ghost" @click="pairOpen = false">Close</Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     </AppLayout>

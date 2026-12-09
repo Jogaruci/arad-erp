@@ -1,0 +1,17 @@
+{
+    "name": "ARAD ERP – Attendance",
+    "short_name": "Attendance",
+    "description": "Check in and check out with one swipe.",
+    "id": "/attend",
+    "start_url": "/attend",
+    "scope": "/attend",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0e7c86",
+    "theme_color": "#0e7c86",
+    "icons": [
+        { "src": "/attend-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/attend-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/attend-icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}
