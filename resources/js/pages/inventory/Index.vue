@@ -10,7 +10,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { getJson, sendJson } from '@/lib/api';
 import { Head, Link } from '@inertiajs/vue3';
 import { ImageOff, LoaderCircle, PencilLine, Plus, RotateCcw, Search, Star } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 interface Section {
     id: number;
@@ -160,7 +160,64 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 let controller: AbortController | null = null;
 
-async function search(append = false) {
+// --- coming back to the same place ------------------------------------------------
+// After "Load more" and opening / editing an item, coming back loads the same number of pages
+// and scrolls the table to where it was (and to the item that was open).
+const LIST_KEY = 'inventory.list.position';
+const tableBox = ref<HTMLElement | null>(null);
+const listSignature = () => JSON.stringify({ s: sectionId.value, f: filters.value, v: view.value });
+interface ListPosition {
+    sig: string;
+    pages: number;
+    top: number;
+    win?: number;
+}
+function readPosition(): ListPosition | null {
+    try {
+        return JSON.parse(sessionStorage.getItem(LIST_KEY) ?? 'null');
+    } catch {
+        return null;
+    }
+}
+function writePosition() {
+    try {
+        sessionStorage.setItem(LIST_KEY, JSON.stringify({ sig: listSignature(), pages: page.value, top: tableBox.value?.scrollTop ?? 0, win: window.scrollY }));
+    } catch {
+        /* storage not available: nothing to remember */
+    }
+}
+let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+function onTableScroll() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(writePosition, 150);
+}
+/** the open item in view; loads more pages if it is further down (max. 10 more) */
+async function showOpenRow(top: number | null, win = 0) {
+    await nextTick();
+    if (top !== null && tableBox.value) tableBox.value.scrollTop = top;
+    if (top !== null && win) window.scrollTo(0, win);
+    const uuid = openUuid.value;
+    if (!uuid || !tableBox.value) return;
+    for (let i = 0; i < 10 && !rows.value.some((r) => r.uuid === uuid) && hasMore.value; i++) {
+        await search(true);
+        await nextTick();
+    }
+    const tr = tableBox.value.querySelector<HTMLElement>(`tr[data-uuid="${uuid}"]`);
+    if (!tr) return;
+    const box = tableBox.value.getBoundingClientRect();
+    const r = tr.getBoundingClientRect();
+    const head = tableBox.value.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    if (r.top < box.top + head || r.bottom > box.bottom) tr.scrollIntoView({ block: 'center' });
+}
+/** the same rows again (after a change in the item window), without collapsing the list */
+async function reload() {
+    const top = tableBox.value?.scrollTop ?? 0;
+    await search(false, page.value);
+    await nextTick();
+    if (tableBox.value) tableBox.value.scrollTop = top;
+}
+
+async function search(append = false, pages: number | null = null) {
     if (!sectionId.value) return;
     controller?.abort();
     controller = new AbortController();
@@ -183,6 +240,7 @@ async function search(append = false) {
                 stock_to: can('inventory.stock.view') ? stockValue(f.stockTo) : '',
                 view: view.value,
                 page: append ? page.value + 1 : 1,
+                pages: !append && pages && pages > 1 ? Math.min(pages, 40) : undefined,
             },
             controller.signal,
         );
@@ -194,6 +252,7 @@ async function search(append = false) {
         layout.value = result.layout;
         editing.value = null;
         sectionCounts.value = result.sectionCounts ?? {};
+        writePosition();
     } catch (e) {
         if ((e as Error).name !== 'AbortError') error.value = (e as Error).message;
     } finally {
@@ -270,13 +329,20 @@ function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape' && openUuid.value) close();
 }
 
-onMounted(() => {
-    search(false);
+onMounted(async () => {
+    const saved = readPosition();
+    const back = saved && saved.sig === listSignature() ? saved : null;
+    await search(false, back?.pages ?? null);
+    if (back || openUuid.value) await showOpenRow(back?.top ?? null, back?.win ?? 0);
+    window.addEventListener('scroll', onTableScroll, { passive: true });
     window.addEventListener('keydown', onKey);
 });
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKey);
     clearTimeout(searchTimer);
+    clearTimeout(scrollTimer);
+    window.removeEventListener('scroll', onTableScroll);
+    writePosition();
 });
 
 // --- columns ---------------------------------------------------------------------
@@ -534,7 +600,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                         <LoaderCircle v-if="loading" class="size-4 animate-spin" />
                     </div>
                     <div v-if="error" class="p-3 text-sm text-red-600">{{ error }}</div>
-                    <div class="flex-1 overflow-auto">
+                    <div ref="tableBox" class="flex-1 overflow-auto" @scroll.passive="onTableScroll">
                         <table class="w-full text-left text-sm">
                             <thead class="sticky top-0 z-10 bg-muted">
                                 <tr class="border-b text-[11px] font-semibold uppercase text-muted-foreground">
@@ -555,6 +621,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                                 <tr
                                     v-for="row in rows"
                                     :key="row.uuid"
+                                    :data-uuid="row.uuid"
                                     :class="[
                                         'cursor-pointer border-b',
                                         row.status === 'inactive' ? 'bg-muted/70 text-muted-foreground' : 'hover:bg-muted/40',
@@ -655,7 +722,7 @@ const currentSection = computed(() => props.sections.find((s) => s.id === sectio
                 </div>
 
                 <div v-if="openUuid" class="w-[380px] shrink-0 2xl:w-[420px]">
-                    <AttributeWindow :uuid="openUuid" @close="close" @open="open" @changed="search(false)" />
+                    <AttributeWindow :uuid="openUuid" @close="close" @open="open" @changed="reload" />
                 </div>
             </div>
         </div>

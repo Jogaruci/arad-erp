@@ -77,6 +77,8 @@ final class ItemController extends Controller
             'inactive' => ['nullable', 'boolean'],
             'sort' => ['nullable', Rule::in(['code', 'name'])],
             'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            // back from an item: load the pages that were open (1..pages) in one go
+            'pages' => ['nullable', 'integer', 'min:1', 'max:40'],
             'counted' => ['nullable', Rule::in(['never', '30', '90', '180', '365'])],
             'stock_from' => ['nullable', 'numeric', 'min:-999999999', 'max:999999999'],
             'stock_to' => ['nullable', 'numeric', 'min:-999999999', 'max:999999999'],
@@ -162,6 +164,7 @@ final class ItemController extends Controller
         $columns = $this->layouts->describe($resolved['columns'], $view === 'edit');
         $keys = array_column($columns, 'key');
         $page = (int) ($f['page'] ?? 1);
+        $pages = isset($f['pages']) ? (int) $f['pages'] : null;
 
         $query->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
@@ -219,7 +222,13 @@ final class ItemController extends Controller
         $attrDefs = DB::table('inv_attribute_definitions')
             ->whereIn('id', array_map(fn ($c) => (int) substr($c['key'], 2), array_filter($columns, fn ($c) => $c['kind'] === 'attr')) ?: [0])
             ->get(['id', 'data_type', 'unit'])->keyBy('id');
-        $rows = $query->limit(self::PAGE_SIZE)->offset(($page - 1) * self::PAGE_SIZE)->get()
+        if ($pages !== null) {
+            $page = $pages;
+            $query->limit(self::PAGE_SIZE * $pages)->offset(0);
+        } else {
+            $query->limit(self::PAGE_SIZE)->offset(($page - 1) * self::PAGE_SIZE);
+        }
+        $rows = $query->get()
             ->map(function ($row) use ($attrDefs, $view) {
                 foreach ($attrDefs as $id => $d) {
                     $key = 'a_' . $id;
