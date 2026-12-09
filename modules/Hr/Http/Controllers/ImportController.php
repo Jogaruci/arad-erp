@@ -302,13 +302,7 @@ final class ImportController extends HrController
 
     private function password(): string
     {
-        $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $p = '';
-        for ($i = 0; $i < 10; $i++) {
-            $p .= $chars[random_int(0, strlen($chars) - 1)];
-        }
-
-        return $p;
+        return \App\Core\Security\PasswordPolicy::generate();
     }
 
     /** Empty template with all columns (also a sheet with the allowed values). */

@@ -113,7 +113,7 @@ const active = (list: Opt[], current: number | null) => list.filter((o) => o.is_
 
 const sections: { title: string; fields: string[] }[] = [
     { title: 'Personal', fields: ['first_name', 'middle_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'blood_group', 'father_name', 'nationality', 'passport_no'] },
-    { title: 'Contact', fields: ['phone', 'alt_phone', 'email', 'personal_email', 'address_current', 'address_permanent', 'emergency_name', 'emergency_relation', 'emergency_phone'] },
+    { title: 'Contact', fields: ['phone', 'alt_phone', 'email', 'personal_email', 'reset_work_email', 'reset_personal_email', 'address_current', 'address_permanent', 'emergency_name', 'emergency_relation', 'emergency_phone'] },
     { title: 'Job', fields: ['code', 'username', 'status', 'department', 'position', 'group', 'experience_level', 'employment_type', 'work_location', 'manager', 'join_date', 'confirmation_date', 'exit_date', 'exit_reason'] },
     { title: 'Statutory and bank', fields: ['pan', 'aadhaar', 'uan', 'pf_number', 'esi_number', 'bank_name', 'bank_account', 'bank_account_type', 'bank_ifsc', 'bank_branch'] },
     { title: 'Payroll and attendance', fields: ['pf_enabled', 'esi_enabled', 'pt_enabled', 'attendance_required', 'nfc_uid', 'notes'] },
@@ -127,7 +127,7 @@ const listOf: Record<string, Opt[]> = {
     work_location: props.options.workLocations,
 };
 const DATE = ['birth_date', 'join_date', 'confirmation_date', 'exit_date'];
-const BOOL = ['pf_enabled', 'esi_enabled', 'pt_enabled', 'attendance_required'];
+const BOOL = ['pf_enabled', 'esi_enabled', 'pt_enabled', 'attendance_required', 'reset_work_email', 'reset_personal_email'];
 const LONG = ['address_current', 'address_permanent', 'notes'];
 const inputCls = 'mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60';
 

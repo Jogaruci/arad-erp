@@ -1,0 +1,58 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core\Security;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Where the password reset link and the login code of an account go: the login e-mail (unless it is a made-up one),
+ * the backup e-mail of the account, and e-mails other modules add (HR: the employee's work / personal e-mail when ticked).
+ */
+final class AccountEmails
+{
+    /** @return list<string> */
+    public static function for(object $user): array
+    {
+        $list = [(string) $user->email, (string) ($user->backup_email ?? '')];
+        if (app()->bound('erp.recovery.emails')) {
+            $list = array_merge($list, (array) app('erp.recovery.emails')((int) $user->id));
+        }
+        $out = [];
+        foreach ($list as $e) {
+            $e = mb_strtolower(trim($e));
+            if ($e !== '' && filter_var($e, FILTER_VALIDATE_EMAIL) && ! str_ends_with($e, '.invalid') && ! in_array($e, $out, true)) {
+                $out[] = $e;
+            }
+        }
+
+        return $out;
+    }
+
+    /** "r***@gmail.com, a***@atreyo.in" – shown on the code page without revealing the full address. @param list<string> $emails */
+    public static function masked(array $emails): string
+    {
+        return implode(', ', array_map(function (string $e) {
+            [$name, $domain] = explode('@', $e, 2) + [1 => ''];
+
+            return mb_substr($name, 0, 1) . str_repeat('*', max(2, min(6, mb_strlen($name) - 1))) . '@' . $domain;
+        }, $emails));
+    }
+
+    /** Find an account by e-mail, backup e-mail or a login another module resolves (HR: username / employee code). */
+    public static function findUser(string $login): ?object
+    {
+        $login = trim($login);
+        if ($login === '') {
+            return null;
+        }
+        if (! str_contains($login, '@') && app()->bound('erp.login.resolver')) {
+            $login = (string) (app('erp.login.resolver')($login) ?? $login);
+        }
+        $q = DB::table('users')->whereNull('deleted_at')->where('is_active', true);
+
+        return (clone $q)->whereRaw('lower(email) = lower(?)', [$login])->first()
+            ?? (clone $q)->whereRaw('lower(backup_email) = lower(?)', [$login])->first();
+    }
+}

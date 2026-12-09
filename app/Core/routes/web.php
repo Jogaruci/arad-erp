@@ -6,6 +6,7 @@ use App\Core\Http\Controllers\CurrencyRateController;
 use App\Core\Http\Controllers\MailSettingsController;
 use App\Core\Http\Controllers\SystemController;
 use App\Core\Http\Controllers\RoleController;
+use App\Core\Http\Controllers\SecurityController;
 use App\Core\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +32,13 @@ Route::middleware(['web', 'auth'])->prefix('admin')->name('admin.')->group(funct
         Route::get('api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
         Route::post('api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::post('api-tokens/{id}/revoke', [ApiTokenController::class, 'revoke'])->name('api-tokens.revoke')->whereNumber('id');
+    });
+
+    Route::middleware('can:core.security.manage')->group(function (): void {
+        Route::get('security', [SecurityController::class, 'edit'])->name('security.edit');
+        Route::put('security', [SecurityController::class, 'update'])->name('security.update');
+        Route::put('security/roles/{role}', [SecurityController::class, 'role'])->name('security.role')->whereNumber('role');
+        Route::delete('security/devices/{user}', [SecurityController::class, 'forgetDevices'])->name('security.devices')->whereNumber('user');
     });
 
     // system e-mail: Super Admin only (checked in the controller)

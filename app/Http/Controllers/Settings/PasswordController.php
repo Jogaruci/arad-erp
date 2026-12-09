@@ -21,6 +21,8 @@ class PasswordController extends Controller
         return Inertia::render('settings/Password', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'rules' => \App\Core\Security\PasswordPolicy::describe(),
+            'mustChange' => (bool) $request->user()->must_change_password,
         ]);
     }
 
@@ -34,10 +36,11 @@ class PasswordController extends Controller
             'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
 
-        $request->user()->update([
+        $request->user()->forceFill([
             'password' => Hash::make($validated['password']),
-        ]);
+            'must_change_password' => false,
+        ])->save();
 
-        return back();
+        return back()->with('status', 'password-updated');
     }
 }

@@ -66,6 +66,17 @@ final class CoreServiceProvider extends ServiceProvider
         // system e-mail (Administration → E-mail) replaces MAIL_* of .env when switched on
         $this->app->booted(fn () => \App\Core\Support\MailSettings::apply());
 
+        // password rules and session length from Administration → Security
+        \Illuminate\Validation\Rules\Password::defaults(fn () => \App\Core\Security\PasswordPolicy::rule());
+        $this->app->booted(function (): void {
+            if (! $this->app->runningInConsole()) {
+                $minutes = (int) \App\Core\Security\SecuritySettings::get('session_minutes');
+                if ($minutes >= 5) {
+                    config(['session.lifetime' => $minutes]);
+                }
+            }
+        });
+
         Event::listen(Login::class, function (Login $event): void {
             DB::table('users')->where('id', $event->user->getAuthIdentifier())->update(['last_login_at' => now()]);
         });

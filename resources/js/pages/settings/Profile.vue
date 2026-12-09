@@ -14,10 +14,11 @@ import { type BreadcrumbItem, type SharedData, type User } from '@/types';
 interface Props {
     mustVerifyEmail: boolean;
     status?: string;
+    backupEmail?: string | null;
     className?: string;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -32,6 +33,7 @@ const user = page.props.auth.user as User;
 const form = useForm({
     name: user.name,
     email: user.email,
+    backup_email: props.backupEmail ?? '',
 });
 
 const submit = () => {
@@ -68,6 +70,13 @@ const submit = () => {
                             placeholder="Email address"
                         />
                         <InputError class="mt-2" :message="form.errors.email" />
+                    </div>
+
+                    <div class="grid gap-2">
+                        <Label for="backup_email">Backup e-mail (password reset and login codes)</Label>
+                        <Input id="backup_email" type="email" class="mt-1 block w-full" v-model="form.backup_email" autocomplete="email" placeholder="e.g. a private e-mail" />
+                        <p class="text-xs text-muted-foreground">You log in only with the e-mail above. A password reset link is sent to both addresses.</p>
+                        <InputError class="mt-2" :message="form.errors.backup_email" />
                     </div>
 
                     <div v-if="mustVerifyEmail && !user.email_verified_at">

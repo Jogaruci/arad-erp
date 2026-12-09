@@ -14,6 +14,8 @@ import { type BreadcrumbItem } from '@/types';
 
 interface Props {
     className?: string;
+    rules?: string;
+    mustChange?: boolean;
 }
 
 defineProps<Props>();
@@ -64,6 +66,10 @@ const updatePassword = () => {
         <SettingsLayout>
             <div class="space-y-6">
                 <HeadingSmall title="Update password" description="Ensure your account is using a long, random password to stay secure" />
+                <div v-if="mustChange" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    Your password no longer meets the company rules. Change it now to continue working in the ERP.
+                </div>
+                <p v-if="rules" class="text-sm text-muted-foreground">{{ rules }}</p>
 
                 <form @submit.prevent="updatePassword" class="space-y-6">
                     <div class="grid gap-2">

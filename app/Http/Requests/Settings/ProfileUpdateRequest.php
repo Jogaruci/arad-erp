@@ -25,6 +25,7 @@ class ProfileUpdateRequest extends FormRequest
                 'max:255',
                 Rule::unique(User::class)->ignore($this->user()->id),
             ],
+            'backup_email' => ['nullable', 'string', 'lowercase', 'email', 'max:255', 'different:email'],
         ];
     }
 }

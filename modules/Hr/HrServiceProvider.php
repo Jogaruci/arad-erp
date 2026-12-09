@@ -43,5 +43,19 @@ final class HrServiceProvider extends ModuleServiceProvider
                 return null;
             }
         });
+
+        // password reset link / login code also to the employee's work or personal e-mail when ticked on the employee page
+        $this->app->instance('erp.recovery.emails', static function (int $userId): array {
+            try {
+                $e = DB::table('hr_employees')->where('user_id', $userId)->first(['email', 'personal_email', 'reset_work_email', 'reset_personal_email']);
+            } catch (Throwable) {
+                return [];
+            }
+            if ($e === null) {
+                return [];
+            }
+
+            return array_values(array_filter([$e->reset_work_email ? $e->email : null, $e->reset_personal_email ? $e->personal_email : null]));
+        });
     }
 }

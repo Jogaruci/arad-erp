@@ -56,7 +56,7 @@ final class UserController extends Controller
     public function edit(Request $request, int $user): Response
     {
         $row = DB::table('users')->whereNull('deleted_at')->where('id', $user)
-            ->first(['id', 'name', 'email', 'is_active', 'is_super_admin', 'last_login_at', 'created_at', 'version']);
+            ->first(['id', 'name', 'email', 'backup_email', 'is_active', 'is_super_admin', 'must_change_password', 'two_factor', 'last_login_at', 'created_at', 'version']);
         abort_if($row === null, 404);
 
         return Inertia::render('core/users/Edit', $this->formData($request, $row));
@@ -70,6 +70,9 @@ final class UserController extends Controller
             $user = User::forceCreate([
                 'name' => $data['name'],
                 'email' => $data['email'],
+                'backup_email' => $data['backup_email'],
+                'must_change_password' => $data['must_change_password'],
+                'two_factor' => $request->user()->can('core.security.manage') ? $data['two_factor'] : 'default',
                 'password' => Hash::make($data['password']),
                 'email_verified_at' => now(),
                 'is_active' => $data['is_active'],
@@ -102,9 +105,14 @@ final class UserController extends Controller
             $fields = [
                 'name' => $data['name'],
                 'email' => $data['email'],
+                'backup_email' => $data['backup_email'],
+                'must_change_password' => $data['must_change_password'],
                 'is_active' => $data['is_active'],
                 'updated_at' => now(),
             ];
+            if ($request->user()->can('core.security.manage')) {
+                $fields['two_factor'] = $data['two_factor'];
+            }
             if ($this->canGrantSuperAdmin($request)) {
                 $fields['is_super_admin'] = $data['is_super_admin'];
             }
@@ -142,7 +150,10 @@ final class UserController extends Controller
                     }
                 },
             ],
-            'password' => [$userId ? 'nullable' : 'required', 'string', 'min:12', 'confirmed'],
+            'password' => [$userId ? 'nullable' : 'required', 'string', \Illuminate\Validation\Rules\Password::defaults(), 'confirmed'],
+            'backup_email' => ['nullable', 'email:rfc', 'max:255', 'different:email'],
+            'must_change_password' => ['sometimes', 'boolean'],
+            'two_factor' => ['sometimes', Rule::in(['default', 'on', 'off'])],
             'is_active' => ['required', 'boolean'],
             'is_super_admin' => ['sometimes', 'boolean'],
             'roles' => ['array'],
@@ -154,6 +165,9 @@ final class UserController extends Controller
 
         $data['email'] = mb_strtolower(trim($data['email']));
         $data['is_super_admin'] = (bool) ($data['is_super_admin'] ?? false);
+        $data['backup_email'] = ! empty($data['backup_email']) ? mb_strtolower(trim($data['backup_email'])) : null;
+        $data['must_change_password'] = (bool) ($data['must_change_password'] ?? false);
+        $data['two_factor'] = $data['two_factor'] ?? 'default';
 
         return $data;
     }
@@ -228,6 +242,10 @@ final class UserController extends Controller
             'rolePermissions' => (object) $rolePermissions,
             'canManageRoles' => $request->user()->can('core.role.manage'),
             'canGrantSuperAdmin' => $this->canGrantSuperAdmin($request),
+            'canSecurity' => $request->user()->can('core.security.manage'),
+            'passwordRules' => \App\Core\Security\PasswordPolicy::describe(),
+            'twoFactorFromRole' => $user ? \Illuminate\Support\Facades\DB::table('user_role as ur')->join('roles as r', 'r.id', '=', 'ur.role_id')
+                ->where('ur.user_id', $user->id)->where('r.two_factor', true)->pluck('r.name')->all() : [],
             'isSelf' => $user !== null && $request->user()->id === $user->id,
         ];
     }

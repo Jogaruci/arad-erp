@@ -33,14 +33,15 @@ final class LinkController extends Controller
         $u = $request->user();
         $roles = DB::table('user_role')->where('user_id', $u->id)->pluck('role_id')->map(fn ($v) => (int) $v)->all();
         $dept = $this->departmentOf((int) $u->id);
+        $all = (bool) $u->is_super_admin;           // a Super Admin always sees every published company link
         $company = DB::table('lnk_links as l')->whereNull('l.owner_id')->where('l.is_published', true)
-            ->where(function ($q) use ($roles, $dept) {
+            ->when(! $all, fn ($w) => $w->where(function ($q) use ($roles, $dept) {
                 $q->where('l.is_global', true)
                     ->orWhereExists(fn ($s) => $s->from('lnk_link_roles as r')->whereColumn('r.link_id', 'l.id')->whereIn('r.role_id', $roles ?: [0]));
                 if ($dept !== null) {
                     $q->orWhereExists(fn ($s) => $s->from('lnk_link_departments as d')->whereColumn('d.link_id', 'l.id')->where('d.department_id', $dept));
                 }
-            })
+            }))
             ->orderBy('l.sort')->orderBy('l.title')->get();
         $mine = DB::table('lnk_links')->where('owner_id', $u->id)->orderBy('sort')->orderBy('title')->get();
 

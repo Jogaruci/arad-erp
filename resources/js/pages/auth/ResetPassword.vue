@@ -10,6 +10,7 @@ import { LoaderCircle } from 'lucide-vue-next';
 interface Props {
     token: string;
     email: string;
+    rules?: string;
 }
 
 const props = defineProps<Props>();
@@ -37,8 +38,19 @@ const submit = () => {
         <form @submit.prevent="submit">
             <div class="grid gap-6">
                 <div class="grid gap-2">
-                    <Label for="email">Email</Label>
-                    <Input id="email" type="email" name="email" autocomplete="email" v-model="form.email" class="mt-1 block w-full" readonly />
+                    <Label for="email">Account</Label>
+                    <Input
+                        v-if="!form.email.endsWith('.invalid')"
+                        id="email"
+                        type="email"
+                        name="email"
+                        autocomplete="email"
+                        v-model="form.email"
+                        class="mt-1 block w-full"
+                        readonly
+                    />
+                    <p v-else class="text-sm text-muted-foreground">Your employee account</p>
+                    <p v-if="rules" class="text-xs text-muted-foreground">{{ rules }}</p>
                     <InputError :message="form.errors.email" class="mt-2" />
                 </div>
 

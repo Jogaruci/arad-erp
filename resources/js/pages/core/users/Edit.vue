@@ -25,8 +25,11 @@ const props = defineProps<{
         id: number;
         name: string;
         email: string;
+        backup_email: string | null;
         is_active: boolean;
         is_super_admin: boolean;
+        must_change_password: boolean;
+        two_factor: 'default' | 'on' | 'off';
         last_login_at: string | null;
         version: number;
     } | null;
@@ -37,6 +40,9 @@ const props = defineProps<{
     rolePermissions: Record<string, string[]>;
     canManageRoles: boolean;
     canGrantSuperAdmin: boolean;
+    canSecurity: boolean;
+    passwordRules: string;
+    twoFactorFromRole: string[];
     isSelf: boolean;
 }>();
 
@@ -52,6 +58,9 @@ const breadcrumbs = [
 const form = useForm({
     name: props.user?.name ?? '',
     email: props.user?.email ?? '',
+    backup_email: props.user?.backup_email ?? '',
+    must_change_password: props.user?.must_change_password ?? false,
+    two_factor: props.user?.two_factor ?? 'default',
     password: '',
     password_confirmation: '',
     is_active: props.user?.is_active ?? true,
@@ -110,6 +119,11 @@ function submit() {
                     <Input id="email" v-model="form.email" type="email" required :disabled="readOnly" />
                     <InputError :message="form.errors.email" />
                 </div>
+                <div class="grid gap-2 sm:col-span-2">
+                    <Label for="backup_email">Backup e-mail (password reset and login codes – not for login)</Label>
+                    <Input id="backup_email" v-model="form.backup_email" type="email" :disabled="readOnly" placeholder="e.g. a private e-mail" />
+                    <InputError :message="form.errors.backup_email" />
+                </div>
                 <div class="grid gap-2">
                     <Label for="password">{{ isNew ? 'Password' : 'New password (leave empty to keep)' }}</Label>
                     <Input id="password" v-model="form.password" type="password" autocomplete="new-password" :required="isNew" :disabled="readOnly" />
@@ -127,8 +141,22 @@ function submit() {
                         <input v-model="form.is_super_admin" type="checkbox" :class="checkboxClass" /> Super Admin (full access to everything)
                     </label>
                 </div>
+                <div class="flex flex-wrap items-center gap-6 text-sm sm:col-span-2">
+                    <label class="flex items-center gap-2">
+                        <input v-model="form.must_change_password" type="checkbox" :class="checkboxClass" :disabled="readOnly" /> Must change the password at the next login
+                    </label>
+                    <label v-if="canSecurity" class="flex items-center gap-2"
+                        >Two-step login (code by e-mail)
+                        <select v-model="form.two_factor" class="h-8 rounded-md border border-input bg-background px-2 text-sm">
+                            <option value="default">as the roles say{{ twoFactorFromRole.length ? ' (on – ' + twoFactorFromRole.join(', ') + ')' : ' (off)' }}</option>
+                            <option value="on">always on</option>
+                            <option value="off">off for this user</option>
+                        </select>
+                    </label>
+                </div>
                 <InputError :message="form.errors.is_active" class="sm:col-span-2" />
-                <p class="text-xs text-muted-foreground sm:col-span-2">Password: at least 12 characters.</p>
+                <InputError :message="form.errors.two_factor" class="sm:col-span-2" />
+                <p class="text-xs text-muted-foreground sm:col-span-2">{{ passwordRules }}</p>
             </section>
 
             <!-- roles -->

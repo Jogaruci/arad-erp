@@ -42,6 +42,8 @@ final class EmployeeFields
         'alt_phone' => ['Other phone', 'text', 'alt_phone'],
         'email' => ['Work e-mail', 'email', 'email'],
         'personal_email' => ['Personal e-mail', 'email', 'personal_email'],
+        'reset_work_email' => ['Work e-mail gets the password reset link', 'bool', 'reset_work_email'],
+        'reset_personal_email' => ['Personal e-mail gets the password reset link', 'bool', 'reset_personal_email'],
         'address_current' => ['Current address', 'text', 'address_current'],
         'address_permanent' => ['Permanent address', 'text', 'address_permanent'],
         'emergency_name' => ['Emergency contact', 'text', 'emergency_name'],

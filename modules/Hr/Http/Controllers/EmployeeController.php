@@ -392,7 +392,7 @@ final class EmployeeController extends HrController
             'mode' => ['required', Rule::in(['create', 'link'])],
             'user_id' => ['required_if:mode,link', 'nullable', 'integer', 'exists:users,id'],
             'email' => ['nullable', 'email', 'max:190'],
-            'password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'password' => ['nullable', 'string', 'max:100', \Illuminate\Validation\Rules\Password::defaults()],
         ]);
         if ($data['mode'] === 'link') {
             if (DB::table('hr_employees')->where('user_id', $data['user_id'])->exists()) {
@@ -430,7 +430,7 @@ final class EmployeeController extends HrController
         $e = $this->employeeByUuid($uuid);
         abort_if($e->user_id === null, 404);
         abort_unless($this->mayResetPassword($request, (int) $e->user_id), 403, 'This account has more rights than an employee account – change its password in Administration → Users.');
-        $data = $request->validate(['password' => ['nullable', 'string', 'min:8', 'max:100']]);
+        $data = $request->validate(['password' => ['nullable', 'string', 'max:100', \Illuminate\Validation\Rules\Password::defaults()]]);
         $password = $data['password'] ?? $this->password();
         DB::table('users')->where('id', $e->user_id)->update(['password' => Hash::make($password), 'remember_token' => null, 'updated_at' => now()]);
 
@@ -542,12 +542,6 @@ final class EmployeeController extends HrController
 
     private function password(): string
     {
-        $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $p = '';
-        for ($i = 0; $i < 10; $i++) {
-            $p .= $chars[random_int(0, strlen($chars) - 1)];
-        }
-
-        return $p;
+        return \App\Core\Security\PasswordPolicy::generate();
     }
 }
