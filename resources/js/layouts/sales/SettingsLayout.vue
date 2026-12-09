@@ -20,6 +20,10 @@ const groups = [
         ],
     },
     {
+        label: 'Documents',
+        items: [{ title: 'Quotations and PI', href: '/sales/settings/quotes' }],
+    },
+    {
         label: 'Catalogue',
         items: [
             { title: 'Documents for customers', href: '/sales/crm/documents' },
@@ -33,7 +37,7 @@ const isActive = (href: string) => page.url === href || page.url.startsWith(`${h
 <template>
     <div class="px-4 py-4">
         <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/60 p-2"><SalesTabs /></div>
-        <Heading title="Sales Settings" description="CRM rules, lists and the website form" />
+        <Heading title="Sales Settings" description="CRM rules, lists, quotations and the website form" />
 
         <div class="flex flex-col space-y-8 lg:flex-row lg:space-x-10 lg:space-y-0">
             <aside class="w-full lg:w-52 lg:shrink-0">

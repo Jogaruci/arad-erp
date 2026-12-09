@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, FileText, Handshake, ReceiptText, ScanBarcode, Settings, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
+import { ClipboardList, FileText, Handshake, Receipt, ReceiptText, ScanBarcode, Settings, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
 
 const page = usePage();
 const { can } = usePermissions();
 const tabs = [
     ...(can('sales.crm.use') ? [{ title: 'CRM', href: '/sales/crm', icon: Handshake }] : []),
+    ...(can('sales.crm.use') ? [{ title: 'Quotations', href: '/sales/quotations', icon: Receipt }] : []),
     { title: 'Sales Orders', href: '/sales', icon: ClipboardList },
     { title: 'Customers', href: '/sales/customers', icon: Users },
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },

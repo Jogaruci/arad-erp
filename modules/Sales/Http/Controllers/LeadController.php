@@ -185,7 +185,17 @@ final class LeadController extends Controller
             ->where('lo.lead_id', $lead->id)->orderBy('o.id')
             ->get(['o.uuid', 'o.number', 'o.status', 'o.quantity', 'o.unit_price', 'o.currency_code', 'o.customer_ref', 'i.name', 'i.part_number']);
 
+        $quotes = DB::table('sal_quotations')->where('lead_id', $lead->id)->orderByDesc('id')
+            ->get(['uuid', 'kind', 'number', 'revision', 'status', 'quote_date', 'total', 'currency_code'])
+            ->map(function ($q) {
+                $q->label = \Modules\Sales\Services\Quotes::label($q);
+                $q->total = \Modules\Sales\Services\Quotes::money((float) $q->total, $q->currency_code);
+
+                return $q;
+            });
+
         return Inertia::render('sales/crm/LeadShow', [
+            'quotes' => $quotes,
             'lead' => $row,
             'items' => DB::table('crm_lead_items as li')->leftJoin('inv_items as i', 'i.id', '=', 'li.item_id')->where('li.lead_id', $lead->id)->orderBy('li.sort')
                 ->get(['li.description', 'li.quantity', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.is_assembly'])

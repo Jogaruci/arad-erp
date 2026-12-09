@@ -99,6 +99,32 @@ final class OrderController extends Controller
             ];
         }
 
+        // from a line of a quotation / PI: price, quantity, customer, the customer's PO
+        $ql = $request->query('quote_line') ? DB::table('sal_quotation_lines as ql')->join('sal_quotations as q', 'q.id', '=', 'ql.quotation_id')
+            ->where('ql.id', (int) $request->query('quote_line'))->whereNull('ql.order_id')
+            ->first(['ql.id', 'ql.item_id', 'ql.quantity', 'ql.unit_price', 'ql.discount_percent', 'q.id as quote_id', 'q.kind', 'q.number', 'q.revision',
+                'q.customer_id', 'q.currency_code', 'q.customer_ref', 'q.lead_id', 'q.created_by']) : null;
+        if ($ql !== null && $ql->customer_id && \Modules\Sales\Services\Quotes::canEdit($request->user(), DB::table('sal_quotations')->where('id', $ql->quote_id)->first())) {
+            $props['item'] = DB::table('inv_items as i')->leftJoin('sal_list_prices as p', 'p.item_id', '=', 'i.id')->where('i.id', $ql->item_id)
+                ->first(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'p.price as list_price', 'p.currency_code as list_currency',
+                    DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock')]);
+            $lead = $ql->lead_id ? DB::table('crm_leads')->where('id', $ql->lead_id)->first(['uuid', 'number']) : null;
+            $label = \Modules\Sales\Services\Quotes::label((object) ['number' => $ql->number, 'revision' => $ql->revision]);
+            $props['prefill'] = [
+                'lead_uuid' => $lead->uuid ?? '',
+                'lead_number' => $lead->number ?? '',
+                'quote_line_id' => $ql->id,
+                'quote_label' => $label,
+                'customer_id' => $ql->customer_id,
+                'currency_code' => $ql->currency_code,
+                'address_id' => DB::table('sal_customer_addresses')->where('customer_id', $ql->customer_id)->orderByDesc('is_default')->orderBy('sort')->value('id'),
+                'quantity' => rtrim(rtrim((string) $ql->quantity, '0'), '.'),
+                'unit_price' => rtrim(rtrim(number_format((float) $ql->unit_price * (1 - (float) $ql->discount_percent / 100), 4, '.', ''), '0'), '.'),
+                'customer_ref' => $ql->customer_ref,
+                'internal_note' => ($ql->kind === 'pi' ? 'From proforma invoice ' : 'From quotation ') . $label,
+            ];
+        }
+
         return Inertia::render('sales/OrderForm', $props);
     }
 
@@ -121,6 +147,9 @@ final class OrderController extends Controller
             $id = DB::table('sal_orders')->insertGetId($data + ['created_by' => $request->user()->id]);
             if ($lead !== null) {
                 LeadController::attachOrder($lead, (int) $id, (int) $request->user()->id);   // the lead becomes won
+            }
+            if ($request->filled('quote_line_id')) {
+                DB::table('sal_quotation_lines')->where('id', (int) $request->input('quote_line_id'))->whereNull('order_id')->update(['order_id' => $id]);
             }
 
             return (string) DB::table('sal_orders')->where('id', $id)->value('uuid');
@@ -183,7 +212,7 @@ final class OrderController extends Controller
                 }
             })
             ->orderByRaw("i.status = 'active' DESC")->orderBy('i.name')->limit(20)
-            ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'p.price as list_price', 'p.currency_code as list_currency',
+            ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.hs_code', 'p.price as list_price', 'p.currency_code as list_currency',
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock')])]);
     }
 
@@ -316,6 +345,8 @@ final class OrderController extends Controller
             ] : null,
             'item' => $item,
             'wo' => $wo,
+            'quotes' => $order ? DB::table('sal_quotation_lines as ql')->join('sal_quotations as q', 'q.id', '=', 'ql.quotation_id')->where('ql.order_id', $order->id)
+                ->get(['q.uuid', 'q.kind', 'q.number', 'q.revision'])->map(fn ($r) => tap($r, fn ($x) => $x->label = \Modules\Sales\Services\Quotes::label($x))) : [],
             'leads' => $order ? DB::table('crm_lead_orders as lo')->join('crm_leads as l', 'l.id', '=', 'lo.lead_id')->where('lo.order_id', $order->id)
                 ->get(['l.uuid', 'l.number', 'l.title']) : [],
             'statuses' => self::STATUSES,

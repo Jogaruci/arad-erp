@@ -32,7 +32,18 @@ interface ReasonRow {
 }
 
 const props = defineProps<{
-    section: 'crm' | 'stages' | 'sources' | 'reasons' | 'website';
+    section: 'crm' | 'stages' | 'sources' | 'reasons' | 'website' | 'quotes';
+    quotes: {
+        home_state: string;
+        tax_percent: number;
+        validity_days: number;
+        quote_terms: string;
+        quote_payment_terms: string;
+        pi_terms: string;
+        pi_payment_terms: string;
+        delivery_terms: string;
+        bank_details: string;
+    };
     stages: StageRow[];
     sources: SourceRow[];
     reasons: ReasonRow[];
@@ -67,6 +78,9 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const options = useForm({ ...props.options, work_days: [...props.options.work_days] });
 const saveOptions = () => options.put(route('sales.settings.options'), { preserveScroll: true });
+
+const quotes = useForm({ ...props.quotes });
+const saveQuotes = () => quotes.put(route('sales.settings.quotes'), { preserveScroll: true });
 
 const stages = useForm({ rows: props.stages.map((s) => ({ ...s })) });
 const sources = useForm({ rows: props.sources.map((s) => ({ ...s })) });
@@ -222,6 +236,60 @@ const host = window.location.origin;
                         <Button size="sm" variant="outline" @click="reasons.rows.push({ id: null, name: '', is_active: true })"><Plus /> Reason</Button>
                         <Button :disabled="reasons.processing" @click="saveList('reasons', reasons)">Save reasons</Button>
                     </div>
+                </section>
+
+                <!-- quotations and PI -->
+                <section v-if="section === 'quotes'" class="space-y-3 rounded-xl border p-4">
+                    <h3 class="font-semibold">Quotations and proforma invoices</h3>
+                    <p class="text-xs text-muted-foreground">Defaults for new documents – each quotation / PI can change them.</p>
+                    <div class="grid gap-3 sm:grid-cols-3">
+                        <label class="grid gap-1 text-sm">
+                            State of the company
+                            <input v-model="quotes.home_state" :class="fieldClass" maxlength="100" placeholder="e.g. Karnataka" />
+                            <span class="text-xs text-muted-foreground">Customer in this state: CGST + SGST, elsewhere in India: IGST, abroad: export.</span>
+                        </label>
+                        <label class="grid gap-1 text-sm">
+                            GST %
+                            <input v-model="quotes.tax_percent" type="number" min="0" max="100" step="0.01" :class="fieldClass" />
+                        </label>
+                        <label class="grid gap-1 text-sm">
+                            Valid for (days)
+                            <input v-model="quotes.validity_days" type="number" min="1" max="365" :class="fieldClass" />
+                        </label>
+                    </div>
+                    <label class="grid gap-1 text-sm">
+                        Delivery terms
+                        <input v-model="quotes.delivery_terms" :class="fieldClass" maxlength="500" placeholder="e.g. Ex-works Bengaluru" />
+                    </label>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div class="space-y-2">
+                            <div class="text-sm font-medium">Quotation</div>
+                            <label class="grid gap-1 text-sm">
+                                Payment terms
+                                <input v-model="quotes.quote_payment_terms" :class="fieldClass" maxlength="500" />
+                            </label>
+                            <label class="grid gap-1 text-sm">
+                                Terms and conditions
+                                <textarea v-model="quotes.quote_terms" rows="6" :class="fieldClass"></textarea>
+                            </label>
+                        </div>
+                        <div class="space-y-2">
+                            <div class="text-sm font-medium">Proforma invoice</div>
+                            <label class="grid gap-1 text-sm">
+                                Payment terms
+                                <input v-model="quotes.pi_payment_terms" :class="fieldClass" maxlength="500" />
+                            </label>
+                            <label class="grid gap-1 text-sm">
+                                Terms and conditions
+                                <textarea v-model="quotes.pi_terms" rows="6" :class="fieldClass"></textarea>
+                            </label>
+                        </div>
+                    </div>
+                    <label class="grid gap-1 text-sm">
+                        Bank details (printed on the PI)
+                        <textarea v-model="quotes.bank_details" rows="5" :class="fieldClass" placeholder="Bank: …&#10;Account name: …&#10;Account no.: …&#10;IFSC: …&#10;SWIFT: …"></textarea>
+                    </label>
+                    <div class="flex justify-end"><Button :disabled="quotes.processing" @click="saveQuotes">Save</Button></div>
                 </section>
 
                 <!-- website form -->

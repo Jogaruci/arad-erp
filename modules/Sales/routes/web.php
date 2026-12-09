@@ -11,6 +11,7 @@ use Modules\Sales\Http\Controllers\DocumentController;
 use Modules\Sales\Http\Controllers\LeadController;
 use Modules\Sales\Http\Controllers\OrderController;
 use Modules\Sales\Http\Controllers\PriceController;
+use Modules\Sales\Http\Controllers\QuotationController;
 
 Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(function (): void {
     Route::middleware('can:sales.order.view')->group(function (): void {
@@ -102,12 +103,29 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::delete('{uuid}', [DocumentController::class, 'destroy'])->name('destroy')->whereUuid('uuid');
     });
 
+    // ---------------------------------------------------------------- quotations and proforma invoices
+    Route::middleware('can:sales.crm.use')->prefix('quotations')->name('quotes.')->group(function (): void {
+        Route::get('/', [QuotationController::class, 'index'])->name('index');
+        Route::get('create', [QuotationController::class, 'create'])->name('create');
+        Route::post('/', [QuotationController::class, 'store'])->name('store');
+        Route::get('{uuid}', [QuotationController::class, 'show'])->name('show')->whereUuid('uuid');
+        Route::put('{uuid}', [QuotationController::class, 'update'])->name('update')->whereUuid('uuid');
+        Route::delete('{uuid}', [QuotationController::class, 'destroy'])->name('destroy')->whereUuid('uuid');
+        Route::get('{uuid}/pdf', [QuotationController::class, 'pdf'])->name('pdf')->whereUuid('uuid');
+        Route::post('{uuid}/status', [QuotationController::class, 'status'])->name('status')->whereUuid('uuid');
+        Route::post('{uuid}/revise', [QuotationController::class, 'revise'])->name('revise')->whereUuid('uuid');
+        Route::post('{uuid}/pi', [QuotationController::class, 'toPi'])->name('pi')->whereUuid('uuid');
+        Route::post('{uuid}/customer', [QuotationController::class, 'customer'])->name('customer')->whereUuid('uuid');
+        Route::post('{uuid}/lines/{line}/order', [QuotationController::class, 'order'])->name('order')->whereUuid('uuid')->whereNumber('line');
+    });
+
     // ---------------------------------------------------------------- Sales settings
     Route::middleware('can:sales.settings.manage')->prefix('settings')->name('settings.')->group(function (): void {
         Route::get('/', fn () => redirect()->route('sales.settings.show', 'crm'))->name('index');
         Route::get('{section}', [CrmSettingsController::class, 'index'])->name('show')->whereIn('section', CrmSettingsController::SECTIONS);
         Route::put('lists/{list}', [CrmSettingsController::class, 'saveList'])->name('list')->whereIn('list', ['stages', 'sources', 'reasons']);
         Route::put('options', [CrmSettingsController::class, 'saveOptions'])->name('options');
+        Route::put('quotes', [CrmSettingsController::class, 'saveQuotes'])->name('quotes');
     });
     Route::get('crm/settings', fn () => redirect('/sales/settings'));   // old address
 });

@@ -61,10 +61,14 @@ const props = defineProps<{
         currency_code: string;
         address_id: number | null;
         quantity: string;
+        unit_price?: string;
         customer_ref: string | null;
         internal_note: string;
+        quote_line_id?: number;
+        quote_label?: string;
     } | null;
     leads?: { uuid: string; number: string; title: string }[];
+    quotes?: { uuid: string; kind: string; label: string }[];
 }>();
 const { can } = usePermissions();
 
@@ -80,7 +84,7 @@ const fromProps = () => ({
     address_id: props.order?.address_id ?? props.prefill?.address_id ?? (null as number | null),
     item_uuid: props.item?.uuid ?? '',
     quantity: props.order?.quantity ?? props.prefill?.quantity ?? '',
-    unit_price: props.order?.unit_price ?? '',
+    unit_price: props.order?.unit_price ?? props.prefill?.unit_price ?? '',
     currency_code: props.order?.currency_code ?? props.prefill?.currency_code ?? 'INR',
     due_date: props.order?.due_date ?? '',
     priority: props.order?.priority ?? 0,
@@ -88,6 +92,7 @@ const fromProps = () => ({
     production_note: props.order?.production_note ?? '',
     internal_note: props.order?.internal_note ?? props.prefill?.internal_note ?? '',
     lead_uuid: props.order ? '' : (props.prefill?.lead_uuid ?? ''),
+    quote_line_id: props.order ? null : (props.prefill?.quote_line_id ?? null),
 });
 const form = useForm(fromProps());
 watch(
@@ -183,7 +188,16 @@ const done = computed(() => props.wo?.status === 'done');
                         <span v-if="order.approved_at"> · approved {{ date(order.approved_at) }} by {{ order.approved_by }} for {{ order.production_quantity }}</span>
                     </div>
                     <div v-if="!order && prefill" class="mt-1 inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
-                        From CRM lead <Link :href="route('sales.crm.show', prefill.lead_uuid)" class="font-medium underline">{{ prefill.lead_number }}</Link> – the lead becomes won when you save.
+                        <template v-if="prefill.quote_label">From {{ prefill.quote_label }}<template v-if="prefill.lead_number">, </template></template>
+                        <template v-if="prefill.lead_number">
+                            CRM lead <Link :href="route('sales.crm.show', prefill.lead_uuid)" class="font-medium underline">{{ prefill.lead_number }}</Link> – the lead becomes won when you save.
+                        </template>
+                    </div>
+                    <div v-if="quotes?.length" class="text-sm">
+                        From:
+                        <template v-for="(qt, i) in quotes" :key="qt.uuid">
+                            <span v-if="i">, </span><Link :href="route('sales.quotes.show', qt.uuid)" class="underline">{{ qt.label }}</Link>
+                        </template>
                     </div>
                     <div v-if="leads?.length" class="text-sm">
                         CRM lead:

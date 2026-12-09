@@ -20,7 +20,7 @@ final class CrmSettingsController extends Controller
 {
     use HandlesDatabaseWrites;
 
-    public const SECTIONS = ['crm', 'stages', 'sources', 'reasons', 'website'];
+    public const SECTIONS = ['crm', 'stages', 'sources', 'reasons', 'website', 'quotes'];
 
     public const COLORS = ['slate', 'gray', 'blue', 'cyan', 'teal', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'violet'];
 
@@ -43,6 +43,7 @@ final class CrmSettingsController extends Controller
             'reasons' => DB::table('crm_lost_reasons')->orderBy('sort')->orderBy('id')->get(['id', 'name', 'is_active'])
                 ->map(fn ($r) => tap($r, fn ($x) => $x->used = (int) ($reasonUse[$x->id] ?? 0))),
             'options' => CrmSettings::get(),
+            'quotes' => \Modules\Sales\Services\Quotes::settings(),
             'colors' => self::COLORS,
             'users' => DB::table('users as u')
                 ->whereIn('u.id', DB::table('user_effective_permissions')->whereIn('code', ['sales.crm.use', 'sales.crm.manage'])->select('user_id'))
@@ -112,6 +113,24 @@ final class CrmSettingsController extends Controller
         });
 
         return back()->with('success', 'Saved.');
+    }
+
+    public function saveQuotes(Request $request): RedirectResponse
+    {
+        $d = $request->validate([
+            'home_state' => ['nullable', 'string', 'max:100'],
+            'tax_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'validity_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'quote_terms' => ['nullable', 'string', 'max:10000'],
+            'quote_payment_terms' => ['nullable', 'string', 'max:500'],
+            'pi_terms' => ['nullable', 'string', 'max:10000'],
+            'pi_payment_terms' => ['nullable', 'string', 'max:500'],
+            'delivery_terms' => ['nullable', 'string', 'max:500'],
+            'bank_details' => ['nullable', 'string', 'max:2000'],
+        ]);
+        \Modules\Sales\Services\Quotes::saveSettings(array_map(fn ($v) => $v ?? '', $d), (int) $request->user()->id);
+
+        return back()->with('success', 'Settings of quotations and PI saved.');
     }
 
     public function saveOptions(Request $request): RedirectResponse

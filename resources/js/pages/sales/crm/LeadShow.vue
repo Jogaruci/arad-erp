@@ -116,6 +116,7 @@ const props = defineProps<{
     watchers: number[];
     activities: Activity[];
     shares: { url: string; expired: boolean; expires_local: string; created_local: string; user: string | null; hits: number; last_hit_local: string | null; documents: string[] }[];
+    quotes: { uuid: string; kind: string; label: string; status: string; quote_date: string; total: string; currency_code: string }[];
     orders: { uuid: string; number: string; status: string; quantity: string; unit_price: string | null; currency_code: string; customer_ref: string | null; name: string; part_number: string | null }[];
     duplicates: { uuid: string; number: string; title: string; owner: string | null; why: string }[];
     customers: { id: number; name: string; city: string | null }[];
@@ -584,6 +585,29 @@ const shownActivities = computed(() =>
                                 <span v-if="it.quantity" class="whitespace-nowrap tabular-nums">{{ it.quantity }} pcs</span>
                             </div>
                         </div>
+                    </section>
+
+                    <!-- quotations and PI -->
+                    <section class="space-y-2 rounded-xl border p-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="font-semibold">Quotations and PI</h3>
+                            <Button v-if="can.edit && lead.status !== 'rejected'" size="sm" variant="outline" as-child>
+                                <Link :href="route('sales.quotes.create', { lead: lead.uuid })"><Plus /> New quotation</Link>
+                            </Button>
+                        </div>
+                        <p v-if="!quotes.length" class="text-sm text-muted-foreground">The quotation is filled in from the lead: customer, contact, products with prices from the price list.</p>
+                        <Link
+                            v-for="qt in quotes"
+                            :key="qt.uuid"
+                            :href="route('sales.quotes.show', qt.uuid)"
+                            :class="['flex items-center justify-between gap-2 rounded border px-2 py-1 text-sm hover:bg-muted/50', ['superseded', 'cancelled'].includes(qt.status) ? 'text-muted-foreground' : '']"
+                        >
+                            <span><b>{{ qt.label }}</b> <span v-if="qt.kind === 'pi'" class="rounded bg-violet-100 px-1 text-[11px] text-violet-800">PI</span> · {{ qt.quote_date.slice(0, 10).split('-').reverse().join('/') }}</span>
+                            <span class="flex items-center gap-2">
+                                <span class="tabular-nums">{{ qt.total }} {{ qt.currency_code }}</span>
+                                <span class="rounded bg-muted px-1.5 text-xs">{{ qt.status }}</span>
+                            </span>
+                        </Link>
                     </section>
 
                     <!-- customer + sales orders -->
