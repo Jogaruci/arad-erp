@@ -240,7 +240,7 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                 >
                     <MailWarning class="size-4" /> Unmatched e-mails <b>{{ counts.unmatched }}</b>
                 </Link>
-                <div class="ml-auto flex items-center gap-2">
+                <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                     <Link v-if="mailMode !== 'off'" :href="route('sales.crm.mailbox')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
                         <Mail class="size-4" /> My e-mail
                     </Link>

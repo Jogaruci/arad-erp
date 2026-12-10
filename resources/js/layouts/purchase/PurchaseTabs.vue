@@ -25,7 +25,7 @@ const active = (href: string) => (href === '/purchase' ? path() === '/purchase' 
 </script>
 
 <template>
-    <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
+    <nav class="flex min-w-0 max-w-full flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
         <template v-for="t in tabs.filter(visible)" :key="t.title">
             <Link
                 v-if="t.href"

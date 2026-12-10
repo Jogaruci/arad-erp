@@ -22,7 +22,7 @@ const active = (href: string) => (href === '/production' ? path() === '/producti
 </script>
 
 <template>
-    <nav class="flex shrink-0 flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
+    <nav class="flex min-w-0 max-w-full flex-wrap gap-1 rounded-lg bg-background p-1 shadow-sm">
         <Link
             v-for="t in tabs"
             :key="t.title"
