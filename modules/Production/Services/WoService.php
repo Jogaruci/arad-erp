@@ -45,15 +45,72 @@ final class WoService
         return $result;
     }
 
-    public function defaultChoice(int $bomItemId, array $candidates): int
+    /**
+     * Order chosen in the BOM for its lines: bom line id => [item id => rank] (1 = preferred).
+     *
+     * @param list<int> $bomLineIds
+     * @return array<int, array<int, int>>
+     */
+    public function ranks(array $bomLineIds): array
     {
-        return (int) ($candidates[$bomItemId][0]->id ?? $bomItemId);
+        $out = [];
+        if ($bomLineIds !== []) {
+            foreach (DB::table('prd_bom_line_priorities')->whereIn('bom_line_id', array_unique($bomLineIds))->get() as $r) {
+                $out[(int) $r->bom_line_id][(int) $r->item_id] = (int) $r->rank;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The part and its substitutes in the order of preference for one BOM line:
+     * the order set in the BOM; without it (or for parts not in it) the BOM part first,
+     * then preferred items, then the most in stock.
+     *
+     * @param list<object> $candidates of one BOM part (from candidates())
+     * @param array<int, int> $rank item id => rank
+     * @return list<object>
+     */
+    public static function ordered(array $candidates, array $rank): array
+    {
+        $pos = array_flip(array_map(fn ($c) => (int) $c->id, $candidates));
+        usort($candidates, fn ($a, $b) => [
+            $rank[(int) $a->id] ?? PHP_INT_MAX, $a->is_original ? 0 : 1, $a->is_preferred ? 0 : 1, -(float) $a->stock, $pos[(int) $a->id],
+        ] <=> [
+            $rank[(int) $b->id] ?? PHP_INT_MAX, $b->is_original ? 0 : 1, $b->is_preferred ? 0 : 1, -(float) $b->stock, $pos[(int) $b->id],
+        ]);
+
+        return $candidates;
+    }
+
+    /**
+     * Part for a new WO line: the most preferred one with enough stock for the whole quantity;
+     * when none has enough, the most preferred one. Inactive items only when nothing else.
+     *
+     * @param list<object> $ordered from ordered()
+     */
+    public static function choose(array $ordered, float $needed, int $fallback): int
+    {
+        $active = array_values(array_filter($ordered, fn ($c) => ($c->status ?? 'active') !== 'inactive'));
+        foreach ($active as $c) {
+            if ((float) $c->stock >= $needed) {
+                return (int) $c->id;
+            }
+        }
+
+        return (int) ($active[0]->id ?? $ordered[0]->id ?? $fallback);
+    }
+
+    public function defaultChoice(int $bomItemId, array $candidates, array $rank = [], float $needed = 0): int
+    {
+        return self::choose(self::ordered($candidates[$bomItemId] ?? [], $rank), $needed, $bomItemId);
     }
 
     /** Fill / update the lines of a work order from its BOM revision (only before production starts). */
     public function sync(int $woId): void
     {
-        $wo = DB::table('prd_work_orders')->where('id', $woId)->first(['id', 'bom_revision_id', 'started_quantity', 'status']);
+        $wo = DB::table('prd_work_orders')->where('id', $woId)->first(['id', 'bom_revision_id', 'quantity', 'started_quantity', 'status']);
         if ($wo === null || (float) $wo->started_quantity > 0 || ! in_array($wo->status, ['draft', 'parts_ordered'], true)) {
             return;
         }
@@ -61,6 +118,9 @@ final class WoService
         $bomLines = DB::table('prd_bom_lines')->where('revision_id', $wo->bom_revision_id)->orderBy('sort')->orderBy('id')->get();
         $existing = DB::table('prd_wo_lines')->where('wo_id', $woId)->get()->keyBy('bom_line_id');
         $candidates = $this->candidates($bomLines->pluck('item_id')->map(fn ($v) => (int) $v)->all());
+        $ranks = $this->ranks($bomLines->pluck('id')->map(fn ($v) => (int) $v)->all());
+        $toMake = (float) $wo->quantity - (float) $wo->started_quantity;
+        $choice = fn ($bl) => $this->defaultChoice((int) $bl->item_id, $candidates, $ranks[(int) $bl->id] ?? [], (float) $bl->quantity * $toMake);
 
         $keep = [];
         foreach ($bomLines as $bl) {
@@ -75,13 +135,14 @@ final class WoService
             ];
             if ($line === null) {
                 $keep[] = DB::table('prd_wo_lines')->insertGetId($data + [
-                    'wo_id' => $woId, 'bom_line_id' => $bl->id, 'item_id' => $this->defaultChoice((int) $bl->item_id, $candidates),
+                    'wo_id' => $woId, 'bom_line_id' => $bl->id, 'item_id' => $choice($bl),
                 ]);
                 continue;
             }
             $keep[] = $line->id;
-            if ((int) $line->bom_item_id !== (int) $bl->item_id) {
-                $data['item_id'] = $this->defaultChoice((int) $bl->item_id, $candidates); // other part in the BOM: choose again
+            $allowed = array_map(fn ($c) => (int) $c->id, $candidates[(int) $bl->item_id] ?? []);
+            if ((int) $line->bom_item_id !== (int) $bl->item_id || ! in_array((int) $line->item_id, $allowed, true)) {
+                $data['item_id'] = $choice($bl); // other part in the BOM, or the substitute was removed: choose again
             }
             if (! $bl->is_optional) {
                 $data['is_skipped'] = false;
@@ -284,7 +345,7 @@ final class WoService
             ->where('l.wo_id', $wo->id)
             ->orderBy('l.sort')->orderBy('l.id')
             ->get([
-                'l.id', 'l.designators', 'l.quantity_per', 'l.is_optional', 'l.is_skipped', 'l.consumed_quantity', 'l.item_id', 'l.bom_item_id',
+                'l.id', 'l.designators', 'l.quantity_per', 'l.is_optional', 'l.is_skipped', 'l.consumed_quantity', 'l.item_id', 'l.bom_item_id', 'l.bom_line_id',
                 'bi.code as bom_code', 'bi.part_number as bom_part_number', 'bi.name as bom_name',
                 'i.uuid', 'i.code', 'i.part_number', 'i.name', 'i.unit_code', 'm.name as manufacturer', 'c.name as category',
                 'i.cost_price', 'i.cost_currency',
@@ -292,12 +353,13 @@ final class WoService
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
             ]);
         $candidates = $this->candidates($lines->pluck('bom_item_id')->map(fn ($v) => (int) $v)->all());
+        $ranks = $this->ranks($lines->pluck('bom_line_id')->filter()->map(fn ($v) => (int) $v)->all());
         $remaining = (float) $wo->quantity - (float) $wo->started_quantity;
         // parts made by a linked sub-assembly WO (e.g. the board)
         $subWos = DB::table('prd_work_orders')->where('parent_wo_id', $wo->id)->where('status', '<>', 'cancelled')
             ->get(['item_id', 'uuid', 'number', 'status', 'quantity', 'completed_quantity'])->groupBy('item_id');
 
-        return $lines->map(function ($l) use ($candidates, $remaining, $withPrice, $subWos) {
+        return $lines->map(function ($l) use ($candidates, $ranks, $remaining, $withPrice, $subWos) {
             $l->sub_wos = ($subWos[$l->item_id] ?? collect())->map(fn ($w) => [
                 'uuid' => $w->uuid, 'number' => $w->number, 'status' => $w->status,
                 'quantity' => self::plain($w->quantity), 'completed' => self::plain($w->completed_quantity),
@@ -314,7 +376,8 @@ final class WoService
                 'id' => (int) $c->id, 'code' => $c->code, 'name' => $c->name, 'part_number' => $c->part_number,
                 'is_preferred' => (bool) $c->is_preferred, 'is_original' => (bool) $c->is_original, 'stock' => self::plain($c->stock),
                 'inactive' => $c->status === 'inactive',
-            ], $candidates[(int) $l->bom_item_id] ?? []);
+            ], self::ordered($candidates[(int) $l->bom_item_id] ?? [], $ranks[(int) $l->bom_line_id] ?? []));
+            unset($l->bom_line_id);
             unset($l->image_uuid);
 
             return $l;

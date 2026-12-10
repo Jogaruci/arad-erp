@@ -5,13 +5,14 @@ import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
 import Attachments from '@/components/production/Attachments.vue';
 import SerialSettings from '@/components/production/SerialSettings.vue';
+import SubstitutesDialog from '@/components/production/SubstitutesDialog.vue';
 import WoPlanner from '@/components/production/WoPlanner.vue';
 import ItemPicker, { type PickedItem } from '@/components/production/ItemPicker.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, RadioTower, Replace, Search, X } from 'lucide-vue-next';
+import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, RadioTower, Replace, Search, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -60,6 +61,7 @@ const props = defineProps<{
     revisions: Revision[];
     revisionId: number;
     lines: Line[];
+    subs: Record<number, { uuid: string; code: string; part_number: string | null; name: string; stock: string; inactive: boolean; is_original: boolean; rank: number }[]>;
     files: { uuid: string; name: string; mime: string; size: number }[];
     workOrders: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string; created_at: string; revision: string }[];
     can: { edit: boolean; price: boolean; createWo: boolean; import: boolean; rndFlag: boolean };
@@ -166,6 +168,11 @@ const shown = computed(() => {
         return words.every((w) => text.includes(w));
     });
 });
+
+// substitutes of a BOM part (dialog); the list in the BOM is reloaded after a change
+const subsLine = ref<number | null>(null);
+const reloadSubs = () => router.reload({ only: ['subs'] });
+const subsOf = (l: Line) => (l.id ? (props.subs[l.id] ?? []) : []);
 
 // replace the part of a line by another item (quantity, designators, optional and note stay)
 const replacing = ref<number | null>(null);
@@ -340,12 +347,40 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                         >
                                             <Replace class="size-4" />
                                         </button>
+                                        <button
+                                            v-if="editing"
+                                            type="button"
+                                            class="ml-1 inline-flex align-middle text-muted-foreground hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                                            :disabled="!l.id || !!l.replaced"
+                                            :title="l.id && !l.replaced ? 'Substitutes: add, direction, order in this BOM' : 'Save the BOM first, then add substitutes'"
+                                            @click="l.id && (subsLine = l.id)"
+                                        >
+                                            <ArrowLeftRight class="size-4" />
+                                        </button>
                                         <div v-if="l.replaced" class="text-[11px] text-amber-700 dark:text-amber-400">replaces {{ l.replaced }}</div>
                                     </template>
                                 </td>
                                 <td class="px-3 py-1">
                                     <span :class="l.status === 'inactive' ? 'line-through' : ''">{{ l.name }}</span>
                                     <div class="font-mono text-[11px] text-muted-foreground">{{ l.code }}</div>
+                                    <component
+                                        :is="can.edit && l.id && !l.replaced ? 'button' : 'div'"
+                                        v-if="subsOf(l).length && !l.replaced"
+                                        type="button"
+                                        class="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[11px]"
+                                        :title="can.edit ? 'Substitutes and their order in this BOM' : 'Order of preference in this BOM'"
+                                        @click="can.edit && l.id && (subsLine = l.id)"
+                                    >
+                                        <ArrowLeftRight class="size-3 text-muted-foreground" />
+                                        <span
+                                            v-for="s in subsOf(l)"
+                                            :key="s.uuid"
+                                            :class="['rounded px-1', s.is_original ? 'bg-muted' : Number(s.stock) > 0 ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300' : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300']"
+                                            :title="`${s.rank}. ${s.part_number || s.code} – ${s.name}, stock ${s.stock}${s.is_original ? ' (BOM part)' : ''}`"
+                                        >
+                                            {{ s.rank }}. {{ s.part_number || s.code }} · {{ s.stock }}
+                                        </span>
+                                    </component>
                                 </td>
                                 <td class="px-3 py-1">
                                     <input v-if="editing" v-model="l.designators" class="h-8 w-40 rounded border border-input bg-background px-2 text-xs" placeholder="R1, R2…" />
@@ -381,6 +416,12 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         </tbody>
                     </table>
                 </div>
+
+                <p v-if="Object.keys(subs).length" class="text-xs text-muted-foreground">
+                    <ArrowLeftRight class="inline size-3" /> = the part and its substitutes in the order of this BOM, with stock (green – in stock, red – none). A new work order takes the
+                    first one that has enough stock for the whole quantity, or the first one when none has enough.
+                </p>
+                <SubstitutesDialog :line-id="subsLine" :can-edit="can.edit" @close="subsLine = null" @changed="reloadSubs" />
 
                 <div v-if="editing" class="space-y-3 rounded-xl border border-primary/40 p-4">
                     <ItemPicker placeholder="Add part: search code, name, part no., value…" @pick="addItem" />

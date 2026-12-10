@@ -6,6 +6,7 @@ use Modules\Production\Http\Middleware\LogAsterApi;
 use Modules\Production\Http\Controllers\AsterLogController;
 use Modules\Production\Http\Controllers\BomController;
 use Modules\Production\Http\Controllers\BomImportController;
+use Modules\Production\Http\Controllers\BomSubstituteController;
 use Modules\Production\Http\Controllers\Api\SerialApiController;
 use Modules\Production\Http\Controllers\SalesOrderController;
 use Modules\Production\Http\Controllers\SerialController;
@@ -31,6 +32,15 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
         Route::get('items/lookup', [BomController::class, 'lookup'])->name('items.lookup');
         Route::get('files/{file}', [WorkOrderController::class, 'file'])->name('files.show')->whereUuid('file');
         Route::get('boms/{uuid}/export', [BomImportController::class, 'exportBom'])->name('boms.export')->whereUuid('uuid');
+        Route::get('bom-lines/{line}/substitutes', [BomSubstituteController::class, 'index'])->name('boms.subs.index')->whereNumber('line');
+    });
+
+    // substitutes of a BOM part (links are global, the order belongs to the BOM line)
+    Route::middleware('can:production.bom.edit')->group(function (): void {
+        Route::post('bom-lines/{line}/substitutes', [BomSubstituteController::class, 'store'])->name('boms.subs.store')->whereNumber('line');
+        Route::put('bom-lines/{line}/substitutes/{link}', [BomSubstituteController::class, 'update'])->name('boms.subs.update')->whereNumber('line')->whereNumber('link');
+        Route::delete('bom-lines/{line}/substitutes/{link}', [BomSubstituteController::class, 'destroy'])->name('boms.subs.destroy')->whereNumber('line')->whereNumber('link');
+        Route::put('bom-lines/{line}/priority', [BomSubstituteController::class, 'priority'])->name('boms.subs.priority')->whereNumber('line');
     });
 
     Route::middleware('can:production.bom.import')->group(function (): void {

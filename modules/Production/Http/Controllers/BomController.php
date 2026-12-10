@@ -166,6 +166,7 @@ final class BomController extends Controller
             'revisions' => $revisions,
             'revisionId' => $revisionId,
             'lines' => $revisionId ? $this->lines($revisionId, $withPrice) : [],
+            'subs' => $revisionId ? $this->substitutes($revisionId) : (object) [],
             'files' => $bom ? Attachments::list('prd_bom_files', 'bom_id', (int) $bom->id) : [],
             'workOrders' => DB::table('prd_work_orders as w')->join('prd_bom_revisions as r', 'r.id', '=', 'w.bom_revision_id')
                 ->where('w.item_id', $product->id)->orderByDesc('w.id')->limit(20)
@@ -232,7 +233,11 @@ final class BomController extends Controller
                     'sort' => ($i + 1) * 10,
                     'updated_at' => now(),
                 ];
-                $existing = ! empty($line['id']) && DB::table('prd_bom_lines')->where('id', $line['id'])->where('revision_id', $rev->id)->exists();
+                $old = ! empty($line['id']) ? DB::table('prd_bom_lines')->where('id', $line['id'])->where('revision_id', $rev->id)->value('item_id') : null;
+                $existing = $old !== null;
+                if ($existing && (int) $old !== (int) $itemId) {
+                    DB::table('prd_bom_line_priorities')->where('bom_line_id', $line['id'])->delete();   // other part: its own order
+                }
                 if ($existing) {
                     DB::table('prd_bom_lines')->where('id', $line['id'])->update($row);
                     $keep[] = (int) $line['id'];
@@ -263,7 +268,13 @@ final class BomController extends Controller
                 'bom_id' => $rev->bom_id, 'revision' => $data['revision'], 'note' => $data['note'] ?? null, 'created_by' => $request->user()->id,
             ]);
             DB::statement('INSERT INTO prd_bom_lines (revision_id, item_id, designators, quantity, is_optional, note, sort)
-                           SELECT ?, item_id, designators, quantity, is_optional, note, sort FROM prd_bom_lines WHERE revision_id = ?', [$id, $rev->id]);
+                           SELECT ?, item_id, designators, quantity, is_optional, note, sort FROM prd_bom_lines WHERE revision_id = ? ORDER BY sort, id', [$id, $rev->id]);
+            // the order of substitutes goes with the copied lines (same part on the same place)
+            DB::statement('INSERT INTO prd_bom_line_priorities (bom_line_id, item_id, rank)
+                           SELECT nl.id, p.item_id, p.rank FROM prd_bom_line_priorities p
+                             JOIN prd_bom_lines ol ON ol.id = p.bom_line_id AND ol.revision_id = ?
+                             JOIN prd_bom_lines nl ON nl.revision_id = ? AND nl.item_id = ol.item_id AND nl.sort = ol.sort
+                           ON CONFLICT DO NOTHING', [$rev->id, $id]);
 
             return $id;
         });
@@ -382,6 +393,31 @@ final class BomController extends Controller
         $this->guardWrite(fn () => DB::table('prd_boms')->where('id', $bom->id)->update(['aster_send' => $on, 'updated_at' => now()]));
 
         return back()->with('success', $on ? 'Work orders of this product will be sent to Aster Data.' : 'Work orders of this product will not be sent to Aster Data.');
+    }
+
+    /**
+     * Substitutes of every line in the order of this BOM (the BOM part itself not repeated).
+     *
+     * @return array<int, list<array{uuid: string, code: string, part_number: ?string, name: string, stock: string, inactive: bool, rank: int, direction: string}>>
+     */
+    private function substitutes(int $revisionId): array|object
+    {
+        $lines = DB::table('prd_bom_lines')->where('revision_id', $revisionId)->get(['id', 'item_id']);
+        $cand = $this->wo->candidates($lines->pluck('item_id')->map(fn ($v) => (int) $v)->all());
+        $ranks = $this->wo->ranks($lines->pluck('id')->map(fn ($v) => (int) $v)->all());
+        $out = [];
+        foreach ($lines as $l) {
+            $ordered = WoService::ordered($cand[(int) $l->item_id] ?? [], $ranks[(int) $l->id] ?? []);
+            if (count($ordered) < 2) {
+                continue;
+            }
+            foreach ($ordered as $pos => $c) {
+                $out[(int) $l->id][] = ['uuid' => $c->uuid, 'code' => $c->code, 'part_number' => $c->part_number, 'name' => $c->name,
+                    'stock' => WoService::plain($c->stock), 'inactive' => $c->status === 'inactive', 'is_original' => (bool) $c->is_original, 'rank' => $pos + 1];
+            }
+        }
+
+        return $out === [] ? (object) [] : $out;
     }
 
     private function lines(int $revisionId, bool $withPrice): array
