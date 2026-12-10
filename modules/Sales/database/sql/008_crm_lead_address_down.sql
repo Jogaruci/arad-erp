@@ -1,0 +1,1 @@
+ALTER TABLE crm_leads DROP COLUMN IF EXISTS address, DROP COLUMN IF EXISTS postal_code;

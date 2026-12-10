@@ -104,6 +104,8 @@ const blank = () => ({
     country: 'IN',
     state: '',
     city: '',
+    address: '',
+    postal_code: '',
     description: '',
     estimated_value: '',
     currency_code: 'INR',

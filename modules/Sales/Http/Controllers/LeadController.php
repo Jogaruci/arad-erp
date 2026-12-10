@@ -143,7 +143,7 @@ final class LeadController extends Controller
         $lead = $this->find($uuid);
         abort_unless(Leads::canSee($user, $lead), 403);
 
-        $row = $this->base()->where('l.id', $lead->id)->first([...self::LIST_COLUMNS, 'l.contact_role', 'l.whatsapp', 'l.website', 'l.industry',
+        $row = $this->base()->where('l.id', $lead->id)->first([...self::LIST_COLUMNS, 'l.contact_role', 'l.address', 'l.postal_code', 'l.whatsapp', 'l.website', 'l.industry',
             'l.country', 'l.state', 'l.description', 'l.customer_id', 'l.source_id', 'l.lost_reason_id', 'l.lost_note', 'l.customer_po', 'l.closed_at',
             'l.rejected_note', 'l.approved_at', 'l.created_by', 'cr.name as created_by_name', 'lr.name as lost_reason', 'ap.name as approved_by_name']);
         $row = $this->listRow($row);
@@ -514,6 +514,7 @@ final class LeadController extends Controller
         $this->guardWrite(function () use ($lead, $name, $existing, $request): void {
             $customerId = $existing ?: DB::table('sal_customers')->insertGetId([
                 'name' => $name, 'country' => $lead->country ?: 'IN', 'state' => $lead->state, 'city' => $lead->city,
+                'address' => $lead->address, 'postal_code' => $lead->postal_code,
                 'email' => $lead->email, 'phone' => $lead->phone ?: $lead->whatsapp, 'website' => $lead->website,
                 'currency_code' => $lead->currency_code ?: 'INR', 'notes' => "From lead {$lead->number}", 'created_by' => $request->user()->id,
             ]);
@@ -679,6 +680,8 @@ final class LeadController extends Controller
             'country' => ['nullable', 'string', 'size:2'],
             'state' => ['nullable', 'string', 'max:100'],
             'city' => ['nullable', 'string', 'max:100'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'postal_code' => ['nullable', 'string', 'max:20'],
             'description' => ['nullable', 'string', 'max:20000'],
             'estimated_value' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'currency_code' => ['required', Rule::exists('currencies', 'code')],

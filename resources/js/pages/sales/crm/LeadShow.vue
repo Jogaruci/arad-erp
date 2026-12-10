@@ -73,6 +73,8 @@ interface Lead {
     country: string | null;
     state: string | null;
     city: string | null;
+    address: string | null;
+    postal_code: string | null;
     description: string | null;
     estimated_value: string | null;
     currency_code: string;
@@ -219,6 +221,8 @@ const detailsData = () => ({
     country: props.lead.country ?? '',
     state: props.lead.state ?? '',
     city: props.lead.city ?? '',
+    address: props.lead.address ?? '',
+    postal_code: props.lead.postal_code ?? '',
     description: props.lead.description ?? '',
     estimated_value: props.lead.estimated_value ?? '',
     currency_code: props.lead.currency_code,
@@ -575,7 +579,7 @@ const shownActivities = computed(() =>
                                 <dd class="truncate">{{ lead.website }}</dd>
                             </template>
                             <dt class="text-muted-foreground">Place</dt>
-                            <dd>{{ [lead.city, lead.state, lead.country].filter(Boolean).join(', ') || '—' }}</dd>
+                            <dd>{{ [lead.address, lead.city, lead.state, lead.postal_code, lead.country].filter(Boolean).join(', ') || '—' }}</dd>
                             <template v-if="lead.industry">
                                 <dt class="text-muted-foreground">Industry</dt>
                                 <dd>{{ lead.industry }}</dd>

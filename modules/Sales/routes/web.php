@@ -89,6 +89,7 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('import', [LeadImportController::class, 'page'])->name('import');
         Route::post('import/read', [LeadImportController::class, 'read'])->name('import.read');
         Route::post('import', [LeadImportController::class, 'import'])->name('import.store');
+        Route::post('import/hypx', [LeadImportController::class, 'hypx'])->name('import.hypx');
 
         // e-mail
         Route::get('inbox', [LeadMailController::class, 'inbox'])->name('inbox');

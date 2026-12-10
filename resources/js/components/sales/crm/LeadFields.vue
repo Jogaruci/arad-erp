@@ -108,6 +108,16 @@ function addText() {
                 <input v-model="form.city" :class="fieldClass" maxlength="100" />
             </label>
         </div>
+        <div class="grid grid-cols-[1fr_110px] gap-2 sm:col-span-2">
+            <label class="grid gap-1 text-sm">
+                Address
+                <input v-model="form.address" :class="fieldClass" maxlength="500" />
+            </label>
+            <label class="grid gap-1 text-sm">
+                PIN code
+                <input v-model="form.postal_code" :class="fieldClass" maxlength="20" />
+            </label>
+        </div>
         <label class="grid gap-1 text-sm">
             Industry
             <input v-model="form.industry" :class="fieldClass" maxlength="100" placeholder="e.g. Solar, EV, Automation" />
