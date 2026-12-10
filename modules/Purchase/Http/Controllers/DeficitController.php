@@ -126,7 +126,7 @@ final class DeficitController extends Controller
             ->where('i.uuid', $uuid)->whereNull('i.deleted_at')
             ->first([
                 'i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.pack_quantity', 'i.production_moq', 'i.min_stock',
-                'c.name as category', 'm.name as manufacturer',
+                'c.name as category', 'c.path as category_path', 'm.name as manufacturer',
                 'd.demand', 'd.stock', 'd.on_order', 'd.required', 'd.shortage', DB::raw(Demand::thumbSql() . ' AS image_uuid'),
             ]);
         abort_if($item === null, 404);
@@ -152,10 +152,14 @@ final class DeficitController extends Controller
             ->whereNull('s.deleted_at')->where('s.is_active', true)
             ->orderByRaw('COALESCE(isup.is_preferred, false) DESC')->orderByRaw('isup.id IS NULL')->orderBy('s.name')
             ->get(['s.id', 's.name', 's.currency_code', 's.country', 'isup.id as link_id', 'isup.is_preferred', 'isup.moq', 'isup.supplier_part_number',
-                'lp.price', 'lp.currency_code as price_currency', 'lp.price_date'])
+                'lp.price', 'lp.currency_code as price_currency', 'lp.price_date',
+                // the vendor supplies the item's category (or a category above it)
+                DB::raw("EXISTS (SELECT 1 FROM pur_vendor_categories vc JOIN inv_categories k ON k.id = vc.category_id
+                          WHERE vc.supplier_id = s.id AND k.path @> '" . preg_replace('/[^0-9.]/', '', (string) $item->category_path) . "'::ltree) AS in_category")])
             ->map(function ($v) use ($rfqLines, $withPrice) {
                 $line = $rfqLines->firstWhere('supplier_id', $v->id);
                 $v->linked = $v->link_id !== null;
+                $v->in_category = (bool) $v->in_category;
                 $v->is_preferred = (bool) $v->is_preferred;
                 $v->moq = Num::plain($v->moq);
                 $v->rfq_status = $line->status ?? null;     // draft = can be unticked

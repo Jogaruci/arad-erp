@@ -2,11 +2,13 @@
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
+import CategoryPicker from '@/components/purchase/CategoryPicker.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
+import type { CategoryOption } from '@/lib/categories';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Plus, Search, Star, X } from 'lucide-vue-next';
 import { reactive, ref, watch } from 'vue';
@@ -42,9 +44,15 @@ interface Vendor {
     items: number;
     orders: number;
     contacts: Contact[];
+    categories: number[]; // categories of products this vendor supplies
 }
 
-const props = defineProps<{ vendors: Vendor[]; currencies: string[]; filters: { q: string; inactive: boolean } }>();
+const props = defineProps<{
+    vendors: Vendor[];
+    currencies: string[];
+    filters: { q: string; inactive: boolean; category: number | null };
+    categories: CategoryOption[];
+}>();
 const { can } = usePermissions();
 
 const breadcrumbs = [
@@ -67,7 +75,7 @@ watch(filters, () => {
 const blank = () => ({
     name: '', code: '', country: 'IN', address: '', city: '', state: '', postal_code: '', tax_id: '', currency_code: 'INR', payment_terms: '',
     shipping_mode: '', freight_by: '', lead_time_days: null as number | null, website: '', email: '', phone: '', notes: '', is_active: true,
-    contacts: [] as Contact[], version: 0,
+    contacts: [] as Contact[], categories: [] as number[], version: 0,
 });
 const selectedId = ref<number | null>(null);
 const mode = ref<'none' | 'new' | 'edit'>('none');
@@ -80,7 +88,7 @@ function edit(v: Vendor) {
     const data = blank();
     for (const k of Object.keys(data) as (keyof ReturnType<typeof blank>)[]) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (data as any)[k] = k === 'contacts' ? v.contacts.map((c) => ({ ...c })) : ((v as any)[k] ?? (data as any)[k]);
+        (data as any)[k] = k === 'contacts' ? v.contacts.map((c) => ({ ...c })) : k === 'categories' ? [...(v.categories ?? [])] : ((v as any)[k] ?? (data as any)[k]);
     }
     form.defaults(data);
     form.reset();
@@ -128,6 +136,10 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                     <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input v-model="filters.q" type="search" placeholder="Search vendor, code, email…" class="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm" />
                 </div>
+                <select v-model="filters.category" :class="[selectClass, 'h-9 max-w-xs']" title="Vendors of a category">
+                    <option :value="null">All categories</option>
+                    <option v-for="c in categories" :key="c.id" :value="c.id">{{ '\u00a0\u00a0'.repeat(c.depth - 1) }}{{ c.depth === 1 ? `${c.name} (${c.section})` : c.name }}</option>
+                </select>
                 <label class="flex items-center gap-2 text-sm"><input v-model="filters.inactive" type="checkbox" class="size-4" /> Inactive too</label>
                 <Button v-if="can('purchase.vendor.manage')" size="sm" variant="secondary" @click="create"><Plus /> New vendor</Button>
             </div>
@@ -233,6 +245,12 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                 <button type="button" class="text-muted-foreground hover:text-red-600" @click="form.contacts.splice(i, 1)"><X class="size-4" /></button>
                                 <InputError class="sm:col-span-6" :message="err(`contacts.${i}.name`) || err(`contacts.${i}.email`)" />
                             </div>
+                        </div>
+
+                        <div class="grid gap-1">
+                            <Label>Categories of products supplied</Label>
+                            <CategoryPicker v-model="form.categories" :categories="categories" />
+                            <span class="text-xs text-muted-foreground">Used in Production deficit to show the vendors of an item's category.</span>
                         </div>
 
                         <div class="grid gap-1"><Label>Notes</Label><textarea v-model="form.notes" rows="2" :class="fieldClass"></textarea></div>

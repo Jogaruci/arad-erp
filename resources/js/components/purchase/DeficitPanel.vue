@@ -24,6 +24,7 @@ interface Vendor {
     rfq_uuid: string | null;
     rfq_quantity: string | null;
     rfq_needed: string | null;
+    in_category: boolean; // the vendor supplies the item's category (Vendors → categories)
 }
 interface Details {
     item: {
@@ -63,7 +64,9 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const qty = ref('');
 const vendorQuery = ref('');
-const showAll = ref(false);
+// which vendors are listed (and searched): this item's vendors | vendors of the item's category | all
+const scope = ref<'item' | 'category' | 'all'>('item');
+const scopeChosen = ref(false);
 const busy = ref<number | null>(null);
 
 async function load(keepQty = false) {
@@ -72,6 +75,11 @@ async function load(keepQty = false) {
     try {
         data.value = await getJson<Details>(route('purchase.deficit.show', props.uuid));
         if (!keepQty) qty.value = suggested.value.shortage;
+        if (!scopeChosen.value) {
+            // start with the narrowest list that has vendors
+            const v = data.value.vendors;
+            scope.value = v.some((x) => x.linked || x.rfq_status) ? 'item' : v.some((x) => x.in_category) ? 'category' : 'all';
+        }
     } catch (e) {
         error.value = (e as Error).message;
     } finally {
@@ -82,7 +90,7 @@ watch(
     () => props.uuid,
     () => {
         vendorQuery.value = '';
-        showAll.value = false;
+        scopeChosen.value = false;
         load();
     },
     { immediate: true },
@@ -134,12 +142,16 @@ async function requote() {
     }
 }
 const linkedVendors = computed(() => data.value?.vendors.filter((v) => v.linked || v.rfq_status) ?? []);
+const categoryVendors = computed(() => data.value?.vendors.filter((v) => v.in_category || v.linked || v.rfq_status) ?? []);
 const visibleVendors = computed(() => {
-    const all = data.value?.vendors ?? [];
+    const list = scope.value === 'all' ? (data.value?.vendors ?? []) : scope.value === 'category' ? categoryVendors.value : linkedVendors.value;
     const q = vendorQuery.value.trim().toLowerCase();
-    if (q) return all.filter((v) => v.name.toLowerCase().includes(q));
-    return showAll.value ? all : linkedVendors.value;
+    return q ? list.filter((v) => v.name.toLowerCase().includes(q)) : list;
 });
+function setScope(s: 'item' | 'category' | 'all') {
+    scope.value = s;
+    scopeChosen.value = true;
+}
 
 function qtyFor(v: Vendor): string {
     const q = n(qty.value);
@@ -296,16 +308,24 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
 
             <!-- vendors -->
             <section>
-                <div class="mb-1 flex items-center justify-between">
-                    <h4 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Add to RFQ</h4>
-                    <button v-if="!vendorQuery" type="button" class="text-xs text-primary hover:underline" @click="showAll = !showAll">
-                        {{ showAll ? 'only this item\'s vendors' : 'all vendors' }}
-                    </button>
+                <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Add to RFQ</h4>
+                <div class="mb-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    <label class="flex cursor-pointer items-center gap-1">
+                        <input type="radio" class="size-3.5" :checked="scope === 'item'" @change="setScope('item')" /> This item's vendors ({{ linkedVendors.length }})
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-1" :title="`Vendors who supply ${data.item.category} (set in Purchase → Vendors)`">
+                        <input type="radio" class="size-3.5" :checked="scope === 'category'" @change="setScope('category')" /> Vendors of {{ data.item.category }} ({{
+                            categoryVendors.length
+                        }})
+                    </label>
+                    <label class="flex cursor-pointer items-center gap-1">
+                        <input type="radio" class="size-3.5" :checked="scope === 'all'" @change="setScope('all')" /> All vendors ({{ data.vendors.length }})
+                    </label>
                 </div>
                 <input
                     v-model="vendorQuery"
                     type="search"
-                    placeholder="Find vendor…"
+                    :placeholder="scope === 'all' ? 'Find vendor…' : scope === 'category' ? `Find among vendors of ${data.item.category}…` : 'Find among this item\'s vendors…'"
                     class="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 />
                 <ul class="divide-y rounded-lg border">
@@ -348,7 +368,10 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                         </label>
                     </li>
                     <li v-if="!visibleVendors.length" class="px-3 py-2 text-xs text-muted-foreground">
-                        {{ vendorQuery ? 'No vendor found.' : 'No vendors for this item yet – click "all vendors".' }}
+                        <template v-if="vendorQuery">No vendor found here<template v-if="scope !== 'all'"> – try "All vendors"</template>.</template>
+                        <template v-else-if="scope === 'item'">No vendors for this item yet – choose "Vendors of {{ data.item.category }}" or "All vendors".</template>
+                        <template v-else-if="scope === 'category'">No vendor has the category {{ data.item.category }} yet (Purchase → Vendors → categories).</template>
+                        <template v-else>No vendors.</template>
                     </li>
                 </ul>
                 <Link :href="route('purchase.rfqs.index')" class="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
