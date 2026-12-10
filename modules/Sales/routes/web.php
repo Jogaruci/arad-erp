@@ -57,6 +57,8 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::post('orders', [OrderController::class, 'store'])->name('orders.store');
         Route::put('orders/{uuid}', [OrderController::class, 'update'])->name('orders.update')->whereUuid('uuid');
         Route::post('orders/{uuid}/status', [OrderController::class, 'status'])->name('orders.status')->whereUuid('uuid');
+        Route::post('orders/{uuid}/files', [OrderController::class, 'storeFile'])->name('orders.files.store')->whereUuid('uuid');
+        Route::delete('orders/{uuid}/files/{file}', [OrderController::class, 'destroyFile'])->name('orders.files.destroy')->whereUuid('uuid')->whereUuid('file');
         Route::get('products/lookup', [OrderController::class, 'lookup'])->name('products.lookup');
         Route::get('orders/suggest', [OrderController::class, 'suggestion'])->name('orders.suggest');
     });
@@ -125,6 +127,7 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('{uuid}/files/{file}', [LeadController::class, 'file'])->name('files.show')->whereUuid('uuid')->whereUuid('file');
         Route::post('{uuid}/share', [LeadController::class, 'share'])->name('share')->whereUuid('uuid');
         Route::post('{uuid}/customer', [LeadController::class, 'createCustomer'])->name('customer')->whereUuid('uuid');
+        Route::post('{uuid}/customer/link', [LeadController::class, 'linkCustomer'])->name('customer.link')->whereUuid('uuid');
         Route::post('{uuid}/order', [LeadController::class, 'createOrder'])->name('order')->whereUuid('uuid');
         Route::post('{uuid}/orders', [LeadController::class, 'linkOrder'])->name('orders.link')->whereUuid('uuid');
         Route::delete('{uuid}/orders/{order}', [LeadController::class, 'unlinkOrder'])->name('orders.unlink')->whereUuid('uuid')->whereUuid('order');
@@ -170,6 +173,9 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::put('catalog/items', [CatalogController::class, 'save'])->name('catalog.save');
     });
 });
+
+// files of sales orders: Sales and production (checked in the controller)
+Route::middleware(['web', 'auth'])->get('sales/order-files/{file}', [OrderController::class, 'file'])->name('sales.orders.files.show')->whereUuid('file');
 
 // the same catalog as a tab of Inventory
 Route::middleware(['web', 'auth', 'can:sales.catalog.view'])->get('inventory/catalog', fn (\Illuminate\Http\Request $r) => app(CatalogController::class)->index($r, 'inventory'))

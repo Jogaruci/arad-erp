@@ -17,7 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 final class Attachments
 {
-    public const MIMES = 'pdf,jpg,jpeg,png,webp,gif,txt,csv,xlsx,xls,docx,doc,zip';
+    public const MIMES = 'pdf,jpg,jpeg,png,webp,gif,bmp,tif,tiff,txt,csv,xlsx,xls,docx,doc,odt,ods,odp,rtf,pptx,ppt,zip,rar,7z,gz,tgz,tar,dxf,dwg,step,stp,stl';
     public const MAX_KB = 20480;
 
     private const DISK = 'local';

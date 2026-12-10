@@ -127,6 +127,8 @@ const props = defineProps<{
     duplicates: { uuid: string; number: string; title: string; owner: string | null; why: string }[];
     customers: { id: number; name: string; city: string | null }[];
     can: { edit: boolean; manage: boolean; customer: boolean; order: boolean };
+    // customer of the lead (linked) or an existing customer that matches it, and its salesperson
+    account: { linked: boolean; id: number; name: string; owner_id: number | null; owner: string | null; why: string | null } | null;
     stages: Stage[];
     sources: Option[];
     lostReasons: Option[];
@@ -190,7 +192,8 @@ function quickNext(hours: number) {
 }
 
 // --- sales manager ---
-const approveOwner = ref<number | null>(props.lead.owner_id ?? props.lead.created_by);
+const accountOwner = computed(() => props.account?.owner_id ?? null);
+const approveOwner = ref<number | null>(props.lead.owner_id ?? accountOwner.value ?? props.lead.created_by);
 function approve() {
     router.post(route('sales.crm.approve', props.lead.uuid), { owner_id: approveOwner.value }, { preserveScroll: true });
 }
@@ -200,7 +203,16 @@ function submitReject() {
     rejectForm.post(route('sales.crm.reject', props.lead.uuid), { preserveScroll: true, onSuccess: () => (rejecting.value = false) });
 }
 function assign(e: Event) {
-    const v = (e.target as HTMLSelectElement).value;
+    const sel = e.target as HTMLSelectElement;
+    const v = sel.value;
+    const to = v === '' ? null : Number(v);
+    if (accountOwner.value && to !== null && to !== accountOwner.value) {
+        const other = props.users.find((u) => u.id === to)?.name ?? '';
+        if (!confirm(`${props.account?.name} is handled by ${props.account?.owner}. Assign this lead to ${other} anyway?`)) {
+            sel.value = props.lead.owner_id === null ? '' : String(props.lead.owner_id);
+            return;
+        }
+    }
     router.post(route('sales.crm.assign', props.lead.uuid), { owner_id: v === '' ? null : Number(v) }, { preserveScroll: true });
 }
 
@@ -426,9 +438,18 @@ const shownActivities = computed(() =>
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                            v-if="can.manage && lead.status !== 'pending' && accountOwner && lead.owner_id !== accountOwner"
+                            size="sm"
+                            variant="outline"
+                            :title="`${account?.name} is handled by ${account?.owner}`"
+                            @click="router.post(route('sales.crm.assign', lead.uuid), { owner_id: accountOwner }, { preserveScroll: true })"
+                        >
+                            <UserCheck /> Assign to {{ account?.owner }}
+                        </Button>
                         <select v-if="can.manage && lead.status !== 'pending'" :value="lead.owner_id ?? ''" :class="toolbarSelectClass" title="Owner" @change="assign">
                             <option value="">— Unassigned —</option>
-                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}{{ u.id === accountOwner ? ' (handles this customer)' : '' }}</option>
                         </select>
                         <template v-if="can.edit && isOpen">
                             <Button class="bg-green-600 text-white hover:bg-green-700" @click="closing = 'won'"><Trophy /> Won</Button>
@@ -449,7 +470,7 @@ const shownActivities = computed(() =>
                         <span class="ml-auto">Owner</span>
                         <select v-model="approveOwner" :class="toolbarSelectClass">
                             <option :value="null">— Unassigned —</option>
-                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+                            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}{{ u.id === accountOwner ? ' (handles this customer)' : '' }}</option>
                         </select>
                         <Button size="sm" @click="approve"><Check /> Approve</Button>
                         <Button size="sm" variant="outline" @click="rejecting = true"><X /> Do not accept</Button>
@@ -478,6 +499,37 @@ const shownActivities = computed(() =>
                     >
                         <span :class="['size-2 rounded-full', stageColor(s.color).dot]"></span>{{ s.name }}
                     </button>
+                </div>
+
+                <!-- the customer and who handles it -->
+                <div
+                    v-if="account"
+                    :class="[
+                        'flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm',
+                        account.owner_id && lead.owner_id && lead.owner_id !== account.owner_id
+                            ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                            : 'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200',
+                    ]"
+                >
+                    <Building2 class="size-4" />
+                    <span v-if="account.linked">
+                        Customer <Link :href="route('sales.customers.show', account.id)" class="font-semibold underline">{{ account.name }}</Link>
+                    </span>
+                    <span v-else>
+                        Existing customer: <Link :href="route('sales.customers.show', account.id)" class="font-semibold underline">{{ account.name }}</Link> ({{ account.why }})
+                    </span>
+                    <span v-if="account.owner">– handled by <b>{{ account.owner }}</b>.</span>
+                    <span v-else>– no salesperson assigned to this customer yet.</span>
+                    <span v-if="account.owner_id && lead.owner_id && lead.owner_id !== account.owner_id">This lead belongs to {{ lead.owner }}.</span>
+                    <Button
+                        v-if="!account.linked && can.edit"
+                        size="sm"
+                        variant="outline"
+                        class="ml-auto h-7"
+                        @click="router.post(route('sales.crm.customer.link', lead.uuid), { customer_id: account.id }, { preserveScroll: true })"
+                    >
+                        Link the lead to this customer
+                    </Button>
                 </div>
 
                 <!-- duplicates -->

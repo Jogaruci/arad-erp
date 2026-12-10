@@ -51,6 +51,8 @@ interface Vendor {
     payment_terms: string | null;
     notes: string | null;
     is_active: boolean;
+    owner_id: number | null; // salesperson who handles the customer
+    owner: string | null;
     orders: number;
     contacts: Contact[];
     addresses: Address[];
@@ -60,7 +62,9 @@ const props = defineProps<{
     customers: Vendor[];
     currencies: string[];
     categories: { id: number; name: string; price_percent: string }[];
-    filters: { q: string; category: number | null; inactive: boolean };
+    filters: { q: string; category: number | null; inactive: boolean; owner: string };
+    salespeople: { id: number; name: string }[];
+    canOwner: boolean;
 }>();
 const { can } = usePermissions();
 
@@ -83,7 +87,7 @@ watch(filters, () => {
 
 const blank = () => ({
     name: '', code: '', category_id: null as number | null, gstin: '', country: 'IN', state: '', address: '', city: '', postal_code: '',
-    email: '', phone: '', website: '', currency_code: 'INR', payment_terms: '', notes: '', is_active: true,
+    email: '', phone: '', website: '', currency_code: 'INR', payment_terms: '', notes: '', is_active: true, owner_id: null as number | null,
     contacts: [] as Contact[], addresses: [] as Address[], version: 0,
 });
 const selectedId = ref<number | null>(null);
@@ -157,6 +161,11 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                     <option :value="null">Category</option>
                     <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
                 </select>
+                <select v-model="filters.owner" class="h-9 rounded-md border border-input bg-background px-2 text-sm">
+                    <option value="">Salesperson</option>
+                    <option value="-1">— nobody —</option>
+                    <option v-for="u in salespeople" :key="u.id" :value="String(u.id)">{{ u.name }}</option>
+                </select>
                 <Button v-if="can('sales.customer.manage')" size="sm" variant="secondary" @click="create"><Plus /> New customer</Button>
             </div>
 
@@ -167,6 +176,7 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                             <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                 <th class="px-3 py-2">Customer</th>
                                 <th class="px-3 py-2">Category</th>
+                                <th class="px-3 py-2">Salesperson</th>
                                 <th class="px-3 py-2">City / state</th>
                                 <th class="px-3 py-2">Contact</th>
                                 <th class="px-3 py-2 text-right">Orders</th>
@@ -184,6 +194,7 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                     {{ v.name }} <span class="text-xs font-normal text-muted-foreground">{{ v.code }}</span>
                                 </td>
                                 <td class="px-3 py-1.5">{{ v.category }}</td>
+                                <td class="px-3 py-1.5 text-xs">{{ v.owner ?? '' }}</td>
                                 <td class="px-3 py-1.5">{{ v.city }}<span v-if="v.state">, {{ v.state }}</span> <span class="text-xs text-muted-foreground">{{ v.country }}</span></td>
                                 <td class="px-3 py-1.5 text-xs">
                                     <template v-if="v.contacts[0]">{{ v.contacts[0].name }} · {{ v.contacts[0].email }}</template>
@@ -192,7 +203,7 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                 <td class="px-3 py-1.5 text-right">{{ v.orders }}</td>
                             </tr>
                             <tr v-if="!customers.length">
-                                <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">No customers yet.</td>
+                                <td colspan="6" class="px-3 py-8 text-center text-muted-foreground">No customers yet.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -240,6 +251,16 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                 <option :value="null">—</option>
                                 <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }} ({{ Number(c.price_percent) }} %)</option>
                             </select>
+                        </div>
+                        <div class="grid gap-1">
+                            <Label>Salesperson (handles this customer)</Label>
+                            <select v-model="form.owner_id" :class="[selectClass, 'h-9']" :disabled="!canOwner">
+                                <option :value="null">— nobody —</option>
+                                <option v-for="u in salespeople" :key="u.id" :value="u.id">{{ u.name }}</option>
+                            </select>
+                            <span class="text-xs text-muted-foreground">
+                                New enquiries of this customer are offered to this person.<template v-if="!canOwner"> Only the sales manager can change it.</template>
+                            </span>
                         </div>
                         <div class="grid gap-1"><Label>Payment terms</Label><textarea v-model="form.payment_terms" rows="2" :class="fieldClass"></textarea></div>
                         <div class="grid gap-3 sm:grid-cols-3">

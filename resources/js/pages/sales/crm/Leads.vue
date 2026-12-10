@@ -31,6 +31,8 @@ interface Row {
     city: string | null;
     owner_id: number | null;
     owner: string | null;
+    account_owner_id: number | null; // salesperson who handles the customer
+    account_owner: string | null;
     source: string | null;
     campaign: string | null;
     estimated_value: string | null;
@@ -352,6 +354,13 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                             </td>
                             <td class="px-3 py-1.5">
                                 <span v-if="r.owner">{{ r.owner }}</span><span v-else class="rounded bg-amber-100 px-1.5 text-xs text-amber-900">Unassigned</span>
+                                <div
+                                    v-if="r.account_owner && r.account_owner_id !== r.owner_id"
+                                    class="text-[11px] text-sky-700 dark:text-sky-300"
+                                    title="The salesperson who handles this customer"
+                                >
+                                    customer: {{ r.account_owner }}
+                                </div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{{ money(r.estimated_value, r.currency_code) }}</td>
                             <td class="px-3 py-1.5 text-xs">{{ r.source }}<div v-if="r.campaign" class="text-muted-foreground">{{ r.campaign }}</div></td>

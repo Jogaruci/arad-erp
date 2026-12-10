@@ -64,6 +64,7 @@ const ORDER_STATUS: Record<string, string> = { draft: 'Draft', sent: 'Sent to pr
                             <a v-if="c.phone" :href="`tel:${c.phone}`" class="inline-flex items-center gap-1 text-primary hover:underline"><Phone class="size-3.5" /> {{ c.phone }}</a>
                             <span v-if="c.currency_code" class="text-muted-foreground">{{ c.currency_code }}</span>
                             <span v-if="c.payment_terms" class="text-muted-foreground">· {{ c.payment_terms }}</span>
+                            <span class="text-muted-foreground">· salesperson <b class="text-foreground">{{ c.owner ?? 'nobody' }}</b></span>
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2">

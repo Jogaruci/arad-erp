@@ -203,7 +203,17 @@ final class LeadController extends Controller
                 return $q;
             });
 
+        // the customer of the lead (or an existing customer that matches it) and who handles it
+        $account = null;
+        if ($lead->customer_id) {
+            $account = ['linked' => true, 'id' => (int) $lead->customer_id, 'name' => $row->customer, 'owner_id' => $row->account_owner_id, 'owner' => $row->account_owner, 'why' => null];
+        } elseif (in_array($lead->status, ['open', 'pending', 'won'], true)) {
+            $m = Leads::customerMatch($lead->email, $lead->phone ?: $lead->whatsapp, $lead->company_name);
+            $account = $m ? ['linked' => false] + $m : null;
+        }
+
         return Inertia::render('sales/crm/LeadShow', [
+            'account' => $account,
             'quotes' => $quotes,
             'mail' => ['mode' => \Modules\Sales\Services\Crm\CrmMail::mode(), 'ready' => $mailBox !== null, 'from' => $mailBox->email ?? null],
             'lead' => $row,
@@ -301,9 +311,25 @@ final class LeadController extends Controller
     {
         $lead = $this->editable($request, $uuid);
         $d = $request->validate(['customer_po' => ['nullable', 'string', 'max:100'], 'note' => ['nullable', 'string', 'max:2000']]);
-        $this->guardWrite(fn () => $this->close($lead, 'won', $d['customer_po'] ?? null, null, $d['note'] ?? null, (int) $request->user()->id));
+        $made = null;
+        $this->guardWrite(function () use ($lead, $d, $request, &$made): void {
+            $this->close($lead, 'won', $d['customer_po'] ?? null, null, $d['note'] ?? null, (int) $request->user()->id);
+            // a won lead is a customer: link the existing one or add it to Customers
+            if (! $lead->customer_id && trim((string) ($lead->company_name ?: $lead->contact_name)) !== '') {
+                $made = $this->makeCustomer($lead, (int) $request->user()->id);
+            }
+            $customerId = $lead->customer_id ?: ($made['id'] ?? null);
+            // the salesperson of the won lead handles the customer (if nobody does yet)
+            if ($customerId && $lead->owner_id) {
+                DB::table('sal_customers')->where('id', $customerId)->whereNull('owner_id')->update(['owner_id' => $lead->owner_id]);
+            }
+        });
+        $msg = "{$lead->number} won.";
+        if ($made) {
+            $msg .= $made['existing'] ? " Linked to the customer \"{$made['name']}\"." : " Customer \"{$made['name']}\" added to Customers.";
+        }
 
-        return back()->with('success', "{$lead->number} won." . ($lead->customer_id ? ' Make the sales order with "Create SO".' : ' Link the customer, then make the sales order.'));
+        return back()->with('success', $msg . ($lead->customer_id || $made ? ' Make the sales order with "Create SO".' : ' Link the customer, then make the sales order.'));
     }
 
     public function lost(Request $request, string $uuid): RedirectResponse
@@ -506,27 +532,55 @@ final class LeadController extends Controller
         if ($lead->customer_id) {
             return back();
         }
-        $name = trim((string) ($lead->company_name ?: $lead->contact_name));
-        if ($name === '') {
+        if (trim((string) ($lead->company_name ?: $lead->contact_name)) === '') {
             throw ValidationException::withMessages(['general' => 'Enter the company (or the contact person) first.']);
         }
-        $existing = DB::table('sal_customers')->whereRaw('lower(name) = ?', [mb_strtolower($name)])->value('id');
-        $this->guardWrite(function () use ($lead, $name, $existing, $request): void {
-            $customerId = $existing ?: DB::table('sal_customers')->insertGetId([
-                'name' => $name, 'country' => $lead->country ?: 'IN', 'state' => $lead->state, 'city' => $lead->city,
-                'address' => $lead->address, 'postal_code' => $lead->postal_code,
-                'email' => $lead->email, 'phone' => $lead->phone ?: $lead->whatsapp, 'website' => $lead->website,
-                'currency_code' => $lead->currency_code ?: 'INR', 'notes' => "From lead {$lead->number}", 'created_by' => $request->user()->id,
-            ]);
-            if (! $existing && $lead->contact_name) {
-                DB::table('sal_customer_contacts')->insert(['customer_id' => $customerId, 'name' => $lead->contact_name, 'role' => $lead->contact_role,
-                    'email' => $lead->email, 'phone' => $lead->phone ?: $lead->whatsapp, 'is_primary' => true]);
-            }
-            DB::table('crm_leads')->where('id', $lead->id)->update(['customer_id' => $customerId, 'updated_at' => now()]);
-            Leads::log((int) $lead->id, 'system', ['subject' => ($existing ? 'Linked to the existing customer ' : 'Customer created: ') . $name], (int) $request->user()->id);
+        $made = $this->guardWrite(fn () => $this->makeCustomer($lead, (int) $request->user()->id));
+        $name = $made['name'];
+
+        return back()->with('success', $made['existing'] ? "The customer \"{$name}\" exists already – the lead is linked to it." : "Customer \"{$name}\" created and linked.");
+    }
+
+    /** Link the lead to an existing customer (e.g. the one found by e-mail / phone / name). */
+    public function linkCustomer(Request $request, string $uuid): RedirectResponse
+    {
+        $lead = $this->editable($request, $uuid);
+        $d = $request->validate(['customer_id' => ['required', 'integer', Rule::exists('sal_customers', 'id')]]);
+        $name = DB::table('sal_customers')->where('id', $d['customer_id'])->value('name');
+        $this->guardWrite(function () use ($lead, $d, $name, $request): void {
+            DB::table('crm_leads')->where('id', $lead->id)->update(['customer_id' => $d['customer_id'], 'company_name' => $name, 'updated_at' => now()]);
+            Leads::log((int) $lead->id, 'system', ['subject' => "Linked to the customer {$name}"], (int) $request->user()->id);
         });
 
-        return back()->with('success', $existing ? "The customer \"{$name}\" exists already – the lead is linked to it." : "Customer \"{$name}\" created and linked.");
+        return back()->with('success', "Linked to the customer \"{$name}\".");
+    }
+
+    /**
+     * Customer from the lead: the existing one (same e-mail / phone / name) or a new one with the lead's data.
+     *
+     * @return array{id: int, name: string, existing: bool}
+     */
+    private function makeCustomer(object $lead, int $userId): array
+    {
+        $name = trim((string) ($lead->company_name ?: $lead->contact_name));
+        $match = Leads::customerMatch($lead->email, $lead->phone ?: $lead->whatsapp, $name);
+        $existing = $match['id'] ?? null;
+        $customerId = $existing ?: DB::table('sal_customers')->insertGetId([
+            'name' => $name, 'country' => $lead->country ?: 'IN', 'state' => $lead->state, 'city' => $lead->city,
+            'address' => $lead->address, 'postal_code' => $lead->postal_code,
+            'email' => $lead->email, 'phone' => $lead->phone ?: $lead->whatsapp, 'website' => $lead->website,
+            'currency_code' => $lead->currency_code ?: 'INR', 'notes' => "From lead {$lead->number}", 'created_by' => $userId,
+            'owner_id' => $lead->owner_id,
+        ]);
+        if (! $existing && $lead->contact_name) {
+            DB::table('sal_customer_contacts')->insert(['customer_id' => $customerId, 'name' => $lead->contact_name, 'role' => $lead->contact_role,
+                'email' => $lead->email, 'phone' => $lead->phone ?: $lead->whatsapp, 'is_primary' => true]);
+        }
+        $name = $existing ? (string) $match['name'] : $name;
+        DB::table('crm_leads')->where('id', $lead->id)->update(['customer_id' => $customerId, 'updated_at' => now()]);
+        Leads::log((int) $lead->id, 'system', ['subject' => ($existing ? 'Linked to the existing customer ' : 'Customer created: ') . $name], $userId);
+
+        return ['id' => (int) $customerId, 'name' => $name, 'existing' => (bool) $existing];
     }
 
     /** Opens a new sales order filled in from the lead. */
@@ -598,6 +652,7 @@ final class LeadController extends Controller
         'l.company_name', 'l.owner_id', 'l.estimated_value', 'l.currency_code', 'l.probability', 'l.expected_close', 'l.campaign',
         'l.next_action_type', 'l.next_action_at', 'l.next_action_note', 'l.first_response_due', 'l.first_response_at', 'l.created_at', 'l.updated_at', 'l.version',
         'c.name as customer', 'u.name as owner', 's.name as source', 'st.name as stage', 'st.color as stage_color',
+        'c.owner_id as account_owner_id', 'aw.name as account_owner',
     ];
 
     private function base()
@@ -606,6 +661,7 @@ final class LeadController extends Controller
             ->join('crm_stages as st', 'st.id', '=', 'l.stage_id')
             ->leftJoin('sal_customers as c', 'c.id', '=', 'l.customer_id')
             ->leftJoin('users as u', 'u.id', '=', 'l.owner_id')
+            ->leftJoin('users as aw', 'aw.id', '=', 'c.owner_id')     // salesperson who handles the customer
             ->leftJoin('users as cr', 'cr.id', '=', 'l.created_by')
             ->leftJoin('users as ap', 'ap.id', '=', 'l.approved_by')
             ->leftJoin('crm_sources as s', 's.id', '=', 'l.source_id')

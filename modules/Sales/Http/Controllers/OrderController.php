@@ -14,7 +14,9 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use App\Core\Support\Attachments;
 use Modules\Sales\Services\Catalog;
+use Modules\Sales\Services\OrderFiles;
 
 /**
  * Sales orders (one product each). Draft -> "Send to production" -> production approves
@@ -351,6 +353,10 @@ final class OrderController extends Controller
             ] : null,
             'item' => $item,
             'wo' => $wo,
+            // files for production; can be added also while the order is in production (marked as added later)
+            'files' => $order ? (OrderFiles::list([(int) $order->id])[(int) $order->id] ?? []) : [],
+            'canFiles' => $order !== null && request()->user()->can('sales.order.manage') && $order->status !== 'cancelled',
+            'canRemoveFiles' => $order !== null && request()->user()->can('sales.order.manage') && $order->status === 'draft',
             'quotes' => $order ? DB::table('sal_quotation_lines as ql')->join('sal_quotations as q', 'q.id', '=', 'ql.quotation_id')->where('ql.order_id', $order->id)
                 ->get(['q.uuid', 'q.kind', 'q.number', 'q.revision'])->map(fn ($r) => tap($r, fn ($x) => $x->label = \Modules\Sales\Services\Quotes::label($x))) : [],
             'leads' => $order ? DB::table('crm_lead_orders as lo')->join('crm_leads as l', 'l.id', '=', 'lo.lead_id')->where('lo.order_id', $order->id)
@@ -363,6 +369,50 @@ final class OrderController extends Controller
                 ->get(['id', 'customer_id', 'label', 'address', 'city', 'is_default']),
             'currencies' => DB::table('currencies')->where('is_active', true)->orderBy('sort')->pluck('code'),
         ];
+    }
+
+    /** A file for production (instructions, drawings…). After the order went to production it is marked "added later". */
+    public function storeFile(Request $request, string $uuid): RedirectResponse
+    {
+        $order = DB::table('sal_orders')->where('uuid', $uuid)->first(['id', 'number', 'status', 'work_order_id']);
+        abort_if($order === null, 404);
+        abort_if($order->status === 'cancelled', 422, 'The order is cancelled.');
+        $request->validate(['file' => ['required', 'file', 'max:' . Attachments::MAX_KB]]);
+        $this->guardWrite(function () use ($request, $order): void {
+            $fileId = Attachments::store($request->file('file'), 'sales/orders', (int) $request->user()->id);
+            $late = $order->status !== 'draft';
+            DB::table('sal_order_files')->insert(['order_id' => $order->id, 'file_id' => $fileId, 'late' => $late, 'created_by' => $request->user()->id,
+                'sort' => (int) DB::table('sal_order_files')->where('order_id', $order->id)->max('sort') + 1]);
+            if ($late && $order->work_order_id) {
+                DB::table('prd_wo_events')->insert(['wo_id' => $order->work_order_id, 'event' => 'edited', 'user_id' => $request->user()->id,
+                    'note' => "Sales added a file to {$order->number}: " . mb_substr($request->file('file')->getClientOriginalName(), 0, 200)]);
+            }
+        });
+
+        return back()->with('success', 'File added' . ($order->status !== 'draft' ? ' – production sees it as added later.' : '.'));
+    }
+
+    /** Remove a file (only while the order is a draft). */
+    public function destroyFile(string $uuid, string $file): RedirectResponse
+    {
+        $order = DB::table('sal_orders')->where('uuid', $uuid)->first(['id', 'status']);
+        abort_if($order === null, 404);
+        abort_unless($order->status === 'draft', 422, 'Files can be removed only from a draft.');
+        $this->guardWrite(fn () => DB::table('sal_order_files')->where('order_id', $order->id)
+            ->where('file_id', DB::table('files')->where('uuid', $file)->value('id'))->delete());
+
+        return back()->with('success', 'File removed.');
+    }
+
+    /** Open / download a file of a sales order (Sales or production). */
+    public function file(Request $request, string $file)
+    {
+        abort_unless($request->user()->can('sales.order.view') || $request->user()->can('production.wo.view') || $request->user()->can('production.so.view'), 403);
+        $row = DB::table('files as f')->where('f.uuid', $file)->whereExists(fn ($x) => $x->from('sal_order_files')->whereColumn('file_id', 'f.id'))
+            ->first(['f.disk', 'f.path', 'f.original_name', 'f.mime_type']);
+        abort_if($row === null, 404);
+
+        return Attachments::response($row);
     }
 
     private static function plainNum(mixed $v): ?string

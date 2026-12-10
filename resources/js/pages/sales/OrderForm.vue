@@ -3,6 +3,7 @@ import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
+import Attachments from '@/components/production/Attachments.vue';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -50,6 +51,9 @@ const props = defineProps<{
     order: Order | null;
     item: Product | null;
     wo: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string } | null;
+    files: { uuid: string; name: string; mime: string; size: number; added: string; late: boolean; by: string | null }[];
+    canFiles: boolean;
+    canRemoveFiles: boolean;
     statuses: Record<string, string>;
     customers: { id: number; name: string; currency_code: string; category: string | null; price_percent: string | null }[];
     addresses: { id: number; customer_id: number; label: string; address: string; city: string | null; is_default: boolean }[];
@@ -323,6 +327,22 @@ const done = computed(() => props.wo?.status === 'done');
                     </label>
                 </section>
             </fieldset>
+            <!-- outside the fieldset: files can be added also after the order was sent -->
+            <section class="space-y-2 rounded-xl border p-4">
+                <Attachments
+                    v-if="order"
+                    title="Files for production (instructions, drawings…)"
+                    :files="files"
+                    :file-url="(f: string) => route('sales.orders.files.show', f)"
+                    :upload-url="canFiles ? route('sales.orders.files.store', order.uuid) : null"
+                    :remove-url="canRemoveFiles ? (f: string) => route('sales.orders.files.destroy', [order!.uuid, f]) : null"
+                    late-label="added after sending"
+                />
+                <p v-else class="text-xs text-muted-foreground">Files for production can be attached after the first save.</p>
+                <p v-if="order && order.status !== 'draft' && canFiles" class="text-xs text-muted-foreground">
+                    Files added now go to production marked as added later (with the date).
+                </p>
+            </section>
 
             <div v-if="editable" class="flex items-center gap-3">
                 <Button :disabled="form.processing" @click="save">{{ order ? 'Save' : 'Save as draft' }}</Button>

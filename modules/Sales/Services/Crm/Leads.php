@@ -102,6 +102,14 @@ final class Leads
             $d['next_action_note'] ??= 'First response to the enquiry';
         }
 
+        // an enquiry of an existing customer (same e-mail or phone) is linked to it at once
+        if (empty($d['customer_id'])) {
+            $m = self::customerMatch($d['email'] ?? null, ($d['phone'] ?? null) ?: ($d['whatsapp'] ?? null), null);
+            if ($m !== null) {
+                $d['customer_id'] = $m['id'];
+            }
+        }
+
         $id = (int) DB::table('crm_leads')->insertGetId($d + [
             'status' => $status,
             'stage_id' => $stage->id,
@@ -244,6 +252,46 @@ final class Leads
     }
 
     /** Users who manage the CRM (they get escalations and leads without an owner). @return list<object{id, name, email}> */
+    /** Active users who work in CRM (salespeople and sales managers). @return list<object{id, name}> */
+    public static function salespeople(): array
+    {
+        return DB::table('users as u')
+            ->whereIn('u.id', DB::table('user_effective_permissions')->whereIn('code', ['sales.crm.use', 'sales.crm.manage'])->select('user_id'))
+            ->where('u.is_active', true)->whereNull('u.deleted_at')->orderBy('u.name')->get(['u.id', 'u.name'])->all();
+    }
+
+    /**
+     * Existing customer of an enquiry: same e-mail or phone (customer or one of its contacts), else the same company name.
+     *
+     * @return array{id: int, name: string, owner_id: ?int, owner: ?string, why: string}|null
+     */
+    public static function customerMatch(?string $email, ?string $phone, ?string $company): ?array
+    {
+        $email = mb_strtolower(trim((string) $email));
+        $digits = substr(preg_replace('/\D+/', '', (string) $phone) ?? '', -10);
+        $company = mb_strtolower(trim((string) $company));
+        $find = function (string $why, callable $where): ?array {
+            $c = DB::table('sal_customers as c')->leftJoin('users as u', 'u.id', '=', 'c.owner_id')->where('c.is_active', true)->where($where)
+                ->orderBy('c.id')->first(['c.id', 'c.name', 'c.owner_id', 'u.name as owner']);
+
+            return $c ? ['id' => (int) $c->id, 'name' => $c->name, 'owner_id' => $c->owner_id !== null ? (int) $c->owner_id : null, 'owner' => $c->owner, 'why' => $why] : null;
+        };
+        if ($email !== '' && ($m = $find('same e-mail', fn ($w) => $w->whereRaw('lower(c.email) = ?', [$email])
+            ->orWhereExists(fn ($x) => $x->from('sal_customer_contacts as k')->whereColumn('k.customer_id', 'c.id')->whereRaw('lower(k.email) = ?', [$email]))))) {
+            return $m;
+        }
+        if (strlen($digits) >= 8 && ($m = $find('same phone', fn ($w) => $w->whereRaw("right(regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = ?", [$digits])
+            ->orWhereExists(fn ($x) => $x->from('sal_customer_contacts as k')->whereColumn('k.customer_id', 'c.id')
+                ->whereRaw("right(regexp_replace(COALESCE(k.phone, ''), '\\D', '', 'g'), 10) = ?", [$digits]))))) {
+            return $m;
+        }
+        if (mb_strlen($company) >= 3) {
+            return $find('same company name', fn ($w) => $w->whereRaw('lower(c.name) = ?', [$company]));
+        }
+
+        return null;
+    }
+
     public static function managers(): array
     {
         return DB::table('users as u')->whereIn('u.id', DB::table('user_effective_permissions')->where('code', 'sales.crm.manage')->select('user_id'))

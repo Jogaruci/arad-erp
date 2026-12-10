@@ -47,7 +47,7 @@ final class SalesOrderController extends Controller
 
         $rows = $query->orderByRaw("o.status IN ('sent', 'approved') DESC")->orderByDesc('o.priority')->orderByRaw('o.due_date NULLS LAST')->orderBy('o.id')
             ->limit(500)
-            ->get(['o.uuid', 'o.number', 'o.status', 'o.quantity', 'o.production_quantity', 'o.due_date', 'o.priority', 'o.production_note', 'o.sent_at',
+            ->get(['o.id', 'o.uuid', 'o.number', 'o.status', 'o.quantity', 'o.production_quantity', 'o.due_date', 'o.priority', 'o.production_note', 'o.sent_at',
                 'o.approved_at', 'o.version', 'u.name as approved_by', 'c.name as customer', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code',
                 'w.uuid as wo_uuid', 'w.number as wo_number', 'w.status as wo_status',
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
@@ -65,6 +65,14 @@ final class SalesOrderController extends Controller
 
                 return $r;
             });
+        // files that Sales attached for production
+        $files = class_exists(\Modules\Sales\Services\OrderFiles::class) ? \Modules\Sales\Services\OrderFiles::list($rows->pluck('id')->map(fn ($v) => (int) $v)->all()) : [];
+        $rows = $rows->map(function ($r) use ($files) {
+            $r->files = $files[(int) $r->id] ?? [];
+            unset($r->id);
+
+            return $r;
+        });
 
         return Inertia::render('production/SalesOrders', [
             'filters' => ['q' => $f['q'] ?? '', 'past' => $past],

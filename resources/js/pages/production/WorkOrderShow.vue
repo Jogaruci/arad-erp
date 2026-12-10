@@ -94,6 +94,7 @@ const props = defineProps<{
     bomInstructions: string | null;
     bomFiles: FileRow[];
     files: FileRow[];
+    soFiles: { order: string; files: (FileRow & { added: string; late: boolean; by: string | null })[] }[];
     events: { event: string; quantity: string | null; note: string | null; created_at: string; user: string | null; stage: string | null }[];
     statuses: Record<string, string>;
     priorities: Record<number, string>;
@@ -560,6 +561,14 @@ const eventText: Record<string, string> = {
                     <p v-else class="whitespace-pre-line text-sm">{{ wo.instructions || '—' }}</p>
                 </div>
                 <div class="space-y-4 rounded-xl border p-4">
+                    <Attachments
+                        v-for="s in soFiles"
+                        :key="s.order"
+                        :title="`From Sales – order ${s.order}`"
+                        :files="s.files"
+                        :file-url="(f: string) => route('sales.orders.files.show', f)"
+                        late-label="added during production"
+                    />
                     <Attachments title="Files of the product (BOM)" :files="bomFiles" />
                     <Attachments
                         title="Files of this work order"

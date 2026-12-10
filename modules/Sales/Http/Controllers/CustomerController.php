@@ -23,7 +23,8 @@ final class CustomerController extends Controller
 
     public function index(Request $request): Response
     {
-        $f = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'category' => ['nullable', 'integer'], 'inactive' => ['nullable', 'string', 'max:5']]);
+        $f = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'category' => ['nullable', 'integer'], 'inactive' => ['nullable', 'string', 'max:5'],
+            'owner' => ['nullable', 'string', 'max:10']]);
         $query = DB::table('sal_customers as c')->leftJoin('sal_customer_categories as cc', 'cc.id', '=', 'c.category_id');
         if (! $request->boolean('inactive')) {
             $query->where('c.is_active', true);
@@ -37,7 +38,11 @@ final class CustomerController extends Controller
                 ->orWhereRaw('lower(COALESCE(c.gstin, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(c.city, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('lower(COALESCE(c.email, \'\')) LIKE ?', [$like]));
         }
-        $customers = $query->orderBy('c.name')->limit(1000)->get(['c.id', 'c.uuid', 'c.version', 'cc.name as category',
+        if (! empty($f['owner'])) {
+            $f['owner'] === '-1' ? $query->whereNull('c.owner_id') : $query->where('c.owner_id', (int) $f['owner']);
+        }
+        $customers = $query->leftJoin('users as ow', 'ow.id', '=', 'c.owner_id')->orderBy('c.name')->limit(1000)->get(['c.id', 'c.uuid', 'c.version', 'cc.name as category',
+            'c.owner_id', 'ow.name as owner',
             ...array_map(fn ($k) => 'c.' . $k, self::FIELDS),
             DB::raw("(SELECT count(*) FROM sal_orders o WHERE o.customer_id = c.id AND o.status <> 'cancelled') AS orders")]);
         $ids = $customers->pluck('id')->all() ?: [0];
@@ -45,7 +50,10 @@ final class CustomerController extends Controller
         $contacts = DB::table('sal_customer_contacts')->whereIn('customer_id', $ids)->orderByDesc('is_primary')->orderBy('sort')->get()->groupBy('customer_id');
 
         return Inertia::render('sales/Customers', [
-            'filters' => ['q' => $f['q'] ?? '', 'category' => $f['category'] ?? null, 'inactive' => $request->boolean('inactive')],
+            'filters' => ['q' => $f['q'] ?? '', 'category' => $f['category'] ?? null, 'inactive' => $request->boolean('inactive'), 'owner' => $f['owner'] ?? ''],
+            // salespeople for the account owner; only the sales manager changes it
+            'salespeople' => \Modules\Sales\Services\Crm\Leads::salespeople(),
+            'canOwner' => $request->user()->can('sales.crm.manage'),
             'customers' => $customers->map(function ($c) use ($addresses, $contacts) {
                 $c->addresses = ($addresses[$c->id] ?? collect())->map(fn ($a) => collect($a)->except(['customer_id', 'sort'])->all())->values();
                 $c->contacts = ($contacts[$c->id] ?? collect())->map(fn ($a) => collect($a)->except(['customer_id', 'sort', 'id'])->all())->values();
@@ -108,7 +116,8 @@ final class CustomerController extends Controller
             ->map(fn ($r) => ['currency' => $r->currency_code, 'orders' => (int) $r->n, 'value' => $money($r->value, $r->currency_code)]);
 
         return Inertia::render('sales/CustomerShow', [
-            'customer' => array_diff_key((array) $c, ['version' => 1]) + ['created' => $local($c->created_at)],
+            'customer' => array_diff_key((array) $c, ['version' => 1]) + ['created' => $local($c->created_at),
+                'owner' => $c->owner_id ? DB::table('users')->where('id', $c->owner_id)->value('name') : null],
             'contacts' => DB::table('sal_customer_contacts')->where('customer_id', $c->id)->orderByDesc('is_primary')->orderBy('sort')->get(['name', 'role', 'email', 'phone', 'is_primary']),
             'addresses' => DB::table('sal_customer_addresses')->where('customer_id', $c->id)->orderByDesc('is_default')->orderBy('sort')->get(),
             'leads' => $leads,
@@ -139,9 +148,11 @@ final class CustomerController extends Controller
         abort_unless(DB::table('sal_customers')->where('id', $customer)->exists(), 404);
         $data = $this->validated($request, $customer);
         $version = (int) $request->validate(['version' => ['required', 'integer']])['version'];
-        $this->guardWrite(function () use ($customer, $version, $data): void {
+        $old = DB::table('sal_customers')->where('id', $customer)->first();
+        $this->guardWrite(function () use ($customer, $version, $data, $old, $request): void {
             $this->updateVersioned('sal_customers', $customer, $version, $data['customer'] + ['updated_at' => now()]);
             $this->saveChildren($customer, $data);
+            self::propagate($old, $data['customer'], (int) $request->user()->id);
         });
 
         return back()->with('success', "Customer {$data['customer']['name']} saved.");
@@ -196,8 +207,41 @@ final class CustomerController extends Controller
         }
         $customer['country'] = strtoupper((string) $customer['country']);
         $customer['is_active'] = (bool) $data['is_active'];
+        // account owner: only the sales manager (others keep it as it is)
+        if ($request->user()->can('sales.crm.manage') && $request->has('owner_id')) {
+            $o = $request->validate(['owner_id' => ['nullable', 'integer', Rule::exists('users', 'id')]]);
+            $customer['owner_id'] = $o['owner_id'] ?? null;
+        }
 
         return ['customer' => $customer, 'addresses' => array_values($data['addresses'] ?? []), 'contacts' => array_values($data['contacts'] ?? [])];
+    }
+
+    /**
+     * Corrected customer data shows everywhere: the leads of the customer get the changed company data,
+     * draft quotations / PI the changed billing data. Sent documents keep what was sent.
+     */
+    private static function propagate(object $old, array $new, int $userId): void
+    {
+        $changed = fn (string $k) => array_key_exists($k, $new) && (string) ($old->{$k} ?? '') !== (string) ($new[$k] ?? '');
+        $lead = [];
+        foreach (['name' => 'company_name', 'address' => 'address', 'postal_code' => 'postal_code', 'city' => 'city', 'state' => 'state', 'country' => 'country', 'website' => 'website'] as $c => $l) {
+            if ($changed($c)) {
+                $lead[$l] = $new[$c];
+            }
+        }
+        if ($lead !== []) {
+            DB::table('crm_leads')->where('customer_id', $old->id)->update($lead + ['updated_at' => now()]);
+        }
+        $bill = [];
+        foreach (['name' => 'bill_name', 'address' => 'bill_address', 'city' => 'bill_city', 'state' => 'bill_state', 'postal_code' => 'bill_postal_code',
+            'country' => 'bill_country', 'gstin' => 'bill_gstin'] as $c => $q) {
+            if ($changed($c)) {
+                $bill[$q] = $new[$c];
+            }
+        }
+        if ($bill !== [] && DB::selectOne("SELECT to_regclass('sal_quotations') IS NOT NULL AS ok")->ok) {
+            DB::table('sal_quotations')->where('customer_id', $old->id)->where('status', 'draft')->update($bill + ['updated_at' => now()]);
+        }
     }
 
     /** Addresses keep their id (sales orders point to them); contacts are replaced. */

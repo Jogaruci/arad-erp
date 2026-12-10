@@ -3,6 +3,7 @@ import DecimalInput from '@/components/erp/DecimalInput.vue';
 import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import InputError from '@/components/InputError.vue';
+import Attachments from '@/components/production/Attachments.vue';
 import WoPlanner from '@/components/production/WoPlanner.vue';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ interface Row {
     due_date: string | null;
     priority: number;
     production_note: string | null;
+    files: { uuid: string; name: string; mime: string; size: number; added: string; late: boolean; by: string | null }[];
     sent_at: string | null;
     approved_at: string | null;
     approved_by: string | null;
@@ -151,6 +153,9 @@ const statusClass: Record<string, string> = {
                                     {{ r.bom_revision ? `BOM rev ${r.bom_revision} has no parts yet` : 'no BOM yet' }}
                                 </div>
                                 <p v-if="r.production_note" class="mt-1 whitespace-pre-line rounded bg-muted/60 px-2 py-1 text-xs">{{ r.production_note }}</p>
+                                <div v-if="r.files.length" class="mt-1 max-w-md">
+                                    <Attachments title="Files from Sales" :files="r.files" :file-url="(f: string) => route('sales.orders.files.show', f)" late-label="added later" />
+                                </div>
                             </td>
                             <td class="px-3 py-1.5">{{ r.customer }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.quantity }} <span class="text-xs text-muted-foreground">{{ r.unit_code }}</span></td>

@@ -235,6 +235,8 @@ final class WorkOrderController extends Controller
             'bomInstructions' => $bom->instructions,
             'bomFiles' => Attachments::list('prd_bom_files', 'bom_id', (int) $bom->id),
             'files' => Attachments::list('prd_wo_files', 'wo_id', (int) $wo->id),
+            // files that Sales attached to the sales order(s) of this work order (also later, during production)
+            'soFiles' => $this->salesOrderFiles((int) $wo->id),
             'events' => DB::table('prd_wo_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->leftJoin('prd_stages as s', 's.id', '=', 'e.stage_id')
                 ->where('e.wo_id', $wo->id)->orderByDesc('e.id')
                 ->get(['e.event', 'e.quantity', 'e.note', 'e.created_at', 'u.name as user', 's.name as stage'])
@@ -517,6 +519,18 @@ final class WorkOrderController extends Controller
             ->where('file_id', DB::table('files')->where('uuid', $file)->value('id'))->delete());
 
         return back()->with('success', 'File removed.');
+    }
+
+    /** @return list<array{order: string, files: list<array<string, mixed>>}> */
+    private function salesOrderFiles(int $woId): array
+    {
+        if (! class_exists(\Modules\Sales\Services\OrderFiles::class)) {
+            return [];
+        }
+        $orders = DB::table('sal_orders')->where('work_order_id', $woId)->orderBy('id')->get(['id', 'number']);
+        $files = \Modules\Sales\Services\OrderFiles::list($orders->pluck('id')->map(fn ($v) => (int) $v)->all());
+
+        return $orders->map(fn ($o) => ['order' => $o->number, 'files' => $files[(int) $o->id] ?? []])->filter(fn ($o) => $o['files'] !== [])->values()->all();
     }
 
     /** Attachments of BOMs and work orders (only files linked to one of them). */
