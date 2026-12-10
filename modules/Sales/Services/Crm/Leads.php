@@ -310,46 +310,93 @@ final class Leads
         }
     }
 
-    /** Timer over: tell the owner once (or the managers if nobody owns it); long over: tell the managers. */
+    /**
+     * Timer over: tell the owner once (or the managers if nobody owns it); long over: tell the managers.
+     * Settings: notify (master switch), remind_mode off | summary | each, remind_every_hours, escalate_mail.
+     * When e-mails are switched off the leads are still marked as reminded, so nothing piles up for later.
+     */
     public static function remind(): void
     {
         $s = CrmSettings::get();
+        $mode = $s['notify'] ? $s['remind_mode'] : 'off';
+        $escalate = $s['notify'] && $s['escalate_mail'];
+        // summary: at most every N hours (the leads wait unmarked until the next summary)
+        if ($mode === 'summary') {
+            $last = Settings::get('sales', 'crm_remind_last');
+            if ($last && strtotime((string) $last) > time() - (int) round($s['remind_every_hours'] * 3600)) {
+                return;
+            }
+        }
         $managers = null;
         $rows = DB::table('crm_leads as l')->leftJoin('users as u', 'u.id', '=', 'l.owner_id')
             ->whereIn('l.status', ['open', 'pending'])
             ->whereRaw(self::DUE_SQL . ' <= now()')
             ->where(fn ($w) => $w->whereNull('l.reminded_at')->orWhereRaw('l.reminded_at < ' . self::DUE_SQL)
                 ->orWhere(fn ($x) => $x->whereNull('l.escalated_at')->whereRaw(self::DUE_SQL . ' <= now() - make_interval(mins => ?)', [(int) round($s['escalate_hours'] * 60)])))
-            ->limit(200)
+            ->orderByRaw(self::DUE_SQL)
+            ->limit(500)
             ->get(['l.id', 'l.uuid', 'l.number', 'l.title', 'l.company_name', 'l.owner_id', 'l.reminded_at', 'l.escalated_at', 'l.next_action_note',
                 'u.name as owner', 'u.email as owner_email', DB::raw(self::DUE_SQL . ' AS due_at'),
                 DB::raw('(' . self::DUE_SQL . ' <= now() - make_interval(mins => ' . (int) round($s['escalate_hours'] * 60) . ')) AS long_over')]);
+        if ($rows->isEmpty()) {
+            return;
+        }
 
+        $box = [];   // summary: e-mail address => ['reminders' => [...], 'escalations' => [...]]
         foreach ($rows as $r) {
             $link = route('sales.crm.show', $r->uuid);
             $what = "{$r->number} – {$r->title}" . ($r->company_name ? " ({$r->company_name})" : '');
             $dueLocal = (new DateTimeImmutable((string) $r->due_at))->setTimezone(new DateTimeZone($s['timezone']))->format('d.m.Y H:i');
             $update = [];
             if ($r->reminded_at === null || strtotime((string) $r->reminded_at) < strtotime((string) $r->due_at)) {
-                $managers ??= self::managers();
-                $to = $r->owner_email ? [$r->owner_email] : array_map(fn ($m) => $m->email, $managers);
-                self::mail($to, "Lead overdue: {$r->number}", "The timer of this lead ran out at {$dueLocal}:\n\n  {$what}\n"
-                    . ($r->next_action_note ? "  Next step: {$r->next_action_note}\n" : '')
-                    . ($r->owner ? '' : "  Nobody owns it yet – assign it to a salesperson.\n")
-                    . "\nOpen it: {$link}\n\nLog what you did and set the next step.");
+                if ($mode !== 'off') {
+                    $managers ??= self::managers();
+                    $to = $r->owner_email ? [$r->owner_email] : array_map(fn ($m) => $m->email, $managers);
+                    if ($mode === 'each') {
+                        self::mail($to, "Lead overdue: {$r->number}", "The timer of this lead ran out at {$dueLocal}:\n\n  {$what}\n"
+                            . ($r->next_action_note ? "  Next step: {$r->next_action_note}\n" : '')
+                            . ($r->owner ? '' : "  Nobody owns it yet – assign it to a salesperson.\n")
+                            . "\nOpen it: {$link}\n\nLog what you did and set the next step.");
+                    } else {
+                        foreach ($to as $e) {
+                            $box[$e]['reminders'][] = "{$dueLocal}  {$what}" . ($r->owner ? '' : '  [nobody owns it]')
+                                . ($r->next_action_note ? "\n        Next step: {$r->next_action_note}" : '') . "\n        {$link}";
+                        }
+                    }
+                }
                 $update['reminded_at'] = now();
             }
-            if ($r->long_over && $r->escalated_at === null && $r->owner_id !== null) {
-                $managers ??= self::managers();
-                self::mail(array_map(fn ($m) => $m->email, $managers), "Lead not handled: {$r->number} ({$r->owner})",
-                    "{$r->owner} has not handled this lead – its timer ran out at {$dueLocal}:\n\n  {$what}\n\nOpen it: {$link}");
-                $update['escalated_at'] = now();
-            } elseif ($r->long_over && $r->escalated_at === null) {
+            if ($r->long_over && $r->escalated_at === null) {
+                if ($escalate && $r->owner_id !== null) {
+                    $managers ??= self::managers();
+                    if ($mode === 'each') {
+                        self::mail(array_map(fn ($m) => $m->email, $managers), "Lead not handled: {$r->number} ({$r->owner})",
+                            "{$r->owner} has not handled this lead – its timer ran out at {$dueLocal}:\n\n  {$what}\n\nOpen it: {$link}");
+                    } else {
+                        foreach ($managers as $m) {
+                            $box[$m->email]['escalations'][] = "{$dueLocal}  {$what} – {$r->owner}\n        {$link}";
+                        }
+                    }
+                }
                 $update['escalated_at'] = now();
             }
             if ($update) {
                 DB::table('crm_leads')->where('id', $r->id)->update($update);
             }
+        }
+
+        // summary: one e-mail per person with everything
+        foreach ($box as $email => $b) {
+            $rem = $b['reminders'] ?? [];
+            $esc = $b['escalations'] ?? [];
+            $n = count($rem) + count($esc);
+            self::mail([$email], "CRM: {$n} lead(s) need attention",
+                ($rem ? "Leads whose timer ran out (" . count($rem) . "):\n\n" . implode("\n", $rem) . "\n\n" : '')
+                . ($esc ? "Not handled for long – owner did not react (" . count($esc) . "):\n\n" . implode("\n", $esc) . "\n\n" : '')
+                . 'All leads: ' . route('sales.crm.index') . "\n\nNext summary in " . rtrim(rtrim(number_format($s['remind_every_hours'], 2, '.', ''), '0'), '.') . ' h at the earliest.');
+        }
+        if ($mode === 'summary') {
+            Settings::put('sales', 'crm_remind_last', gmdate('c'));
         }
     }
 
@@ -357,7 +404,7 @@ final class Leads
     public static function digestIfDue(): void
     {
         $s = CrmSettings::get();
-        if (! $s['digest']) {
+        if (! $s['digest'] || ! $s['notify']) {
             return;
         }
         $clock = new WorkClock($s);
@@ -393,10 +440,11 @@ final class Leads
     {
         $l = DB::table('crm_leads as l')->leftJoin('users as u', 'u.id', '=', 'l.owner_id')->where('l.id', $leadId)
             ->first(['l.uuid', 'l.number', 'l.title', 'l.company_name', 'l.contact_name', 'l.email', 'l.phone', 'l.description', 'l.first_response_due', 'u.email as owner_email']);
-        if ($l === null) {
+        $s = CrmSettings::get();
+        if ($l === null || ! $s['notify'] || ! $s['notify_new']) {
             return;
         }
-        $tz = new DateTimeZone(CrmSettings::get()['timezone']);
+        $tz = new DateTimeZone($s['timezone']);
         $to = $l->owner_email ? [$l->owner_email] : array_map(fn ($m) => $m->email, self::managers());
         self::mail($to, "New enquiry {$l->number}: {$l->title}", "New enquiry from the website:\n\n"
             . "  {$l->number} – {$l->title}\n"

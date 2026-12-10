@@ -64,6 +64,11 @@ const props = defineProps<{
         timezone: string;
         use_holidays: boolean;
         digest: boolean;
+        notify: boolean;
+        remind_mode: 'off' | 'summary' | 'each';
+        remind_every_hours: number;
+        escalate_mail: boolean;
+        notify_new: boolean;
         share_days: number;
         web_source_id: number | null;
         web_owner_id: number | null;
@@ -154,7 +159,33 @@ const host = window.location.origin;
                     </div>
                     <InputError :message="options.errors.work_end" />
                     <label class="flex items-center gap-2 text-sm"><input v-model="options.use_holidays" type="checkbox" class="size-4" /> Holidays from HR are not working days</label>
-                    <label class="flex items-center gap-2 text-sm"><input v-model="options.digest" type="checkbox" class="size-4" /> Morning e-mail to each salesperson: leads due today and overdue</label>
+                    <div class="space-y-2 rounded-lg border p-3">
+                        <h4 class="text-sm font-semibold">Automatic e-mails</h4>
+                        <label class="flex items-center gap-2 text-sm font-medium">
+                            <input v-model="options.notify" type="checkbox" class="size-4" /> Send automatic CRM e-mails
+                        </label>
+                        <p v-if="!options.notify" class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                            Switched off: no reminders, escalations, morning e-mails or new-enquiry e-mails (e.g. while testing). Timers still work on screen; overdue
+                            leads are not e-mailed later when this is switched on again.
+                        </p>
+                        <fieldset :disabled="!options.notify" class="space-y-2 pl-6 disabled:opacity-50">
+                            <label class="grid gap-1 text-sm sm:w-2/3">
+                                When the timer of a lead runs out
+                                <select v-model="options.remind_mode" :class="selectClass">
+                                    <option value="summary">One summary e-mail per person (all overdue leads together)</option>
+                                    <option value="each">One e-mail for every lead</option>
+                                    <option value="off">No e-mail (only on screen)</option>
+                                </select>
+                            </label>
+                            <label v-if="options.remind_mode === 'summary'" class="grid gap-1 text-sm sm:w-1/3">
+                                Summary at most every (hours)
+                                <input v-model="options.remind_every_hours" type="number" min="0.25" max="168" step="0.25" :class="fieldClass" />
+                            </label>
+                            <label class="flex items-center gap-2 text-sm"><input v-model="options.escalate_mail" type="checkbox" class="size-4" /> Tell the sales managers about leads not handled for long</label>
+                            <label class="flex items-center gap-2 text-sm"><input v-model="options.digest" type="checkbox" class="size-4" /> Morning e-mail to each salesperson: leads due today and overdue</label>
+                            <label class="flex items-center gap-2 text-sm"><input v-model="options.notify_new" type="checkbox" class="size-4" /> E-mail about a new enquiry from the website</label>
+                        </fieldset>
+                    </div>
                     <label class="grid gap-1 text-sm sm:w-1/2">
                         Links with documents for customers are valid (days)
                         <input v-model="options.share_days" type="number" min="1" max="365" :class="fieldClass" />

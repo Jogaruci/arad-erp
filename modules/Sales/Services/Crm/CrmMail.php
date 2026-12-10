@@ -362,7 +362,7 @@ final class CrmMail
         DB::table('crm_emails')->where('id', $emailId)->update(['activity_id' => $activity, 'status' => 'filed']);
         DB::table('crm_leads')->where('id', $m->lead_id)->update(['updated_at' => now()]);
 
-        if ($m->direction === 'in' && CrmSettings::get()['mail_notify_owner']) {
+        if ($m->direction === 'in' && CrmSettings::get()['mail_notify_owner'] && CrmSettings::get()['notify']) {
             $box = $m->mailbox_id ? DB::table('crm_mailboxes')->where('id', $m->mailbox_id)->first(['kind']) : null;
             if ($box && $box->kind === 'shared') {
                 $l = DB::table('crm_leads as l')->leftJoin('users as u', 'u.id', '=', 'l.owner_id')->where('l.id', $m->lead_id)->first(['l.uuid', 'l.number', 'l.title', 'u.email']);

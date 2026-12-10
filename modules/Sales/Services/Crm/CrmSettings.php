@@ -20,6 +20,11 @@ final class CrmSettings
         'timezone' => 'Asia/Kolkata',
         'use_holidays' => true,           // holidays of HR are not working days
         'digest' => true,                 // morning e-mail "my leads today" to each salesperson
+        'notify' => true,                 // MASTER switch: automatic CRM e-mails (reminders, escalations, digest, new enquiries, customer wrote)
+        'remind_mode' => 'summary',       // timer over: off | summary (one e-mail per person, at most every remind_every_hours) | each (one e-mail per lead)
+        'remind_every_hours' => 4.0,      // summary: at most so often
+        'escalate_mail' => true,          // long overdue → e-mail to the sales managers
+        'notify_new' => true,             // new enquiry from the website → e-mail to the owner / managers
         'share_days' => 30,               // links with documents for customers are valid for so many days
         'web_source_id' => null,          // website form: source of the lead
         'web_owner_id' => null,           // website form: owner (empty = Unassigned, the sales manager assigns)
@@ -33,6 +38,8 @@ final class CrmSettings
 
     public const MAIL_MODES = ['off', 'shared', 'personal'];
 
+    public const REMIND_MODES = ['off', 'summary', 'each'];
+
     public const WEB_TARGETS = ['title', 'contact_name', 'company_name', 'email', 'phone', 'whatsapp', 'country', 'state', 'city',
         'website', 'industry', 'contact_role', 'description', 'campaign', 'source', 'ignore'];
 
@@ -45,6 +52,10 @@ final class CrmSettings
             $s[$k] = (float) $s[$k];
         }
         $s['share_days'] = max(1, (int) $s['share_days']);
+        $s['remind_every_hours'] = max(0.25, min(168, (float) $s['remind_every_hours']));
+        if (! in_array($s['remind_mode'], self::REMIND_MODES, true)) {
+            $s['remind_mode'] = 'summary';
+        }
         $s['mail_sync_days'] = max(1, min(90, (int) $s['mail_sync_days']));
         if (! in_array($s['mail_mode'], self::MAIL_MODES, true)) {
             $s['mail_mode'] = 'off';
