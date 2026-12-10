@@ -9,6 +9,7 @@ use Modules\Sales\Http\Controllers\CustomerReturnController;
 use Modules\Sales\Http\Controllers\DeliveryController;
 use Modules\Sales\Http\Controllers\DocumentController;
 use Modules\Sales\Http\Controllers\LeadController;
+use Modules\Sales\Http\Controllers\CrmReportController;
 use Modules\Sales\Http\Controllers\LeadImportController;
 use Modules\Sales\Http\Controllers\LeadMailController;
 use Modules\Sales\Http\Controllers\OrderController;
@@ -79,6 +80,10 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('documents/zip', [DocumentController::class, 'zip'])->name('documents.zip');
         Route::post('documents/share', [DocumentController::class, 'share'])->name('documents.share');
         Route::get('documents/{uuid}/file', [DocumentController::class, 'file'])->name('documents.file')->whereUuid('uuid');
+
+        // reports
+        Route::get('reports', [CrmReportController::class, 'index'])->name('reports');
+        Route::get('reports/export', [CrmReportController::class, 'export'])->name('reports.export');
 
         // import from a file (trade fair lists)
         Route::get('import', [LeadImportController::class, 'page'])->name('import');
