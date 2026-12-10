@@ -57,6 +57,72 @@ final class CustomerController extends Controller
         ]);
     }
 
+    /** Customer 360°: data, contacts, leads, quotations / PI, sales orders, deliveries, returns, e-mails. */
+    public function show(Request $request, int $customer): Response
+    {
+        $c = DB::table('sal_customers as c')->leftJoin('sal_customer_categories as cc', 'cc.id', '=', 'c.category_id')->where('c.id', $customer)
+            ->first(['c.*', 'cc.name as category', 'cc.price_percent']);
+        abort_if($c === null, 404);
+        $user = $request->user();
+        $tz = new \DateTimeZone(\Modules\Sales\Services\Crm\CrmSettings::get()['timezone']);
+        $local = fn ($t, $f = 'd.m.Y') => $t ? (new \DateTimeImmutable((string) $t))->setTimezone($tz)->format($f) : null;
+        $money = fn ($v, $cur) => \Modules\Sales\Services\Quotes::money((float) $v, (string) $cur);
+        $crm = $user->can('sales.crm.use');
+
+        $leads = $crm ? \Modules\Sales\Services\Crm\Leads::scope(DB::table('crm_leads as l'), $user)
+            ->join('crm_stages as st', 'st.id', '=', 'l.stage_id')->leftJoin('users as u', 'u.id', '=', 'l.owner_id')
+            ->where('l.customer_id', $c->id)->orderByRaw("l.status IN ('open', 'pending') DESC")->orderByDesc('l.id')->limit(200)
+            ->get(['l.uuid', 'l.number', 'l.title', 'l.status', 'l.estimated_value', 'l.currency_code', 'l.created_at', 'l.closed_at', 'st.name as stage', 'st.color', 'u.name as owner'])
+            ->map(fn ($r) => tap($r, function ($x) use ($local, $money): void {
+                $x->created = $local($x->created_at);
+                $x->value = $x->estimated_value !== null ? $money($x->estimated_value, $x->currency_code) . ' ' . $x->currency_code : null;
+            })) : collect();
+        $quotes = $crm ? \Modules\Sales\Services\Quotes::scope(DB::table('sal_quotations as q'), $user)->where('q.customer_id', $c->id)->orderByDesc('q.id')->limit(200)
+            ->get(['q.uuid', 'q.kind', 'q.number', 'q.revision', 'q.status', 'q.quote_date', 'q.total', 'q.currency_code'])
+            ->map(fn ($r) => tap($r, function ($x) use ($money): void {
+                $x->label = \Modules\Sales\Services\Quotes::label($x);
+                $x->amount = $money($x->total, $x->currency_code) . ' ' . $x->currency_code;
+            })) : collect();
+        $orders = DB::table('sal_orders as o')->join('inv_items as i', 'i.id', '=', 'o.item_id')->where('o.customer_id', $c->id)->orderByDesc('o.id')->limit(300)
+            ->get(['o.uuid', 'o.number', 'o.status', 'o.quantity', 'o.unit_price', 'o.currency_code', 'o.due_date', 'o.customer_ref', 'o.created_at', 'i.name', 'i.part_number',
+                DB::raw("(SELECT COALESCE(sum(dl.quantity), 0) FROM sal_delivery_lines dl JOIN sal_deliveries d ON d.id = dl.delivery_id WHERE dl.order_id = o.id AND d.status = 'shipped') AS shipped")])
+            ->map(fn ($r) => tap($r, function ($x) use ($money): void {
+                $x->qty = rtrim(rtrim((string) $x->quantity, '0'), '.');
+                $x->shipped = rtrim(rtrim((string) $x->shipped, '0'), '.');
+                $x->value = $x->unit_price !== null ? $money((float) $x->unit_price * (float) $x->quantity, $x->currency_code) . ' ' . $x->currency_code : null;
+            }));
+        $deliveries = DB::table('sal_deliveries')->where('customer_id', $c->id)->orderByDesc('id')->limit(200)
+            ->get(['uuid', 'number', 'status', 'delivery_date', 'shipped_at', DB::raw('(SELECT count(*) FROM sal_delivery_lines dl WHERE dl.delivery_id = sal_deliveries.id) AS lines')]);
+        $returns = DB::table('sal_returns')->where('customer_id', $c->id)->orderByDesc('id')->limit(200)
+            ->get(['uuid', 'number', 'status', 'created_at', DB::raw('(SELECT count(*) FROM sal_return_lines rl WHERE rl.return_id = sal_returns.id) AS lines')])
+            ->map(fn ($r) => tap($r, fn ($x) => $x->created = $local($x->created_at)));
+        $emails = $crm ? DB::table('crm_emails as m')->join('crm_leads as l', 'l.id', '=', 'm.lead_id')->where('l.customer_id', $c->id)
+            ->whereIn('m.lead_id', \Modules\Sales\Services\Crm\Leads::scope(DB::table('crm_leads as l'), $user)->select('l.id'))
+            ->orderByDesc('m.mail_at')->limit(15)->get(['m.direction', 'm.subject', 'm.from_address', 'm.mail_at', 'l.uuid as lead_uuid', 'l.number'])
+            ->map(fn ($r) => tap($r, fn ($x) => $x->when = $local($x->mail_at, 'd.m.Y H:i'))) : collect();
+
+        // totals of sales orders per currency (this financial year: from 1 April)
+        $fyStart = date('n') >= 4 ? date('Y-04-01') : (date('Y') - 1) . '-04-01';
+        $totals = DB::table('sal_orders')->where('customer_id', $c->id)->whereNotIn('status', ['cancelled'])->where('created_at', '>=', $fyStart)
+            ->groupBy('currency_code')->selectRaw('currency_code, count(*) AS n, COALESCE(sum(quantity * COALESCE(unit_price, 0)), 0) AS value')->get()
+            ->map(fn ($r) => ['currency' => $r->currency_code, 'orders' => (int) $r->n, 'value' => $money($r->value, $r->currency_code)]);
+
+        return Inertia::render('sales/CustomerShow', [
+            'customer' => array_diff_key((array) $c, ['version' => 1]) + ['created' => $local($c->created_at)],
+            'contacts' => DB::table('sal_customer_contacts')->where('customer_id', $c->id)->orderByDesc('is_primary')->orderBy('sort')->get(['name', 'role', 'email', 'phone', 'is_primary']),
+            'addresses' => DB::table('sal_customer_addresses')->where('customer_id', $c->id)->orderByDesc('is_default')->orderBy('sort')->get(),
+            'leads' => $leads,
+            'quotes' => $quotes,
+            'orders' => $orders,
+            'deliveries' => $deliveries,
+            'returns' => $returns,
+            'emails' => $emails,
+            'totals' => $totals,
+            'fyStart' => date('d.m.Y', strtotime($fyStart)),
+            'can' => ['crm' => $crm, 'edit' => $user->can('sales.customer.manage')],
+        ]);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request, null);

@@ -7,8 +7,8 @@ import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SalesTabs from '@/layouts/sales/SalesTabs.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
-import { Plus, Search, Star, X } from 'lucide-vue-next';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Eye, Plus, Search, Star, X } from 'lucide-vue-next';
 import { reactive, ref, watch } from 'vue';
 
 interface Contact {
@@ -179,7 +179,10 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                 :class="['cursor-pointer border-b hover:bg-muted/40', v.id === selectedId ? '!bg-accent' : '', v.is_active ? '' : 'text-muted-foreground']"
                                 @click="edit(v)"
                             >
-                                <td class="px-3 py-1.5 font-medium">{{ v.name }} <span class="text-xs font-normal text-muted-foreground">{{ v.code }}</span></td>
+                                <td class="px-3 py-1.5 font-medium">
+                                    <Link :href="route('sales.customers.show', v.id)" class="mr-1 inline-flex align-middle text-muted-foreground hover:text-primary" title="Overview (360°)" @click.stop><Eye class="size-4" /></Link>
+                                    {{ v.name }} <span class="text-xs font-normal text-muted-foreground">{{ v.code }}</span>
+                                </td>
                                 <td class="px-3 py-1.5">{{ v.category }}</td>
                                 <td class="px-3 py-1.5">{{ v.city }}<span v-if="v.state">, {{ v.state }}</span> <span class="text-xs text-muted-foreground">{{ v.country }}</span></td>
                                 <td class="px-3 py-1.5 text-xs">

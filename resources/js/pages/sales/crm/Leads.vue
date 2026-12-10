@@ -12,7 +12,7 @@ import SalesTabs from '@/layouts/sales/SalesTabs.vue';
 import { getJson } from '@/lib/api';
 import { inputDate, money, PRIORITY_CLASS, stageColor, STATUS_CLASS, type LeadItem, type Option, type Stage, type Timer } from '@/lib/crm';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { AlarmClock, AlertTriangle, Columns3, Inbox, List, Mail, MailWarning, Plus, Search, Settings, UserCheck, Users } from 'lucide-vue-next';
+import { AlarmClock, AlertTriangle, Columns3, FileUp, Inbox, List, Mail, MailWarning, Plus, Search, Settings, UserCheck, Users } from 'lucide-vue-next';
 import { computed, reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -245,6 +245,7 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                     <Link v-if="can('sales.settings.manage')" :href="route('sales.settings.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
                         <Settings class="size-4" /> Settings
                     </Link>
+                    <Link :href="route('sales.crm.import')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><FileUp class="size-4" /> Import</Link>
                     <Button @click="openNew"><Plus /> New lead</Button>
                 </div>
             </div>

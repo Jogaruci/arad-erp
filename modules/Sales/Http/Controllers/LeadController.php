@@ -78,7 +78,7 @@ final class LeadController extends Controller
             $query->where(fn ($w) => $w->whereRaw('lower(l.number) LIKE ?', [$like])->orWhereRaw('lower(l.title) LIKE ?', [$like])
                 ->orWhereRaw('lower(COALESCE(c.name, l.company_name, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(l.contact_name, \'\')) LIKE ?', [$like])
                 ->orWhereRaw('lower(COALESCE(l.email, \'\')) LIKE ?', [$like])->orWhereRaw("COALESCE(l.phone, '') LIKE ?", [$like])
-                ->orWhereRaw('lower(COALESCE(l.city, \'\')) LIKE ?', [$like]));
+                ->orWhereRaw('lower(COALESCE(l.city, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(l.campaign, \'\')) LIKE ?', [$like]));
         }
 
         \Modules\Sales\Services\Crm\CrmMail::checkSoon();

@@ -625,7 +625,8 @@ const shownActivities = computed(() =>
                     <section class="space-y-2 rounded-xl border p-4">
                         <h3 class="font-semibold">Customer and sales orders</h3>
                         <div v-if="lead.customer_id" class="text-sm">
-                            Customer: <b>{{ lead.customer }}</b>
+                            Customer: <Link :href="route('sales.customers.show', lead.customer_id)" class="font-semibold text-primary hover:underline">{{ lead.customer }}</Link>
+                            <span class="text-xs text-muted-foreground"> – all leads, quotations, orders and deliveries</span>
                         </div>
                         <div v-else class="space-y-2 text-sm">
                             <p class="text-muted-foreground">Not a customer yet. Choose an existing customer in Details, or create one from this lead (needed for a sales order).</p>

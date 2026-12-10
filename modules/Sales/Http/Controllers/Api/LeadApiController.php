@@ -20,7 +20,7 @@ use Modules\Sales\Services\Crm\Leads;
  */
 final class LeadApiController extends Controller
 {
-    private const AUTO = [
+    public const AUTO = [
         'contact_name' => ['name', 'full_name', 'your_name', 'contact_name', 'contact_person', 'person', 'customer_name'],
         'first_name' => ['first_name', 'firstname', 'given_name'],
         'last_name' => ['last_name', 'lastname', 'surname', 'family_name'],
@@ -45,7 +45,7 @@ final class LeadApiController extends Controller
         'langcode', 'webform_id', 'entity_type', 'entity_id', 'locked', 'sticky', 'notes', 'captcha_sid', 'captcha_token', 'captcha_response',
         'g_recaptcha_response', 'honeypot', 'url', 'op', 'form_build_id', 'form_id', 'form_token', 'actions', 'submit', 'antibot_key', 'timestamp'];
 
-    private const COUNTRIES = ['india' => 'IN', 'united states' => 'US', 'usa' => 'US', 'united states of america' => 'US', 'united kingdom' => 'GB', 'uk' => 'GB',
+    public const COUNTRIES = ['india' => 'IN', 'united states' => 'US', 'usa' => 'US', 'united states of america' => 'US', 'united kingdom' => 'GB', 'uk' => 'GB',
         'england' => 'GB', 'united arab emirates' => 'AE', 'uae' => 'AE', 'germany' => 'DE', 'poland' => 'PL', 'singapore' => 'SG', 'bangladesh' => 'BD',
         'nepal' => 'NP', 'sri lanka' => 'LK', 'saudi arabia' => 'SA', 'qatar' => 'QA', 'oman' => 'OM', 'kuwait' => 'KW', 'bahrain' => 'BH',
         'australia' => 'AU', 'canada' => 'CA', 'france' => 'FR', 'italy' => 'IT', 'spain' => 'ES', 'netherlands' => 'NL', 'japan' => 'JP', 'china' => 'CN',

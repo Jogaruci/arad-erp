@@ -9,6 +9,7 @@ use Modules\Sales\Http\Controllers\CustomerReturnController;
 use Modules\Sales\Http\Controllers\DeliveryController;
 use Modules\Sales\Http\Controllers\DocumentController;
 use Modules\Sales\Http\Controllers\LeadController;
+use Modules\Sales\Http\Controllers\LeadImportController;
 use Modules\Sales\Http\Controllers\LeadMailController;
 use Modules\Sales\Http\Controllers\OrderController;
 use Modules\Sales\Http\Controllers\PriceController;
@@ -19,6 +20,7 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('/', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/{uuid}', [OrderController::class, 'show'])->name('orders.show')->whereUuid('uuid');
         Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
+        Route::get('customers/{customer}/overview', [CustomerController::class, 'show'])->name('customers.show')->whereNumber('customer');
         Route::get('prices', [PriceController::class, 'index'])->name('prices.index');
         Route::get('deliveries', [DeliveryController::class, 'index'])->name('deliveries.index');
         Route::get('deliveries/{uuid}', [DeliveryController::class, 'show'])->name('deliveries.show')->whereUuid('uuid');
@@ -77,6 +79,11 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::get('documents/zip', [DocumentController::class, 'zip'])->name('documents.zip');
         Route::post('documents/share', [DocumentController::class, 'share'])->name('documents.share');
         Route::get('documents/{uuid}/file', [DocumentController::class, 'file'])->name('documents.file')->whereUuid('uuid');
+
+        // import from a file (trade fair lists)
+        Route::get('import', [LeadImportController::class, 'page'])->name('import');
+        Route::post('import/read', [LeadImportController::class, 'read'])->name('import.read');
+        Route::post('import', [LeadImportController::class, 'import'])->name('import.store');
 
         // e-mail
         Route::get('inbox', [LeadMailController::class, 'inbox'])->name('inbox');
