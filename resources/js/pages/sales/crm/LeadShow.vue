@@ -5,6 +5,7 @@ import InputError from '@/components/InputError.vue';
 import CloseLeadDialog from '@/components/sales/crm/CloseLeadDialog.vue';
 import DocumentPicker from '@/components/sales/crm/DocumentPicker.vue';
 import LeadFields from '@/components/sales/crm/LeadFields.vue';
+import MailComposer from '@/components/sales/crm/MailComposer.vue';
 import TimerBadge from '@/components/sales/crm/TimerBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -34,6 +35,8 @@ import {
     Paperclip,
     Pencil,
     Phone,
+    Reply,
+    Send,
     Plus,
     RotateCcw,
     Settings2,
@@ -103,7 +106,7 @@ interface Activity {
     direction: 'in' | 'out' | null;
     subject: string | null;
     body: string | null;
-    meta: Record<string, string>;
+    meta: Record<string, string> & { attachments?: string[] };
     when: string;
     user: string | null;
     files: { uuid: string; name: string; size: number; mime: string }[];
@@ -116,6 +119,7 @@ const props = defineProps<{
     watchers: number[];
     activities: Activity[];
     shares: { url: string; expired: boolean; expires_local: string; created_local: string; user: string | null; hits: number; last_hit_local: string | null; documents: string[] }[];
+    mail: { mode: 'off' | 'shared' | 'personal'; ready: boolean; from: string | null };
     quotes: { uuid: string; kind: string; label: string; status: string; quote_date: string; total: string; currency_code: string }[];
     orders: { uuid: string; number: string; status: string; quantity: string; unit_price: string | null; currency_code: string; customer_ref: string | null; name: string; part_number: string | null }[];
     duplicates: { uuid: string; number: string; title: string; owner: string | null; why: string }[];
@@ -373,6 +377,13 @@ function chat(body: string | null) {
 }
 
 const docsOpen = ref(false);
+const composing = ref(false);
+const replyTo = ref<string | null>(null);
+function writeMail(reply: string | null = null) {
+    replyTo.value = reply;
+    composing.value = true;
+}
+const original = ref<string | null>(null);
 const timelineFilter = ref('');
 const shownActivities = computed(() =>
     timelineFilter.value === '' ? props.activities : props.activities.filter((a) => (timelineFilter.value === 'contact' ? !['stage', 'assign', 'system'].includes(a.kind) : a.kind === timelineFilter.value)),
@@ -676,11 +687,26 @@ const shownActivities = computed(() =>
                             >
                                 <component :is="k.icon" class="size-4" /> {{ k.label }}
                             </button>
-                            <button type="button" class="ml-auto flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm hover:bg-muted" @click="docsOpen = true">
+                            <button
+                                v-if="mail.mode !== 'off'"
+                                type="button"
+                                class="ml-auto flex items-center gap-1.5 rounded-md bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20"
+                                @click="writeMail()"
+                            >
+                                <Send class="size-4" /> Write e-mail
+                            </button>
+                            <button
+                                type="button"
+                                :class="['flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm hover:bg-muted', mail.mode === 'off' ? 'ml-auto' : '']"
+                                @click="docsOpen = true"
+                            >
                                 <FileText class="size-4" /> Send documents
                             </button>
                         </div>
                         <form class="space-y-2" @submit.prevent="saveEntry">
+                            <p v-if="entry.kind === 'email' && mail.mode !== 'off'" class="text-xs text-muted-foreground">
+                                Here you paste an e-mail written elsewhere. To send one from the ERP use <b>Write e-mail</b>.
+                            </p>
                             <div v-if="['call', 'email', 'whatsapp'].includes(entry.kind)" class="flex gap-4 text-sm">
                                 <label class="flex items-center gap-1.5"><input v-model="entry.direction" type="radio" value="in" /> From the customer</label>
                                 <label class="flex items-center gap-1.5"><input v-model="entry.direction" type="radio" value="out" /> To the customer</label>
@@ -791,6 +817,17 @@ const shownActivities = computed(() =>
                                         <component :is="unfolded[a.uuid] ? ChevronUp : ChevronDown" class="size-3" /> {{ unfolded[a.uuid] ? 'Show less' : 'Show all' }}
                                     </button>
                                 </template>
+                                <div v-if="a.meta.attachments?.length" class="flex flex-wrap gap-1 text-xs text-muted-foreground">
+                                    <Paperclip class="size-3" /> {{ a.meta.attachments.join(', ') }}
+                                </div>
+                                <div v-if="a.kind === 'email' && a.meta.email" class="flex gap-3 text-xs">
+                                    <button v-if="can.edit && mail.mode !== 'off'" type="button" class="inline-flex items-center gap-1 text-primary hover:underline" @click="writeMail(a.meta.email)">
+                                        <Reply class="size-3" /> Reply
+                                    </button>
+                                    <button v-if="a.meta.html" type="button" class="inline-flex items-center gap-1 text-primary hover:underline" @click="original = a.meta.email">
+                                        <Eye class="size-3" /> Original
+                                    </button>
+                                </div>
                                 <div v-if="a.kind === 'documents' && a.meta.url" class="text-xs">
                                     <a :href="a.meta.url" target="_blank" class="text-primary hover:underline">{{ a.meta.url }}</a>
                                 </div>
@@ -814,6 +851,16 @@ const shownActivities = computed(() =>
 
         <CloseLeadDialog :mode="closing" :lead="lead" :lost-reasons="lostReasons" @close="closing = null" />
         <DocumentPicker v-model:open="docsOpen" :share-url="route('sales.crm.share', lead.uuid)" reload-after-share />
+        <MailComposer v-model:open="composing" :lead-uuid="lead.uuid" :reply="replyTo" />
+        <Dialog :open="!!original" @update:open="(v: boolean) => !v && (original = null)">
+            <DialogContent class="h-[85vh] grid-rows-[auto_1fr] sm:max-w-4xl">
+                <DialogHeader>
+                    <DialogTitle>Original e-mail</DialogTitle>
+                    <DialogDescription>Pictures from the internet are not loaded.</DialogDescription>
+                </DialogHeader>
+                <iframe v-if="original" :src="route('sales.crm.emails.html', original)" sandbox="allow-popups allow-popups-to-escape-sandbox" class="h-full w-full rounded border bg-white"></iframe>
+            </DialogContent>
+        </Dialog>
 
         <Dialog :open="reopening" @update:open="(v: boolean) => (reopening = v)">
             <DialogContent class="sm:max-w-md">

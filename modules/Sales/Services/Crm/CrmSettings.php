@@ -24,7 +24,14 @@ final class CrmSettings
         'web_source_id' => null,          // website form: source of the lead
         'web_owner_id' => null,           // website form: owner (empty = Unassigned, the sales manager assigns)
         'web_map' => '',                  // website form: own field names, one per line "drupal_field = lead_field"
+        'mail_mode' => 'off',             // e-mail from CRM: off | shared (one sales mailbox) | personal (each salesperson's mailbox)
+        'mail_fallback' => true,          // personal: a salesperson without a mailbox sends from the shared one
+        'mail_subject_number' => true,    // [LD/26-27/0001] in the subject of e-mails sent from a lead
+        'mail_notify_owner' => true,      // shared: tell the owner when the customer writes
+        'mail_sync_days' => 7,            // first reading of a mailbox: messages of the last days
     ];
+
+    public const MAIL_MODES = ['off', 'shared', 'personal'];
 
     public const WEB_TARGETS = ['title', 'contact_name', 'company_name', 'email', 'phone', 'whatsapp', 'country', 'state', 'city',
         'website', 'industry', 'contact_role', 'description', 'campaign', 'source', 'ignore'];
@@ -38,6 +45,10 @@ final class CrmSettings
             $s[$k] = (float) $s[$k];
         }
         $s['share_days'] = max(1, (int) $s['share_days']);
+        $s['mail_sync_days'] = max(1, min(90, (int) $s['mail_sync_days']));
+        if (! in_array($s['mail_mode'], self::MAIL_MODES, true)) {
+            $s['mail_mode'] = 'off';
+        }
         if (! in_array($s['timezone'], timezone_identifiers_list(), true)) {
             $s['timezone'] = 'Asia/Kolkata';
         }

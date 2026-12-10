@@ -26,8 +26,12 @@ interface Doc {
     items: { uuid: string; code: string; name: string; part_number: string | null }[];
 }
 
-const props = defineProps<{ open: boolean; shareUrl: string; title?: string; reloadAfterShare?: boolean }>();
-const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
+const props = defineProps<{ open: boolean; shareUrl?: string; title?: string; reloadAfterShare?: boolean; selectOnly?: boolean }>();
+const emit = defineEmits<{ (e: 'update:open', v: boolean): void; (e: 'chosen', docs: { uuid: string; title: string }[]): void }>();
+function choose() {
+    emit('chosen', chosenDocs.value.map((d) => ({ uuid: d.uuid, title: d.title })));
+    emit('update:open', false);
+}
 
 const q = ref('');
 const category = ref('');
@@ -80,7 +84,7 @@ async function share() {
     busy.value = true;
     error.value = null;
     try {
-        result.value = await sendJson<{ url: string; expires: string }>('POST', props.shareUrl, { documents: chosen.value });
+        result.value = await sendJson<{ url: string; expires: string }>('POST', props.shareUrl ?? '', { documents: chosen.value });
         if (props.reloadAfterShare) router.reload({ only: ['activities', 'shares', 'lead'] });
     } catch (e) {
         error.value = (e as Error).message;
@@ -155,7 +159,10 @@ async function copy() {
                     <div class="text-sm text-muted-foreground">
                         {{ chosen.length }} chosen<span v-if="chosenDocs.length">: {{ chosenDocs.map((d) => d.title).join(', ') }}</span>
                     </div>
-                    <div class="flex gap-2">
+                    <div v-if="selectOnly" class="flex gap-2">
+                        <Button :disabled="!chosen.length" @click="choose">Add to the e-mail</Button>
+                    </div>
+                    <div v-else class="flex gap-2">
                         <Button variant="outline" as="a" :href="chosen.length ? zipUrl : undefined" :disabled="!chosen.length" :class="!chosen.length ? 'pointer-events-none opacity-50' : ''">
                             <Download /> Download ZIP
                         </Button>

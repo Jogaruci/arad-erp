@@ -3,9 +3,11 @@ import { fieldClass, selectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
+import MailboxForm from '@/components/sales/crm/MailboxForm.vue';
 import SettingsLayout from '@/layouts/sales/SettingsLayout.vue';
+import type { MailboxInfo } from '@/lib/crm';
 import { stageColor } from '@/lib/crm';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-vue-next';
 
 interface StageRow {
@@ -32,7 +34,11 @@ interface ReasonRow {
 }
 
 const props = defineProps<{
-    section: 'crm' | 'stages' | 'sources' | 'reasons' | 'website' | 'quotes';
+    section: 'crm' | 'stages' | 'sources' | 'reasons' | 'website' | 'quotes' | 'mail';
+    sharedBox: MailboxInfo | null;
+    personalBoxes: { name: string; email: string | null; enabled: boolean | null; checked_local: string | null; error: string | null; smtp_host: string | null; imap_host: string | null }[];
+    presets: Record<string, { label: string; smtp_host: string; imap_host: string }>;
+    unmatched: number;
     quotes: {
         home_state: string;
         tax_percent: number;
@@ -62,6 +68,11 @@ const props = defineProps<{
         web_source_id: number | null;
         web_owner_id: number | null;
         web_map: string;
+        mail_mode: 'off' | 'shared' | 'personal';
+        mail_fallback: boolean;
+        mail_subject_number: boolean;
+        mail_notify_owner: boolean;
+        mail_sync_days: number;
     };
     colors: string[];
     users: { id: number; name: string }[];
@@ -237,6 +248,92 @@ const host = window.location.origin;
                         <Button :disabled="reasons.processing" @click="saveList('reasons', reasons)">Save reasons</Button>
                     </div>
                 </section>
+
+                <!-- e-mail -->
+                <template v-if="section === 'mail'">
+                    <section class="space-y-3 rounded-xl border p-4">
+                        <h3 class="font-semibold">E-mail from CRM</h3>
+                        <label class="flex items-start gap-2 text-sm">
+                            <input v-model="options.mail_mode" type="radio" value="off" class="mt-1" />
+                            <span><b>Off</b> – e-mails are pasted into leads by hand.</span>
+                        </label>
+                        <label class="flex items-start gap-2 text-sm">
+                            <input v-model="options.mail_mode" type="radio" value="shared" class="mt-1" />
+                            <span>
+                                <b>One shared sales mailbox</b> (e.g. sales@…) – all e-mails from leads go out from it with the name of the salesperson; the answers come back to it and
+                                are filed to the leads by themselves. E-mails that belong to no lead wait in "Unmatched e-mails". Salespeople writing from their own mailbox put the
+                                shared address in BCC.
+                            </span>
+                        </label>
+                        <label class="flex items-start gap-2 text-sm">
+                            <input v-model="options.mail_mode" type="radio" value="personal" class="mt-1" />
+                            <span>
+                                <b>Each salesperson's own mailbox</b> – everybody connects the own Zoho mailbox in CRM → My e-mail. E-mails go out from it; its Inbox and Sent folder
+                                are read, but only e-mails of the salesperson's leads are taken (private e-mails never come into the ERP).
+                            </span>
+                        </label>
+                        <div v-if="options.mail_mode !== 'off'" class="space-y-1 border-t pt-3 text-sm">
+                            <label v-if="options.mail_mode === 'personal'" class="flex items-start gap-2">
+                                <input v-model="options.mail_fallback" type="checkbox" class="mt-0.5 size-4" />
+                                <span>A salesperson without an own mailbox sends from the shared mailbox (below)</span>
+                            </label>
+                            <label class="flex items-start gap-2">
+                                <input v-model="options.mail_subject_number" type="checkbox" class="mt-0.5 size-4" />
+                                <span>Put the lead number in the subject, e.g. "Quotation for controllers [LD/26-27/0042]" – answers are always found, even from another address</span>
+                            </label>
+                            <label v-if="options.mail_mode === 'shared'" class="flex items-start gap-2">
+                                <input v-model="options.mail_notify_owner" type="checkbox" class="mt-0.5 size-4" />
+                                <span>Tell the owner of the lead by e-mail when the customer writes</span>
+                            </label>
+                            <label class="flex items-center gap-2">
+                                First reading of a mailbox: e-mails of the last
+                                <input v-model="options.mail_sync_days" type="number" min="1" max="90" :class="fieldClass" class="!h-8 !w-20" /> days
+                            </label>
+                        </div>
+                        <div class="flex flex-wrap justify-end gap-2">
+                            <Button v-if="options.mail_mode !== 'off'" variant="outline" @click="router.post(route('sales.crm.mail.check'), {}, { preserveScroll: true })">Read mailboxes now</Button>
+                            <Link v-if="unmatched" :href="route('sales.crm.inbox')" class="inline-flex items-center rounded-md border px-3 text-sm hover:bg-muted">Unmatched e-mails ({{ unmatched }})</Link>
+                            <Button :disabled="options.processing" @click="saveOptions">Save</Button>
+                        </div>
+                    </section>
+
+                    <section class="space-y-3 rounded-xl border p-4">
+                        <h3 class="font-semibold">Shared sales mailbox</h3>
+                        <p class="text-xs text-muted-foreground">
+                            Needed for "one shared sales mailbox"; with "each salesperson's own mailbox" it is optional (for salespeople without an own mailbox, and for BCC). Best a
+                            separate Zoho mailbox, e.g. sales@ or crm@ your domain.
+                        </p>
+                        <MailboxForm :box="sharedBox" kind="shared" :presets="presets" :save-url="route('sales.settings.mail.shared')" />
+                    </section>
+
+                    <section v-if="options.mail_mode === 'personal'" class="space-y-2 rounded-xl border p-4">
+                        <h3 class="font-semibold">Mailboxes of the salespeople</h3>
+                        <table class="w-full text-left text-sm">
+                            <thead>
+                                <tr class="border-b text-xs uppercase text-muted-foreground">
+                                    <th class="py-1">Salesperson</th>
+                                    <th class="py-1">Mailbox</th>
+                                    <th class="py-1">Read last</th>
+                                    <th class="py-1">State</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="b in personalBoxes" :key="b.name" class="border-b">
+                                    <td class="py-1">{{ b.name }}</td>
+                                    <td class="py-1">{{ b.email ?? '—' }}</td>
+                                    <td class="py-1">{{ b.checked_local ?? '' }}</td>
+                                    <td class="py-1 text-xs">
+                                        <span v-if="!b.email" class="text-muted-foreground">not connected{{ options.mail_fallback && sharedBox ? ' – uses the shared mailbox' : '' }}</span>
+                                        <span v-else-if="b.error" class="text-destructive">{{ b.error }}</span>
+                                        <span v-else-if="!b.enabled" class="text-muted-foreground">switched off</span>
+                                        <span v-else class="text-green-700">OK</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p class="text-xs text-muted-foreground">Each salesperson connects the own mailbox in CRM → My e-mail (passwords are stored encrypted).</p>
+                    </section>
+                </template>
 
                 <!-- quotations and PI -->
                 <section v-if="section === 'quotes'" class="space-y-3 rounded-xl border p-4">

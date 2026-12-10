@@ -21,6 +21,8 @@ final class SalesServiceProvider extends ModuleServiceProvider
         // CRM timers: reminders, escalation to the sales manager, the morning list (cron: artisan schedule:run)
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
             $schedule->call(fn () => Leads::tick())->name('crm-timers')->everyFifteenMinutes()->withoutOverlapping(10);
+            // CRM e-mail: read the mailboxes (shared and / or of the salespeople)
+            $schedule->call(fn () => \Modules\Sales\Services\Crm\CrmMail::checkAll())->name('crm-mail')->everyFiveMinutes()->withoutOverlapping(15);
         });
     }
 }

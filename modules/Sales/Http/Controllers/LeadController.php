@@ -81,9 +81,11 @@ final class LeadController extends Controller
                 ->orWhereRaw('lower(COALESCE(l.city, \'\')) LIKE ?', [$like]));
         }
 
+        \Modules\Sales\Services\Crm\CrmMail::checkSoon();
         $rows = $query->orderByRaw('CASE WHEN l.status IN (\'pending\', \'open\') THEN 0 ELSE 1 END')
             ->orderByRaw(Leads::DUE_SQL . ' NULLS LAST')->orderByDesc('l.id')->limit(500)
-            ->get(self::LIST_COLUMNS)->map(fn ($r) => $this->listRow($r));
+            ->get([...self::LIST_COLUMNS, DB::raw("(SELECT count(*) FROM crm_emails em WHERE em.lead_id = l.id AND em.direction = 'in' AND em.seen_at IS NULL) AS mail_new")])
+            ->map(fn ($r) => $this->listRow($r));
 
         $countBase = fn () => Leads::scope(DB::table('crm_leads as l'), $user)->whereIn('l.status', ['pending', 'open']);
 
@@ -96,7 +98,9 @@ final class LeadController extends Controller
                 'today' => $countBase()->whereRaw(Leads::DUE_SQL . ' <= ?', [$this->endOfToday()])->count(),
                 'unassigned' => $countBase()->whereNull('l.owner_id')->where('l.status', 'open')->count(),
                 'pending' => $countBase()->where('l.status', 'pending')->count(),
+                'unmatched' => \Modules\Sales\Services\Crm\CrmMail::mode() === 'off' ? 0 : DB::table('crm_emails')->where('status', 'unmatched')->count(),
             ],
+            'mailMode' => \Modules\Sales\Services\Crm\CrmMail::mode(),
             ...$this->lists($request),
         ]);
     }
@@ -185,6 +189,11 @@ final class LeadController extends Controller
             ->where('lo.lead_id', $lead->id)->orderBy('o.id')
             ->get(['o.uuid', 'o.number', 'o.status', 'o.quantity', 'o.unit_price', 'o.currency_code', 'o.customer_ref', 'i.name', 'i.part_number']);
 
+        if ((int) $lead->owner_id === (int) $user->id || ($lead->owner_id === null && Leads::canEdit($user, $lead))) {
+            DB::table('crm_emails')->where('lead_id', $lead->id)->where('direction', 'in')->whereNull('seen_at')->update(['seen_at' => now(), 'seen_by' => $user->id]);
+        }
+        $mailBox = \Modules\Sales\Services\Crm\CrmMail::boxFor((int) $user->id);
+
         $quotes = DB::table('sal_quotations')->where('lead_id', $lead->id)->orderByDesc('id')
             ->get(['uuid', 'kind', 'number', 'revision', 'status', 'quote_date', 'total', 'currency_code'])
             ->map(function ($q) {
@@ -196,6 +205,7 @@ final class LeadController extends Controller
 
         return Inertia::render('sales/crm/LeadShow', [
             'quotes' => $quotes,
+            'mail' => ['mode' => \Modules\Sales\Services\Crm\CrmMail::mode(), 'ready' => $mailBox !== null, 'from' => $mailBox->email ?? null],
             'lead' => $row,
             'items' => DB::table('crm_lead_items as li')->leftJoin('inv_items as i', 'i.id', '=', 'li.item_id')->where('li.lead_id', $lead->id)->orderBy('li.sort')
                 ->get(['li.description', 'li.quantity', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.is_assembly'])

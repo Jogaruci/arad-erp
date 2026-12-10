@@ -117,8 +117,8 @@ final class MailSettings
         }
     }
 
-    /** @param array<string, mixed> $smtp @return array<string, mixed> */
-    private static function mailerConfig(array $smtp): array
+    /** Laravel mailer configuration of SMTP settings (also used for the CRM mailboxes). @param array<string, mixed> $smtp @return array<string, mixed> */
+    public static function mailerConfig(array $smtp): array
     {
         return [
             'transport' => 'smtp',

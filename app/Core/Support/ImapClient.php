@@ -47,6 +47,83 @@ final class ImapClient
         }
     }
 
+    /** Opens another folder read-only (e.g. "Sent"); sets uidValidity of that folder. */
+    public function open(string $folder): void
+    {
+        $this->uidValidity = 0;
+        $r = $this->command('EXAMINE ' . self::quote($folder));
+        if (preg_match('/UIDVALIDITY (\d+)/', $r['text'], $m)) {
+            $this->uidValidity = (int) $m[1];
+        }
+    }
+
+    /** Only the headers of messages (cheap; to decide whether a message is needed). @param list<int> $uids @return array<int, array<string, string>> uid => headers */
+    public function headersOf(array $uids): array
+    {
+        $out = [];
+        foreach (array_chunk($uids, 50) as $chunk) {
+            $r = $this->command('UID FETCH ' . implode(',', $chunk) . ' (UID RFC822.SIZE BODY.PEEK[HEADER])');
+            foreach ($r['literals'] as $i => $raw) {
+                $uid = $r['uids'][$i] ?? 0;
+                if ($uid > 0) {
+                    $out[$uid] = self::headers($raw);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** Sizes of messages in bytes. @param list<int> $uids @return array<int, int> */
+    public function sizes(array $uids): array
+    {
+        $out = [];
+        foreach (array_chunk($uids, 100) as $chunk) {
+            $r = $this->command('UID FETCH ' . implode(',', $chunk) . ' (UID RFC822.SIZE)');
+            preg_match_all('/UID (\d+) RFC822\.SIZE (\d+)|RFC822\.SIZE (\d+) UID (\d+)/', $r['text'], $m, PREG_SET_ORDER);
+            foreach ($m as $x) {
+                if ($x[1] !== '') {
+                    $out[(int) $x[1]] = (int) $x[2];
+                } else {
+                    $out[(int) $x[4]] = (int) $x[3];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** The whole message (RFC 822), not marked as read. */
+    public function raw(int $uid): ?string
+    {
+        $r = $this->command('UID FETCH ' . $uid . ' (UID BODY.PEEK[])');
+
+        return $r['literals'][0] ?? null;
+    }
+
+    /** Puts a message into a folder (a copy of an e-mail sent by SMTP into "Sent"). */
+    public function append(string $folder, string $raw, string $flags = '(\\Seen)'): void
+    {
+        $raw = (string) preg_replace("/\r?\n/", "\r\n", $raw);
+        $tag = 'a' . (++$this->tag);
+        fwrite($this->fp, "{$tag} APPEND " . self::quote($folder) . " {$flags} {" . strlen($raw) . "}\r\n");
+        $line = (string) fgets($this->fp, 8192);
+        if (! str_starts_with($line, '+')) {
+            throw new RuntimeException('IMAP APPEND refused: ' . trim($line));
+        }
+        fwrite($this->fp, $raw . "\r\n");
+        while (($line = fgets($this->fp, 8192)) !== false) {
+            if (str_starts_with($line, $tag . ' ')) {
+                if (! preg_match('/^' . $tag . ' OK/', $line)) {
+                    throw new RuntimeException('IMAP APPEND: ' . trim(substr($line, strlen($tag) + 1)));
+                }
+
+                return;
+            }
+        }
+        throw new RuntimeException('IMAP: the connection was closed.');
+    }
+
     public function __destruct()
     {
         if (is_resource($this->fp)) {

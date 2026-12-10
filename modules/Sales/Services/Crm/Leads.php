@@ -112,7 +112,12 @@ final class Leads
         ]);
         self::saveItems($id, $items);
         self::log($id, 'system', [
-            'subject' => $origin === 'web' ? 'Enquiry from the website form' : ($status === 'pending' ? 'Lead added – waiting for approval of the sales manager' : 'Lead added'),
+            'subject' => match (true) {
+                $origin === 'web' => 'Enquiry from the website form',
+                $origin === 'email' => 'Lead made from an e-mail',
+                $status === 'pending' => 'Lead added – waiting for approval of the sales manager',
+                default => 'Lead added',
+            },
         ], $userId);
 
         return $id;

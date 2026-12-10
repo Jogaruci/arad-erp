@@ -19,6 +19,25 @@ export interface LeadItem {
     description: string;
     quantity: string;
 }
+export interface MailboxInfo {
+    email: string;
+    display_name: string | null;
+    username: string | null;
+    password_set: boolean;
+    smtp_host: string | null;
+    smtp_port: number;
+    smtp_encryption: string;
+    imap_host: string | null;
+    imap_port: number;
+    imap_encryption: string;
+    inbox_folder: string;
+    sent_folder: string;
+    read_sent: boolean;
+    copy_to_sent: boolean;
+    enabled: boolean;
+    checked_local: string | null;
+    error: string | null;
+}
 export interface Timer {
     due_at: string | null;
     kind: 'first_response' | 'next_action' | null;

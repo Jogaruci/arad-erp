@@ -16,6 +16,7 @@ const groups = [
             { title: 'Stages', href: '/sales/settings/stages' },
             { title: 'Sources', href: '/sales/settings/sources' },
             { title: 'Reasons for lost', href: '/sales/settings/reasons' },
+            { title: 'E-mail', href: '/sales/settings/mail' },
             { title: 'Website form', href: '/sales/settings/website' },
         ],
     },

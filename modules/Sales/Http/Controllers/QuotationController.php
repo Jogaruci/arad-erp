@@ -218,9 +218,9 @@ final class QuotationController extends Controller
             };
             $this->updateVersioned('sal_quotations', (int) $q->id, (int) $d['version'], $changes + ['updated_at' => now()]);
             if ($d['action'] === 'send') {
-                // older revisions are replaced
-                DB::table('sal_quotations')->where('number', $q->number)->where('revision', '<', $q->revision)
-                    ->whereIn('status', ['draft', 'sent', 'rejected'])->update(['status' => 'superseded', 'updated_at' => now()]);
+                self::afterSent($q, $uid, $d['note'] ?? null);
+
+                return;
             }
             if ($q->lead_id) {
                 $lead = DB::table('crm_leads')->where('id', $q->lead_id)->first();
@@ -233,9 +233,6 @@ final class QuotationController extends Controller
                 };
                 Leads::log((int) $lead->id, $d['action'] === 'send' ? 'documents' : 'system', ['subject' => $text, 'body' => $d['note'] ?? null,
                     'meta' => ['quote' => $label]], $uid);
-                if ($d['action'] === 'send' && in_array($lead->status, ['open', 'pending'], true)) {
-                    $this->leadQuoteSent($lead, $q, $uid);
-                }
                 if ($d['action'] === 'accept' && ! empty($d['customer_ref']) && ! $lead->customer_po) {
                     DB::table('crm_leads')->where('id', $lead->id)->update(['customer_po' => $d['customer_ref'], 'updated_at' => now()]);
                 }
@@ -248,6 +245,30 @@ final class QuotationController extends Controller
             'reject' => "{$label} marked as rejected. A new revision can be made.",
             default => "{$label} cancelled.",
         });
+    }
+
+    /** Marks a draft as sent without the form (e-mail from the lead with the PDF attached). */
+    public static function markSent(object $q, int $userId): void
+    {
+        DB::table('sal_quotations')->where('id', $q->id)->where('status', 'draft')->update(['status' => 'sent', 'sent_at' => now(), 'updated_at' => now()]);
+        self::afterSent($q, $userId, null);
+    }
+
+    /** After sending: older revisions are replaced; the lead gets the entry, the stage "Quotation sent" and the value. */
+    private static function afterSent(object $q, int $userId, ?string $note): void
+    {
+        DB::table('sal_quotations')->where('number', $q->number)->where('revision', '<', $q->revision)
+            ->whereIn('status', ['draft', 'sent', 'rejected'])->update(['status' => 'superseded', 'updated_at' => now()]);
+        if (! $q->lead_id) {
+            return;
+        }
+        $lead = DB::table('crm_leads')->where('id', $q->lead_id)->first();
+        $total = Quotes::money((float) $q->total, $q->currency_code) . ' ' . $q->currency_code;
+        Leads::log((int) $lead->id, 'documents', ['subject' => Quotes::KINDS[$q->kind] . ' ' . Quotes::label($q) . " sent to the customer ({$total})",
+            'body' => $note, 'meta' => ['quote' => Quotes::label($q)]], $userId);
+        if (in_array($lead->status, ['open', 'pending'], true)) {
+            self::leadQuoteSent($lead, $q, $userId);
+        }
     }
 
     /** A new revision (R+1) as a draft, a copy of this one. */
@@ -595,7 +616,7 @@ final class QuotationController extends Controller
     }
 
     /** Quotation sent: the lead moves to the stage "Quotation sent" (if it is further on) and takes the value of the quotation. */
-    private function leadQuoteSent(object $lead, object $q, int $userId): void
+    private static function leadQuoteSent(object $lead, object $q, int $userId): void
     {
         $changes = [];
         if ($lead->estimated_value === null || (float) $lead->estimated_value === 0.0 || $lead->currency_code === $q->currency_code) {

@@ -12,7 +12,7 @@ import SalesTabs from '@/layouts/sales/SalesTabs.vue';
 import { getJson } from '@/lib/api';
 import { inputDate, money, PRIORITY_CLASS, stageColor, STATUS_CLASS, type LeadItem, type Option, type Stage, type Timer } from '@/lib/crm';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { AlarmClock, AlertTriangle, Columns3, Inbox, List, Plus, Search, Settings, UserCheck, Users } from 'lucide-vue-next';
+import { AlarmClock, AlertTriangle, Columns3, Inbox, List, Mail, MailWarning, Plus, Search, Settings, UserCheck, Users } from 'lucide-vue-next';
 import { computed, reactive, ref, watch } from 'vue';
 
 interface Row {
@@ -41,12 +41,14 @@ interface Row {
     next_action_local: string | null;
     timer: Timer;
     version: number;
+    mail_new: number;
 }
 
 const props = defineProps<{
     filters: { q: string; status: string; owner: string; stage: number | null; source: number | null; timer: string; view: 'list' | 'board' };
     rows: Row[];
-    counts: { overdue: number; today: number; unassigned: number; pending: number };
+    counts: { overdue: number; today: number; unassigned: number; pending: number; unmatched: number };
+    mailMode: 'off' | 'shared' | 'personal';
     stages: Stage[];
     sources: Option[];
     lostReasons: Option[];
@@ -229,7 +231,17 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                         <AlertTriangle class="size-4" /> Waiting for approval <b>{{ counts.pending }}</b>
                     </button>
                 </template>
+                <Link
+                    v-if="mailMode !== 'off' && counts.unmatched"
+                    :href="route('sales.crm.inbox')"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 px-3 py-1.5 text-sm text-blue-800 hover:bg-blue-50 dark:text-blue-200 dark:hover:bg-blue-950"
+                >
+                    <MailWarning class="size-4" /> Unmatched e-mails <b>{{ counts.unmatched }}</b>
+                </Link>
                 <div class="ml-auto flex items-center gap-2">
+                    <Link v-if="mailMode !== 'off'" :href="route('sales.crm.mailbox')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+                        <Mail class="size-4" /> My e-mail
+                    </Link>
                     <Link v-if="can('sales.settings.manage')" :href="route('sales.settings.index')" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
                         <Settings class="size-4" /> Settings
                     </Link>
@@ -313,6 +325,9 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                             <td class="px-3 py-1.5">
                                 <div class="flex flex-wrap items-center gap-1.5 font-medium">
                                     {{ r.title }}
+                                    <span v-if="r.mail_new" class="inline-flex items-center gap-0.5 rounded bg-blue-600 px-1.5 text-[11px] font-medium text-white" title="New e-mail from the customer">
+                                        <Mail class="size-3" /> {{ r.mail_new }}
+                                    </span>
                                     <span :class="['rounded px-1.5 text-[11px] font-medium', PRIORITY_CLASS[r.priority]]">{{ priorities[r.priority] }}</span>
                                     <span v-if="r.status !== 'open'" :class="['rounded px-1.5 text-[11px] font-medium', STATUS_CLASS[r.status]]">{{ statuses[r.status] }}</span>
                                 </div>
@@ -374,7 +389,9 @@ const setView = (v: 'list' | 'board') => (filters.view = v);
                             @click="router.visit(route('sales.crm.show', r.uuid))"
                         >
                             <div class="flex items-start justify-between gap-1">
-                                <span class="font-medium leading-tight">{{ r.title }}</span>
+                                <span class="font-medium leading-tight">
+                                    <Mail v-if="r.mail_new" class="mr-0.5 inline size-3.5 text-blue-600" />{{ r.title }}
+                                </span>
                                 <span :class="['shrink-0 rounded px-1 text-[10px] font-medium', PRIORITY_CLASS[r.priority]]">{{ priorities[r.priority] }}</span>
                             </div>
                             <div class="truncate text-xs text-muted-foreground">{{ r.company || r.contact_name || r.email }}</div>

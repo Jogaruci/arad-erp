@@ -9,6 +9,7 @@ use Modules\Sales\Http\Controllers\CustomerReturnController;
 use Modules\Sales\Http\Controllers\DeliveryController;
 use Modules\Sales\Http\Controllers\DocumentController;
 use Modules\Sales\Http\Controllers\LeadController;
+use Modules\Sales\Http\Controllers\LeadMailController;
 use Modules\Sales\Http\Controllers\OrderController;
 use Modules\Sales\Http\Controllers\PriceController;
 use Modules\Sales\Http\Controllers\QuotationController;
@@ -77,6 +78,22 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::post('documents/share', [DocumentController::class, 'share'])->name('documents.share');
         Route::get('documents/{uuid}/file', [DocumentController::class, 'file'])->name('documents.file')->whereUuid('uuid');
 
+        // e-mail
+        Route::get('inbox', [LeadMailController::class, 'inbox'])->name('inbox');
+        Route::get('inbox/leads', [LeadMailController::class, 'leadLookup'])->name('inbox.leads');
+        Route::post('inbox/{email}/file', [LeadMailController::class, 'fileTo'])->name('inbox.file')->whereUuid('email');
+        Route::post('inbox/{email}/lead', [LeadMailController::class, 'newLead'])->name('inbox.lead')->whereUuid('email');
+        Route::post('inbox/{email}/ignore', [LeadMailController::class, 'ignore'])->name('inbox.ignore')->whereUuid('email');
+        Route::post('mail/check', [LeadMailController::class, 'checkNow'])->name('mail.check');
+        Route::get('emails/{email}/html', [LeadMailController::class, 'html'])->name('emails.html')->whereUuid('email');
+        Route::get('mailbox', [LeadMailController::class, 'mailbox'])->name('mailbox');
+        Route::put('mailbox', [LeadMailController::class, 'saveMailbox'])->name('mailbox.save');
+        Route::delete('mailbox', [LeadMailController::class, 'deleteMailbox'])->name('mailbox.delete');
+        Route::post('mailbox/test', [LeadMailController::class, 'testMailbox'])->name('mailbox.test');
+        Route::put('mailbox/signature', [LeadMailController::class, 'saveSignature'])->name('mailbox.signature');
+        Route::get('{uuid}/mail/compose', [LeadMailController::class, 'compose'])->name('mail.compose')->whereUuid('uuid');
+        Route::post('{uuid}/mail', [LeadMailController::class, 'send'])->name('mail.send')->whereUuid('uuid');
+
         Route::get('{uuid}', [LeadController::class, 'show'])->name('show')->whereUuid('uuid');
         Route::put('{uuid}', [LeadController::class, 'update'])->name('update')->whereUuid('uuid');
         Route::post('{uuid}/next', [LeadController::class, 'nextAction'])->name('next')->whereUuid('uuid');
@@ -126,6 +143,7 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::put('lists/{list}', [CrmSettingsController::class, 'saveList'])->name('list')->whereIn('list', ['stages', 'sources', 'reasons']);
         Route::put('options', [CrmSettingsController::class, 'saveOptions'])->name('options');
         Route::put('quotes', [CrmSettingsController::class, 'saveQuotes'])->name('quotes');
+        Route::put('mail/shared', [LeadMailController::class, 'saveShared'])->name('mail.shared');
     });
     Route::get('crm/settings', fn () => redirect('/sales/settings'));   // old address
 });

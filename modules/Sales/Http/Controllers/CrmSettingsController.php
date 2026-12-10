@@ -20,7 +20,7 @@ final class CrmSettingsController extends Controller
 {
     use HandlesDatabaseWrites;
 
-    public const SECTIONS = ['crm', 'stages', 'sources', 'reasons', 'website', 'quotes'];
+    public const SECTIONS = ['crm', 'stages', 'sources', 'reasons', 'website', 'quotes', 'mail'];
 
     public const COLORS = ['slate', 'gray', 'blue', 'cyan', 'teal', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'violet'];
 
@@ -44,6 +44,14 @@ final class CrmSettingsController extends Controller
                 ->map(fn ($r) => tap($r, fn ($x) => $x->used = (int) ($reasonUse[$x->id] ?? 0))),
             'options' => CrmSettings::get(),
             'quotes' => \Modules\Sales\Services\Quotes::settings(),
+            'sharedBox' => \Modules\Sales\Services\Crm\CrmMail::describe(\Modules\Sales\Services\Crm\CrmMail::shared()),
+            'personalBoxes' => DB::table('users as u')
+                ->whereIn('u.id', DB::table('user_effective_permissions')->where('code', 'sales.crm.use')->select('user_id'))->where('u.is_active', true)
+                ->leftJoin('crm_mailboxes as b', fn ($j) => $j->on('b.user_id', '=', 'u.id')->where('b.kind', 'personal'))
+                ->orderBy('u.name')->get(['u.name', 'b.email', 'b.enabled', 'b.checked_at', 'b.error', 'b.smtp_host', 'b.imap_host'])
+                ->map(fn ($r) => tap($r, fn ($x) => $x->checked_local = $x->checked_at ? date('d.m.Y H:i', strtotime((string) $x->checked_at)) : null)),
+            'presets' => \Modules\Sales\Services\Crm\CrmMail::PRESETS,
+            'unmatched' => DB::table('crm_emails')->where('status', 'unmatched')->count(),
             'colors' => self::COLORS,
             'users' => DB::table('users as u')
                 ->whereIn('u.id', DB::table('user_effective_permissions')->whereIn('code', ['sales.crm.use', 'sales.crm.manage'])->select('user_id'))
@@ -151,7 +159,17 @@ final class CrmSettingsController extends Controller
             'web_source_id' => ['nullable', 'integer', Rule::exists('crm_sources', 'id')],
             'web_owner_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
             'web_map' => ['nullable', 'string', 'max:5000'],
+            'mail_mode' => ['nullable', Rule::in(CrmSettings::MAIL_MODES)],
+            'mail_fallback' => ['nullable', 'boolean'],
+            'mail_subject_number' => ['nullable', 'boolean'],
+            'mail_notify_owner' => ['nullable', 'boolean'],
+            'mail_sync_days' => ['nullable', 'integer', 'min:1', 'max:90'],
         ]);
+        foreach (['mail_mode', 'mail_fallback', 'mail_subject_number', 'mail_notify_owner', 'mail_sync_days'] as $k) {
+            if (! array_key_exists($k, $d) || $d[$k] === null) {
+                unset($d[$k]);
+            }
+        }
         $d['work_days'] = array_values(array_unique(array_map('intval', $d['work_days'])));
         sort($d['work_days']);
         $d['web_map'] = (string) ($d['web_map'] ?? '');
