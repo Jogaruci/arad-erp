@@ -30,7 +30,7 @@ final class PriceController extends Controller
             ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->leftJoin('users as u', 'u.id', '=', 'p.updated_by')
-            ->whereNull('i.deleted_at')->where('i.is_assembly', true);
+            ->whereNull('i.deleted_at')->whereIn('i.id', DB::table('sal_catalog')->select('item_id'));   // the price list = Products Catalog
         if ($request->boolean('missing')) {
             $query->whereNull('p.item_id');
         }

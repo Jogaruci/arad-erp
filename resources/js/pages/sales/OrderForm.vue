@@ -123,7 +123,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 watch(q, (v) => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-        results.value = v.trim().length >= 2 ? (await getJson<{ rows: Product[] }>(route('sales.products.lookup'), { q: v })).rows : [];
+        results.value = v.trim().length >= 2 ? (await getJson<{ rows: Product[] }>(route('sales.products.lookup'), { q: v, for: 'order' })).rows : [];
     }, 250);
 });
 function pick(p: Product) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ClipboardList, FileText, Handshake, Receipt, ReceiptText, ScanBarcode, Settings, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
+import { ClipboardList, FileText, Handshake, Package, Receipt, ReceiptText, ScanBarcode, Settings, Tags, Truck, Undo2, Users } from 'lucide-vue-next';
 
 const page = usePage();
 const { can } = usePermissions();
@@ -10,13 +10,16 @@ const tabs = [
     ...(can('sales.crm.use') ? [{ title: 'Quotations', href: '/sales/quotations', icon: Receipt }] : []),
     { title: 'Sales Orders', href: '/sales/orders', icon: ClipboardList },
     { title: 'Customers', href: '/sales/customers', icon: Users },
+    ...(can('sales.catalog.view') ? [{ title: 'Products Catalog', href: '/sales/catalog', icon: Package }] : []),
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
     { title: 'Delivery notes', href: '/sales/deliveries', icon: Truck },
     { title: 'Returns (RMA)', href: '/sales/returns', icon: Undo2 },
     { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode },
     ...(can('sales.crm.use') ? [{ title: 'Documents', href: '/sales/crm/documents', icon: FileText }] : []),
     { title: 'Invoices', href: null, icon: ReceiptText },
-    ...(can('sales.settings.manage') ? [{ title: 'Settings', href: '/sales/settings', icon: Settings }] : []),
+    ...(can('sales.settings.manage') || can('sales.catalog.manage')
+        ? [{ title: 'Settings', href: can('sales.settings.manage') ? '/sales/settings' : '/sales/settings/catalog', icon: Settings }]
+        : []),
 ];
 const path = () => page.url.split('?')[0];
 const active = (href: string) =>
@@ -24,7 +27,9 @@ const active = (href: string) =>
         ? path().startsWith('/sales/orders')
         : href === '/sales/crm'
           ? path().startsWith('/sales/crm') && !path().startsWith('/sales/crm/documents')
-          : path().startsWith(href);
+          : href.startsWith('/sales/settings')
+            ? path().startsWith('/sales/settings')
+            : path().startsWith(href);
 </script>
 
 <template>

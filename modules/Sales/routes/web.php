@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Core\Http\Middleware\AuthenticateApiToken;
 use Modules\Sales\Http\Controllers\Api\LeadApiController;
+use Modules\Sales\Http\Controllers\CatalogController;
 use Modules\Sales\Http\Controllers\CrmSettingsController;
 use Modules\Sales\Http\Controllers\CustomerController;
 use Modules\Sales\Http\Controllers\CustomerReturnController;
@@ -161,7 +162,18 @@ Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(funct
         Route::put('mail/shared', [LeadMailController::class, 'saveShared'])->name('mail.shared');
     });
     Route::get('crm/settings', fn () => redirect('/sales/settings'));   // old address
+
+    // ---------------------------------------------------------------- Products Catalog
+    Route::get('catalog', [CatalogController::class, 'index'])->name('catalog.index')->middleware('can:sales.catalog.view');
+    Route::middleware('can:sales.catalog.manage')->group(function (): void {
+        Route::get('settings/catalog', [CatalogController::class, 'settings'])->name('catalog.settings');
+        Route::put('catalog/items', [CatalogController::class, 'save'])->name('catalog.save');
+    });
 });
+
+// the same catalog as a tab of Inventory
+Route::middleware(['web', 'auth', 'can:sales.catalog.view'])->get('inventory/catalog', fn (\Illuminate\Http\Request $r) => app(CatalogController::class)->index($r, 'inventory'))
+    ->name('inventory.catalog');
 
 // documents for a customer: link without login (expires)
 Route::middleware(['web', 'throttle:60,1'])->prefix('d')->name('crm.')->group(function (): void {

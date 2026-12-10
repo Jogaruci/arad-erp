@@ -710,6 +710,9 @@ final class LeadController extends Controller
                 'quantity' => $it['quantity'] ?? null,
             ];
         }
+        // products of a lead: only from the Products Catalog (products already on the lead may stay)
+        \Modules\Sales\Services\Catalog::assert(array_column($items, 'item_id'),
+            $lead ? DB::table('crm_lead_items')->where('lead_id', $lead->id)->whereNotNull('item_id')->pluck('item_id')->map(fn ($v) => (int) $v)->all() : [], 'items');
         $out = array_map(fn ($v) => is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v, array_diff_key($d, ['items' => 1, 'stage_id' => 1]));
         $out['country'] = isset($out['country']) ? strtoupper($out['country']) : null;
         if ($lead === null && ! empty($d['stage_id'])) {

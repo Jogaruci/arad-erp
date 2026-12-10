@@ -21,6 +21,8 @@ return [
         'sales.crm.manage' => ['CRM: all leads – assign to salespeople, approve leads added by them, CRM settings', true],
         'sales.document.manage' => ['CRM: upload and edit documents in the catalogue (datasheets, brochures)'],
         'sales.settings.manage' => ['Sales settings: CRM rules and timers, stages, sources, reasons, website form', true],
+        'sales.catalog.view' => ['Products Catalog: see the products selected for sale and their stock (Sales and Inventory)'],
+        'sales.catalog.manage' => ['Products Catalog: add and remove products (Catalog Settings, "Add to Products Catalog" in Inventory)', true],
     ],
 
     'navigation' => [
@@ -33,13 +35,13 @@ return [
             'description' => 'Head of sales: everything in Sales.',
             'home' => ['href' => '/sales/crm', 'permission' => 'sales.crm.use'],   // start page after login
             'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage', 'sales.price.manage',
-                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.crm.manage', 'sales.document.manage', 'sales.settings.manage'],
+                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.crm.manage', 'sales.document.manage', 'sales.settings.manage', 'sales.catalog.view'],
         ],
         'sales' => [
             'name' => 'Sales',
             'home' => ['href' => '/sales/crm', 'permission' => 'sales.crm.use'],
             'permissions' => ['sales.order.view', 'sales.order.manage', 'sales.customer.manage',
-                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use'],
+                'sales.delivery.manage', 'production.serial.view', 'sales.crm.use', 'sales.catalog.view'],
         ],
     ],
 

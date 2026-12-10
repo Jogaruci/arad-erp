@@ -43,6 +43,14 @@ final class CategoryController extends Controller
                     'c.id', 'c.parent_id', 'c.name', 'c.depth', 'c.sort', 'c.name_template',
                     'c.label_template_id', 'c.smd_packing_type_id', 'c.is_active', 'c.version',
                     DB::raw('(SELECT count(*) FROM inv_items i WHERE i.category_id = c.id AND i.deleted_at IS NULL) AS items_count'),
+                    ...(self::hasCatalog() ? [
+                        'c.catalog_allowed',
+                        // allowed because a parent category allows it
+                        DB::raw('EXISTS (SELECT 1 FROM inv_categories p WHERE p.catalog_allowed AND p.deleted_at IS NULL AND p.path @> c.path AND p.id <> c.id) AS catalog_inherited'),
+                        // products of this category and its subcategories in the catalog
+                        DB::raw('(SELECT count(*) FROM inv_items i JOIN inv_categories x ON x.id = i.category_id
+                                   WHERE x.path <@ c.path AND i.in_catalog AND i.deleted_at IS NULL) AS catalog_count'),
+                    ] : []),
                 ]);
             $categories = $this->flattenTree($rows->all());
 
@@ -67,6 +75,7 @@ final class CategoryController extends Controller
             'labelTemplates' => DB::table('inv_label_templates')->orderBy('name')->get(['id', 'name', 'is_default']),
             'packingTypes' => DB::table('inv_packing_types')->where('is_active', true)->orderBy('sort')->get(['id', 'name']),
             'templateFields' => self::TEMPLATE_FIELDS,
+            'catalog' => self::hasCatalog() ? ['manage' => $request->user()->can('sales.catalog.manage')] : null,
         ]);
     }
 
@@ -150,6 +159,7 @@ final class CategoryController extends Controller
             'label_template_id' => ['nullable', 'integer', Rule::exists('inv_label_templates', 'id')],
             'smd_packing_type_id' => ['nullable', 'integer', Rule::exists('inv_packing_types', 'id')],
             'is_active' => ['required', 'boolean'],
+            'catalog_allowed' => ['nullable', 'boolean'],
         ], [
             'parent_id.exists' => 'The parent category must belong to the same section.',
             'parent_id.not_in' => 'A category cannot be its own parent.',
@@ -163,8 +173,19 @@ final class CategoryController extends Controller
             $data['section_id'] = $sectionId;
         }
         $data['name_template'] = ($data['name_template'] ?? '') === '' ? null : trim($data['name_template']);
+        // Products Catalog (Sales): only with the permission
+        if (! array_key_exists('catalog_allowed', $data) || $data['catalog_allowed'] === null || ! self::hasCatalog() || ! $request->user()->can('sales.catalog.manage')) {
+            unset($data['catalog_allowed']);
+        }
 
         return $data;
+    }
+
+    private static function hasCatalog(): bool
+    {
+        static $has = null;
+
+        return $has ??= (bool) DB::selectOne("SELECT to_regclass('sal_catalog_categories') IS NOT NULL AS ok")->ok;
     }
 
     private function checkTemplate(?string $template): void

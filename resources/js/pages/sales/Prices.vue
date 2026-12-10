@@ -150,7 +150,7 @@ const saveCategories = () => catForm.put(route('sales.categories.save'), { prese
                                     </td>
                                 </tr>
                                 <tr v-if="!rows.length">
-                                    <td colspan="4" class="px-3 py-8 text-center text-muted-foreground">No products with "Enable Assembly".</td>
+                                    <td colspan="4" class="px-3 py-8 text-center text-muted-foreground">No products in the Products Catalog – add them in Sales → Settings → Catalog Settings.</td>
                                 </tr>
                             </tbody>
                         </table>

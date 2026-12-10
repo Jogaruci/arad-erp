@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ArrowLeftRight, Boxes, ListTree, Settings } from 'lucide-vue-next';
+import { ArrowLeftRight, Boxes, ListTree, Package, Settings } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 const page = usePage();
@@ -12,6 +12,7 @@ const tabs = computed(() =>
         { title: 'Items', href: '/inventory', icon: Boxes, show: can('inventory.item.view') },
         { title: 'Min. stock & Where used', href: '/inventory/where-used', icon: ListTree, show: can('inventory.item.view') },
         { title: 'Stock movements', href: '/inventory/movements', icon: ArrowLeftRight, show: can('inventory.stock.view') },
+        { title: 'Products Catalog', href: '/inventory/catalog', icon: Package, show: can('sales.catalog.view') },
         {
             title: 'Settings',
             href: can('inventory.settings.manage') ? '/inventory/settings' : '/inventory/import',

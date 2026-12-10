@@ -29,6 +29,9 @@ interface Category {
     version: number;
     items_count: number;
     children_count: number;
+    catalog_allowed?: boolean;
+    catalog_inherited?: boolean;
+    catalog_count?: number;
 }
 interface Assignment {
     id: number;
@@ -61,6 +64,7 @@ const props = defineProps<{
     labelTemplates: { id: number; name: string; is_default: boolean }[];
     packingTypes: { id: number; name: string }[];
     templateFields: string[];
+    catalog: { manage: boolean } | null;
 }>();
 
 const breadcrumbs = [
@@ -83,6 +87,7 @@ const form = useForm({
     label_template_id: null as number | null,
     smd_packing_type_id: null as number | null,
     is_active: true,
+    catalog_allowed: false,
     version: 0,
 });
 
@@ -95,6 +100,7 @@ function fill(c: Category) {
     form.label_template_id = c.label_template_id;
     form.smd_packing_type_id = c.smd_packing_type_id;
     form.is_active = c.is_active;
+    form.catalog_allowed = !!c.catalog_allowed;
     form.version = c.version;
 }
 
@@ -298,6 +304,12 @@ function removeAssignment(a: Assignment) {
                             >
                                 <ChevronRight v-if="c.level > 0" class="size-3 text-muted-foreground" />
                                 <span class="flex-1 truncate">{{ c.name }}</span>
+                                <span
+                                    v-if="c.catalog_allowed || c.catalog_inherited"
+                                    :class="['rounded px-1 text-[10px]', c.catalog_allowed ? 'bg-primary/15 text-primary' : 'text-primary/70']"
+                                    :title="`Products Catalog allowed${c.catalog_allowed ? '' : ' (by a parent category)'} – ${c.catalog_count ?? 0} product(s) in the catalog`"
+                                    >catalog{{ c.catalog_count ? ` ${c.catalog_count}` : '' }}</span
+                                >
                                 <span class="text-xs text-muted-foreground">{{ c.items_count || '' }}</span>
                             </button>
                         </li>
@@ -377,6 +389,17 @@ function removeAssignment(a: Assignment) {
                         </div>
 
                         <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" :class="checkboxClass" /> Active</label>
+                        <div v-if="catalog" class="space-y-1 rounded-md border p-2 text-sm">
+                            <label class="flex items-center gap-2">
+                                <input v-model="form.catalog_allowed" type="checkbox" :class="checkboxClass" :disabled="!catalog.manage" />
+                                Products may be in the Products Catalog (Sales) – also all subcategories
+                            </label>
+                            <p v-if="selected?.catalog_inherited && mode === 'edit'" class="pl-6 text-xs text-primary">Already allowed by a parent category.</p>
+                            <p v-if="mode === 'edit' && selected?.catalog_allowed && !form.catalog_allowed && !selected?.catalog_inherited && selected?.catalog_count" class="pl-6 text-xs text-amber-700 dark:text-amber-400">
+                                {{ selected.catalog_count }} product(s) will disappear from the catalog (they come back when this is switched on again).
+                            </p>
+                            <p v-if="!catalog.manage" class="pl-6 text-xs text-muted-foreground">Only users with "Products Catalog: add and remove products" can change this.</p>
+                        </div>
                         <InputError :message="form.errors.general" />
                         <Button type="submit" :disabled="form.processing">{{ mode === 'edit' ? 'Save' : 'Create' }}</Button>
                     </form>

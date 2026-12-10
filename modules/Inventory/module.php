@@ -41,7 +41,7 @@ return [
     'roles' => [
         'inventory_manager' => [
             'name' => 'Inventory Manager',
-            'permissions' => ['inventory.*'],
+            'permissions' => ['inventory.*', 'sales.catalog.view'],
         ],
         'inventory_user' => [
             'name' => 'Inventory User',

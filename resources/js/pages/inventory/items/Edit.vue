@@ -48,6 +48,7 @@ const props = defineProps<{
         values: Record<string, unknown>;
     } | null;
     categoryId: number | null;
+    catalog: { categories: number[]; in: boolean } | null; // Products Catalog (Sales) – null = no permission
     schema: Schema | null;
     attributeValues: Record<string, unknown>;
     sections: Option[];
@@ -117,6 +118,7 @@ const form = useForm({
     datasheet_url: v('datasheet_url', ''),
     is_assembly: v('is_assembly', false) as boolean,
     is_preferred: v('is_preferred', false) as boolean,
+    in_catalog: props.catalog?.in ?? false,
     comment: v('comment', ''),
     cost_price: props.item?.cost_price ?? '',
     attributes: { ...props.attributeValues } as Record<string, unknown>,
@@ -516,6 +518,13 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                         <label v-if="show('is_esd_sensitive')" class="flex items-center gap-2"><input v-model="form.is_esd_sensitive" type="checkbox" :class="checkboxClass" /> ESD sensitive</label>
                         <label v-if="show('is_assembly')" class="flex items-center gap-2"><input v-model="form.is_assembly" type="checkbox" :class="checkboxClass" /> Enable Assembly (BOM)</label>
                         <label v-if="show('is_preferred')" class="flex items-center gap-2"><input v-model="form.is_preferred" type="checkbox" :class="checkboxClass" /> Preferred</label>
+                        <label
+                            v-if="catalog && form.category_id && catalog.categories.includes(form.category_id)"
+                            class="flex items-center gap-2"
+                            title="Sales can offer only products of the Products Catalog"
+                        >
+                            <input v-model="form.in_catalog" type="checkbox" :class="checkboxClass" /> Add to Products Catalog
+                        </label>
                     </div>
                 </section>
 

@@ -708,6 +708,7 @@ final class ItemController extends Controller
             'datasheet_url' => ['nullable', 'url:http,https', 'max:1000'],
             'is_assembly' => ['required', 'boolean'],
             'is_preferred' => ['required', 'boolean'],
+            'in_catalog' => ['nullable', 'boolean'],
             'comment' => ['nullable', 'string', 'max:5000'],
             'cost_price' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
@@ -755,10 +756,26 @@ final class ItemController extends Controller
         }
         unset($data['attributes'], $data['image']);
 
+        // Products Catalog: only with the permission and only in categories that allow it (otherwise the flag stays as it is)
+        if (! array_key_exists('in_catalog', $data) || $data['in_catalog'] === null || ! $request->user()->can('sales.catalog.manage') || ! self::hasCatalog()
+            || ! DB::table('sal_catalog_categories')->where('category_id', $data['category_id'])->exists()) {
+            unset($data['in_catalog']);
+        } else {
+            $data['in_catalog'] = (bool) $data['in_catalog'];
+        }
+
         return [$data, $schema, $rows];
     }
 
     /** @return array<string, mixed> */
+    /** The Sales module (Products Catalog) is installed. */
+    private static function hasCatalog(): bool
+    {
+        static $has = null;
+
+        return $has ??= (bool) DB::selectOne("SELECT to_regclass('sal_catalog_categories') IS NOT NULL AS ok")->ok;
+    }
+
     private function formProps(?object $item, ?int $categoryId): array
     {
         $schema = $categoryId ? $this->schemas->for($categoryId) : null;
@@ -791,6 +808,10 @@ final class ItemController extends Controller
                     ->map(fn ($v, $k) => in_array($k, ['min_stock', 'reorder_qty', 'weight_g', 'pack_quantity', 'production_moq'], true) ? $this->number($v) : $v),
             ] : null,
             'categoryId' => $categoryId,
+            // Products Catalog (Sales): categories where the "Add to Products Catalog" box is shown
+            'catalog' => request()->user()->can('sales.catalog.manage') && self::hasCatalog()
+                ? ['categories' => DB::table('sal_catalog_categories')->pluck('category_id')->map(fn ($v) => (int) $v)->all(), 'in' => (bool) ($item->in_catalog ?? false)]
+                : null,
             'schema' => $schema ? [
                 'attributes' => $schema['attributes'],
                 'hidden' => $schema['hidden'],

@@ -14,6 +14,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Sales\Services\Catalog;
 
 /**
  * Sales orders (one product each). Draft -> "Send to production" -> production approves
@@ -79,6 +80,7 @@ final class OrderController extends Controller
         if ($lead !== null && \Modules\Sales\Services\Crm\Leads::canEdit($request->user(), $lead)) {
             $line = DB::table('crm_lead_items as li')->join('inv_items as i', 'i.id', '=', 'li.item_id')->where('li.lead_id', $lead->id)
                 ->where('i.is_assembly', true)->whereNull('i.deleted_at')
+                ->whereIn('li.item_id', DB::table('sal_catalog')->select('item_id'))
                 ->whereNotIn('li.item_id', DB::table('crm_lead_orders as lo')->join('sal_orders as o', 'o.id', '=', 'lo.order_id')->where('lo.lead_id', $lead->id)->select('o.item_id'))
                 ->orderBy('li.sort')->first(['li.item_id', 'li.quantity']);
             if ($line) {
@@ -139,6 +141,8 @@ final class OrderController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
+        $fromQuote = $request->filled('quote_line_id') ? DB::table('sal_quotation_lines')->where('id', (int) $request->input('quote_line_id'))->value('item_id') : null;
+        Catalog::assert([$data['item_id']], $fromQuote ? [(int) $fromQuote] : [], 'item_uuid');
         $lead = $request->filled('lead_uuid') ? DB::table('crm_leads')->where('uuid', (string) $request->input('lead_uuid'))->first() : null;
         if ($lead !== null && ! \Modules\Sales\Services\Crm\Leads::canEdit($request->user(), $lead)) {
             $lead = null;
@@ -163,6 +167,7 @@ final class OrderController extends Controller
     {
         $order = $this->find($uuid, ['draft']);
         $data = $this->validated($request);
+        Catalog::assert([$data['item_id']], [(int) $order->item_id], 'item_uuid');
         $version = (int) $request->validate(['version' => ['required', 'integer']])['version'];
         $this->guardWrite(fn () => $this->updateVersioned('sal_orders', (int) $order->id, $version, $data + ['updated_at' => now()]));
 
@@ -203,8 +208,9 @@ final class OrderController extends Controller
             return response()->json(['rows' => []]);
         }
 
-        return response()->json(['rows' => DB::table('inv_items as i')->leftJoin('sal_list_prices as p', 'p.item_id', '=', 'i.id')
-            ->whereNull('i.deleted_at')->where('i.is_assembly', true)
+        // only products of the Products Catalog; a sales order (made in production) needs an assembly
+        return response()->json(['rows' => Catalog::only(DB::table('inv_items as i'))->leftJoin('sal_list_prices as p', 'p.item_id', '=', 'i.id')
+            ->whereNull('i.deleted_at')->when($request->query('for') === 'order', fn ($q) => $q->where('i.is_assembly', true))
             ->whereIn('i.id', function ($sub) use ($words): void {
                 $sub->select('item_id')->from('inv_item_search');
                 foreach (array_slice($words, 0, 6) as $word) {
@@ -212,7 +218,7 @@ final class OrderController extends Controller
                 }
             })
             ->orderByRaw("i.status = 'active' DESC")->orderBy('i.name')->limit(20)
-            ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.hs_code', 'p.price as list_price', 'p.currency_code as list_currency',
+            ->get(['i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code', 'i.hs_code', 'i.is_assembly', 'p.price as list_price', 'p.currency_code as list_currency',
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock')])]);
     }
 

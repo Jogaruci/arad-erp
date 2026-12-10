@@ -4,11 +4,14 @@ import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import SalesTabs from '@/layouts/sales/SalesTabs.vue';
+import { usePermissions } from '@/composables/usePermissions';
 import { Link, usePage } from '@inertiajs/vue3';
 
 const page = usePage();
+const { can } = usePermissions();
+const settings = can('sales.settings.manage');
 
-const groups = [
+const all = [
     {
         label: 'CRM',
         items: [
@@ -28,10 +31,14 @@ const groups = [
         label: 'Catalogue',
         items: [
             { title: 'Documents for customers', href: '/sales/crm/documents' },
-            { title: 'Products for Sales', href: null },
+            { title: 'Catalog Settings', href: '/sales/settings/catalog', catalog: true },
         ],
     },
 ];
+// sections: Sales settings (sales.settings.manage); Catalog Settings (sales.catalog.manage)
+const groups = all
+    .map((g) => ({ ...g, items: g.items.filter((i) => ('catalog' in i ? can('sales.catalog.manage') : settings)) }))
+    .filter((g) => g.items.length);
 const isActive = (href: string) => page.url === href || page.url.startsWith(`${href}?`);
 </script>
 

@@ -143,6 +143,7 @@ final class QuotationController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $d = $this->validated($request);
+        \Modules\Sales\Services\Catalog::assert(array_column($d['lines'], 'item_id'));
         $kind = $request->input('kind') === 'pi' ? 'pi' : 'quotation';
         $lead = $request->filled('lead_uuid') ? DB::table('crm_leads')->where('uuid', (string) $request->input('lead_uuid'))->first() : null;
         if ($lead !== null && ! Leads::canEdit($request->user(), $lead)) {
@@ -180,6 +181,8 @@ final class QuotationController extends Controller
     {
         $q = $this->editable($request, $uuid, ['draft']);
         $d = $this->validated($request);
+        \Modules\Sales\Services\Catalog::assert(array_column($d['lines'], 'item_id'),
+            DB::table('sal_quotation_lines')->where('quotation_id', $q->id)->whereNotNull('item_id')->pluck('item_id')->map(fn ($v) => (int) $v)->all());
         $version = (int) $request->validate(['version' => ['required', 'integer']])['version'];
         $this->guardWrite(function () use ($q, $d, $version): void {
             $this->updateVersioned('sal_quotations', (int) $q->id, $version, $d['row'] + ['updated_at' => now()]);
