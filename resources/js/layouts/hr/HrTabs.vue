@@ -9,13 +9,13 @@ const { can } = usePermissions();
 
 const tabs = computed(() =>
     [
-        { title: 'Employees', href: '/hr/employees', icon: Users, show: can('hr.employee.view') },
-        { title: 'Payroll', href: '/hr/payroll', icon: Wallet, show: can('hr.payroll.view') },
-        { title: 'Leave', href: '/hr/leave', icon: TreePalm, show: can('hr.leave.view') },
         { title: 'Attendance', href: '/hr/attendance', icon: Clock, show: can('hr.attendance.view') },
+        { title: 'Leave', href: '/hr/leave', icon: TreePalm, show: can('hr.leave.view') },
+        { title: 'Payroll', href: '/hr/payroll', icon: Wallet, show: can('hr.payroll.view') },
         { title: 'Work shifts', href: '/hr/shifts', icon: CalendarClock, show: can('hr.attendance.view') },
         { title: 'Calendar', href: '/hr/calendar', icon: CalendarDays, show: true },
         { title: 'Expenses', href: '/hr/expenses', icon: Receipt, show: can('hr.expense.view') },
+        { title: 'Employees', href: '/hr/employees', icon: Users, show: can('hr.employee.view') },
         { title: 'ID & cards', href: '/hr/cards', icon: CreditCard, show: can('hr.cards.manage') },
         { title: 'Policies', href: '/hr/policies', icon: FileText, show: can('hr.policy.manage') },
         { title: 'Settings', href: '/hr/settings', icon: Settings, show: can('hr.settings.manage') },

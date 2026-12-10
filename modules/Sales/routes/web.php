@@ -18,7 +18,9 @@ use Modules\Sales\Http\Controllers\QuotationController;
 
 Route::middleware(['web', 'auth'])->prefix('sales')->name('sales.')->group(function (): void {
     Route::middleware('can:sales.order.view')->group(function (): void {
-        Route::get('/', [OrderController::class, 'index'])->name('orders.index');
+        // the Sales module opens on CRM (sales orders for people without CRM)
+        Route::get('/', fn () => redirect()->route(request()->user()->can('sales.crm.use') ? 'sales.crm.index' : 'sales.orders.index'))->name('home');
+        Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/{uuid}', [OrderController::class, 'show'])->name('orders.show')->whereUuid('uuid');
         Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
         Route::get('customers/{customer}/overview', [CustomerController::class, 'show'])->name('customers.show')->whereNumber('customer');

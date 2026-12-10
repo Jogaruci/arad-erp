@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ProductionTabs from '@/layouts/production/ProductionTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, RadioTower, X } from 'lucide-vue-next';
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardPlus, CopyPlus, FileDown, FileUp, FlaskConical, ImageOff, Pencil, RadioTower, Replace, Search, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -33,6 +33,7 @@ interface Line {
     category: string | null;
     stock: string;
     thumb: string | null;
+    replaced?: string | null; // part shown before a replacement in this edit
 }
 interface Revision {
     id: number;
@@ -77,6 +78,7 @@ function startEdit() {
     form.defaults({ version: revision.value?.version ?? 0, lines: props.lines.map((l) => ({ ...l })) });
     form.reset();
     form.clearErrors();
+    replacing.value = null;
     editing.value = true;
 }
 watch(
@@ -152,6 +154,33 @@ const woForm = useForm({ item_uuid: props.product.uuid, quantity: '', due_date: 
 const createWo = () => woForm.post(route('production.wos.store'));
 
 const rows = computed(() => (editing.value ? form.lines : props.lines));
+
+// search in the list of parts (part no., name, code, designator, manufacturer, category, note)
+const search = ref('');
+const shown = computed(() => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const all = rows.value.map((l, i) => ({ l, i }));
+    if (!words.length) return all;
+    return all.filter(({ l }) => {
+        const text = [l.part_number, l.name, l.code, l.designators, l.manufacturer, l.category, l.note].filter(Boolean).join(' ').toLowerCase();
+        return words.every((w) => text.includes(w));
+    });
+});
+
+// replace the part of a line by another item (quantity, designators, optional and note stay)
+const replacing = ref<number | null>(null);
+function replaceItem(i: number, it: PickedItem) {
+    const l = form.lines[i];
+    if (!l) return;
+    if (it.uuid !== l.item_uuid) {
+        const before = l.replaced ?? `${l.part_number || l.code} · ${l.name}`;
+        Object.assign(l, {
+            item_uuid: it.uuid, code: it.code, part_number: it.part_number, name: it.name, unit_code: it.unit_code, status: it.status,
+            manufacturer: it.manufacturer, category: it.category, cost_price: null, cost_currency: null, stock: '', thumb: null, replaced: before,
+        });
+    }
+    replacing.value = null;
+}
 const totalParts = computed(() => props.lines.filter((l) => !l.is_optional).reduce((s, l) => s + Number(l.quantity), 0));
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
 </script>
@@ -258,6 +287,18 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
             <div v-if="!bom" class="rounded-xl border px-3 py-8 text-center text-muted-foreground">This product has no BOM yet.</div>
 
             <template v-else>
+                <div v-if="rows.length" class="flex flex-wrap items-center gap-2">
+                    <div class="relative min-w-56 flex-1 sm:max-w-md">
+                        <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                            v-model="search"
+                            type="search"
+                            placeholder="Search in this BOM: part no., name, code, designator, manufacturer…"
+                            class="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm"
+                        />
+                    </div>
+                    <span v-if="search" class="text-xs text-muted-foreground">{{ shown.length }} of {{ rows.length }} line(s)</span>
+                </div>
                 <div class="overflow-x-auto rounded-xl border">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-muted">
@@ -277,13 +318,31 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                             </tr>
                         </thead>
                         <tbody>
-                            <tr v-for="(l, i) in rows" :key="`${l.id ?? 'n'}-${i}`" :class="['border-b', l.is_optional ? 'bg-muted/40' : '']">
+                            <tr v-for="{ l, i } in shown" :key="`${l.id ?? 'n'}-${i}`" :class="['border-b', l.replaced ? 'bg-amber-50 dark:bg-amber-950/30' : l.is_optional ? 'bg-muted/40' : '']">
                                 <td class="px-2 py-1 text-muted-foreground">{{ i + 1 }}</td>
                                 <td class="px-2 py-1">
                                     <img v-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                     <div v-else class="size-9 rounded border bg-muted"></div>
                                 </td>
-                                <td class="whitespace-nowrap px-3 py-1">{{ l.part_number || '—' }}<CopyText :text="l.part_number" /></td>
+                                <td :class="['px-3 py-1', editing && replacing === i ? 'min-w-80' : 'whitespace-nowrap']">
+                                    <template v-if="editing && replacing === i">
+                                        <ItemPicker placeholder="Replace with: type part no., code, name…" autofocus @pick="(it: PickedItem) => replaceItem(i, it)" />
+                                        <button type="button" class="mt-0.5 text-xs text-muted-foreground hover:underline" @click="replacing = null">cancel</button>
+                                    </template>
+                                    <template v-else>
+                                        {{ l.part_number || '—' }}<CopyText :text="l.part_number" />
+                                        <button
+                                            v-if="editing"
+                                            type="button"
+                                            class="ml-1 inline-flex align-middle text-muted-foreground hover:text-primary"
+                                            title="Replace this part by another item"
+                                            @click="replacing = i"
+                                        >
+                                            <Replace class="size-4" />
+                                        </button>
+                                        <div v-if="l.replaced" class="text-[11px] text-amber-700 dark:text-amber-400">replaces {{ l.replaced }}</div>
+                                    </template>
+                                </td>
                                 <td class="px-3 py-1">
                                     <span :class="l.status === 'inactive' ? 'line-through' : ''">{{ l.name }}</span>
                                     <div class="font-mono text-[11px] text-muted-foreground">{{ l.code }}</div>
@@ -312,6 +371,9 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                     <button type="button" class="text-muted-foreground hover:text-foreground" @click="move(i, 1)"><ArrowDown class="size-4" /></button>
                                     <button type="button" class="text-muted-foreground hover:text-red-600" @click="form.lines.splice(i, 1)"><X class="size-4" /></button>
                                 </td>
+                            </tr>
+                            <tr v-if="rows.length && !shown.length">
+                                <td colspan="12" class="px-3 py-6 text-center text-muted-foreground">No part matches "{{ search }}".</td>
                             </tr>
                             <tr v-if="!rows.length">
                                 <td colspan="12" class="px-3 py-6 text-center text-muted-foreground">No parts yet{{ can.edit ? ' – click "Edit BOM"' : '' }}.</td>

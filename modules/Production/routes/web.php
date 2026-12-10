@@ -13,8 +13,20 @@ use Modules\Production\Http\Controllers\SettingsController;
 use Modules\Production\Http\Controllers\WorkOrderController;
 
 Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->group(function (): void {
+    // the module opens on the first tab the user may see: Work Orders, Sales Orders, Serial numbers, BOM
+    Route::get('/', function () {
+        $u = request()->user();
+        foreach (['production.wo.view' => 'production.wos.index', 'production.so.view' => 'production.sos.index',
+            'production.serial.view' => 'production.serials.index', 'production.bom.view' => 'production.boms.index'] as $perm => $route) {
+            if ($u->can($perm) && \Illuminate\Support\Facades\Route::has($route)) {
+                return redirect()->route($route);
+            }
+        }
+        abort(403);
+    })->name('home');
+
     Route::middleware('can:production.bom.view')->group(function (): void {
-        Route::get('/', [BomController::class, 'index'])->name('boms.index');
+        Route::get('boms', [BomController::class, 'index'])->name('boms.index');
         Route::get('boms/{uuid}', [BomController::class, 'show'])->name('boms.show')->whereUuid('uuid');
         Route::get('items/lookup', [BomController::class, 'lookup'])->name('items.lookup');
         Route::get('files/{file}', [WorkOrderController::class, 'file'])->name('files.show')->whereUuid('file');

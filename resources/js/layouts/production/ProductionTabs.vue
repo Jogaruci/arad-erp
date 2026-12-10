@@ -9,16 +9,16 @@ const { can } = usePermissions();
 
 const tabs = computed(() =>
     [
-        { title: 'BOM', href: '/production', icon: ListTree, show: can('production.bom.view') },
-        { title: 'Sales Orders', href: '/production/sales-orders', icon: Inbox, show: can('production.so.view') },
         { title: 'Work Orders', href: '/production/work-orders', icon: ClipboardList, show: can('production.wo.view') },
+        { title: 'Sales Orders', href: '/production/sales-orders', icon: Inbox, show: can('production.so.view') },
         { title: 'Serial numbers', href: '/production/serials', icon: ScanBarcode, show: can('production.serial.view') },
+        { title: 'BOM', href: '/production/boms', icon: ListTree, show: can('production.bom.view') },
         { title: 'Aster Data', href: '/production/aster-data', icon: RadioTower, show: can('production.aster.view') },
         { title: 'Settings', href: '/production/settings', icon: Settings, show: can('production.settings.manage') },
     ].filter((t) => t.show),
 );
 const path = () => page.url.split('?')[0];
-const active = (href: string) => (href === '/production' ? path() === '/production' || path().startsWith('/production/boms') : path().startsWith(href));
+const active = (href: string) => path().startsWith(href);
 </script>
 
 <template>

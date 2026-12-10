@@ -8,7 +8,7 @@ const { can } = usePermissions();
 const tabs = [
     ...(can('sales.crm.use') ? [{ title: 'CRM', href: '/sales/crm', icon: Handshake }] : []),
     ...(can('sales.crm.use') ? [{ title: 'Quotations', href: '/sales/quotations', icon: Receipt }] : []),
-    { title: 'Sales Orders', href: '/sales', icon: ClipboardList },
+    { title: 'Sales Orders', href: '/sales/orders', icon: ClipboardList },
     { title: 'Customers', href: '/sales/customers', icon: Users },
     { title: 'Price list & categories', href: '/sales/prices', icon: Tags },
     { title: 'Delivery notes', href: '/sales/deliveries', icon: Truck },
@@ -20,8 +20,8 @@ const tabs = [
 ];
 const path = () => page.url.split('?')[0];
 const active = (href: string) =>
-    href === '/sales'
-        ? path() === '/sales' || path().startsWith('/sales/orders')
+    href === '/sales/orders'
+        ? path().startsWith('/sales/orders')
         : href === '/sales/crm'
           ? path().startsWith('/sales/crm') && !path().startsWith('/sales/crm/documents')
           : path().startsWith(href);

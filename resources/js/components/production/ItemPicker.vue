@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getJson } from '@/lib/api';
-import { ref, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 
 export interface PickedItem {
     uuid: string;
@@ -13,10 +13,12 @@ export interface PickedItem {
     category: string | null;
 }
 
-const props = defineProps<{ assembly?: boolean; placeholder?: string }>();
+const props = defineProps<{ assembly?: boolean; placeholder?: string; autofocus?: boolean }>();
 const emit = defineEmits<{ pick: [item: PickedItem] }>();
 
 const q = ref('');
+const input = ref<HTMLInputElement | null>(null);
+onMounted(() => props.autofocus && input.value?.focus());
 const rows = ref<PickedItem[]>([]);
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(q, (v) => {
@@ -35,6 +37,7 @@ function pick(i: PickedItem) {
 <template>
     <div class="relative">
         <input
+            ref="input"
             v-model="q"
             type="search"
             :placeholder="placeholder ?? 'Search item: code, name, part no., value…'"

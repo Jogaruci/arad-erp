@@ -41,9 +41,9 @@ final class EmployeeController extends HrController
     {
         $u = $request->user();
         foreach ([
-            'hr.employee.view' => 'hr.employees.index', 'hr.payroll.view' => 'hr.payroll.index', 'hr.leave.view' => 'hr.leave.index',
-            'hr.attendance.view' => 'hr.attendance.index', 'hr.expense.view' => 'hr.expenses.index', 'hr.policy.manage' => 'hr.policies.index',
-            'hr.settings.manage' => 'hr.settings.index', 'hr.cards.manage' => 'hr.cards.index',
+            'hr.attendance.view' => 'hr.attendance.index', 'hr.leave.view' => 'hr.leave.index', 'hr.payroll.view' => 'hr.payroll.index',
+            'hr.expense.view' => 'hr.expenses.index', 'hr.employee.view' => 'hr.employees.index', 'hr.cards.manage' => 'hr.cards.index',
+            'hr.policy.manage' => 'hr.policies.index', 'hr.settings.manage' => 'hr.settings.index',
         ] as $perm => $route) {
             if ($u->can($perm)) {
                 return redirect()->route($route);
