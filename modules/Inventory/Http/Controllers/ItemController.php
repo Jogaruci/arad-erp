@@ -378,6 +378,17 @@ final class ItemController extends Controller
                     ->get(['w.name as warehouse', 'l.code as location', 'sl.quantity'])
                     ->map(fn ($r) => ['warehouse' => $r->warehouse, 'location' => $r->location, 'quantity' => $this->number($r->quantity)]),
             ];
+            // reserved by work orders (parts ordered, not taken from stock yet)
+            if (DB::selectOne("SELECT to_regclass('prd_reservations') IS NOT NULL AS ok")->ok) {
+                $res = DB::table('prd_reservations as r')->join('prd_work_orders as w', 'w.id', '=', 'r.wo_id')->join('inv_items as p', 'p.id', '=', 'w.item_id')
+                    ->where('r.item_id', $item->id)->groupBy('w.id', 'w.uuid', 'w.number', 'w.status', 'p.name', 'p.part_number')->orderBy('w.id')
+                    ->get(['w.uuid', 'w.number', 'w.status', 'p.name', 'p.part_number', DB::raw('sum(r.quantity) AS quantity')]);
+                $reserved = (float) $res->sum('quantity');
+                $result['stock']['reserved'] = $this->number((string) $reserved);
+                $result['stock']['free'] = $this->number((string) ((float) $result['stock']['total'] - $reserved));
+                $result['stock']['reservations'] = $res->map(fn ($r) => ['number' => $r->number, 'product' => $r->part_number ?: $r->name, 'quantity' => $this->number((string) $r->quantity),
+                    'url' => \Illuminate\Support\Facades\Route::has('production.wos.show') ? route('production.wos.show', $r->uuid) : null])->values();
+            }
         }
 
         if ($user->can('inventory.price.view')) {

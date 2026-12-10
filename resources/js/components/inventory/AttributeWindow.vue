@@ -35,7 +35,15 @@ interface Details {
         stock: string | null;
         unit_code: string;
     }[];
-    stock?: { unit: string; min_stock: string | null; total: string; levels: { warehouse: string; location: string | null; quantity: string }[] };
+    stock?: {
+        unit: string;
+        min_stock: string | null;
+        total: string;
+        levels: { warehouse: string; location: string | null; quantity: string }[];
+        reserved?: string;
+        free?: string;
+        reservations?: { number: string; product: string; quantity: string; url: string | null }[];
+    };
     suppliers?: {
         name: string;
         supplier_part_number: string | null;
@@ -332,6 +340,20 @@ const formatDate = (v: string | null) => (v ? v.split('-').reverse().join('/') :
                         <span>{{ l.warehouse }}<span v-if="l.location"> · {{ l.location }}</span></span>
                         <span>{{ l.quantity }}</span>
                     </div>
+                    <template v-if="data.stock.reservations?.length">
+                        <div class="flex justify-between border-t px-3 py-1.5">
+                            <span>Reserved for production</span>
+                            <span class="text-amber-700 dark:text-amber-400">{{ data.stock.reserved }} {{ data.stock.unit }}</span>
+                        </div>
+                        <div v-for="r in data.stock.reservations" :key="r.number" class="flex justify-between px-3 pb-1 pl-6 text-xs text-muted-foreground">
+                            <span><a v-if="r.url" :href="r.url" class="hover:underline">{{ r.number }}</a><template v-else>{{ r.number }}</template> · {{ r.product }}</span>
+                            <span>{{ r.quantity }}</span>
+                        </div>
+                        <div class="flex justify-between border-t px-3 py-1.5 font-medium">
+                            <span>Free</span>
+                            <span :class="Number(data.stock.free) < 0 ? 'text-red-600' : ''">{{ data.stock.free }} {{ data.stock.unit }}</span>
+                        </div>
+                    </template>
                     <div class="border-t px-3 py-1.5 text-xs text-muted-foreground">
                         <template v-if="data.lastCount">Last counted {{ formatDateTime(data.lastCount.counted_at) }} by {{ data.lastCount.user ?? '—' }}</template>
                         <template v-else>Never counted</template>

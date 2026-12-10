@@ -84,7 +84,9 @@ final class WorkOrderController extends Controller
                 'i.code', 'i.name', 'i.part_number',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
                 DB::raw('(SELECT count(*) FROM prd_wo_lines l WHERE l.wo_id = w.id AND NOT l.is_skipped
+                           -- free stock = stock − parts reserved by other work orders
                            AND COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = l.item_id), 0)
+                               - COALESCE((SELECT sum(r.quantity) FROM prd_reservations r WHERE r.item_id = l.item_id AND r.wo_id <> w.id), 0)
                                < l.quantity_per * (w.quantity - w.started_quantity)
                            -- made by a linked sub-assembly WO: not "missing"
                            AND NOT EXISTS (SELECT 1 FROM prd_work_orders c WHERE c.parent_wo_id = w.id AND c.item_id = l.item_id AND c.status <> \'cancelled\')) AS short_lines'),

@@ -33,6 +33,8 @@ interface Line {
     manufacturer: string | null;
     category: string | null;
     stock: string;
+    reserved?: string; // by work orders (parts ordered)
+    free?: string;
     thumb: string | null;
     replaced?: string | null; // part shown before a replacement in this edit
 }
@@ -61,7 +63,7 @@ const props = defineProps<{
     revisions: Revision[];
     revisionId: number;
     lines: Line[];
-    subs: Record<number, { uuid: string; code: string; part_number: string | null; name: string; stock: string; inactive: boolean; is_original: boolean; rank: number }[]>;
+    subs: Record<number, { uuid: string; code: string; part_number: string | null; name: string; stock: string; reserved: string; free: string; inactive: boolean; is_original: boolean; rank: number }[]>;
     files: { uuid: string; name: string; mime: string; size: number }[];
     workOrders: { uuid: string; number: string; status: string; quantity: string; completed_quantity: string; created_at: string; revision: string }[];
     can: { edit: boolean; price: boolean; createWo: boolean; import: boolean; rndFlag: boolean };
@@ -375,10 +377,10 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                         <span
                                             v-for="s in subsOf(l)"
                                             :key="s.uuid"
-                                            :class="['rounded px-1', s.is_original ? 'bg-muted' : Number(s.stock) > 0 ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300' : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300']"
-                                            :title="`${s.rank}. ${s.part_number || s.code} – ${s.name}, stock ${s.stock}${s.is_original ? ' (BOM part)' : ''}`"
+                                            :class="['rounded px-1', s.is_original ? 'bg-muted' : Number(s.free) > 0 ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300' : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300']"
+                                            :title="`${s.rank}. ${s.part_number || s.code} – ${s.name}, free ${s.free} (stock ${s.stock}, reserved ${s.reserved})${s.is_original ? ' (BOM part)' : ''}`"
                                         >
-                                            {{ s.rank }}. {{ s.part_number || s.code }} · {{ s.stock }}
+                                            {{ s.rank }}. {{ s.part_number || s.code }} · {{ s.free }}
                                         </span>
                                     </component>
                                 </td>
@@ -397,7 +399,12 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                     <input v-if="editing" v-model="l.is_optional" type="checkbox" class="size-4" />
                                     <span v-else-if="l.is_optional" class="rounded bg-amber-100 px-1.5 text-xs text-amber-800">optional</span>
                                 </td>
-                                <td v-if="!editing" class="whitespace-nowrap px-3 py-1 text-right">{{ l.stock }}</td>
+                                <td v-if="!editing" class="whitespace-nowrap px-3 py-1 text-right">
+                                    {{ l.stock }}
+                                    <div v-if="Number(l.reserved)" class="text-[11px] text-muted-foreground" title="Reserved by work orders (parts ordered, not taken yet)">
+                                        reserved {{ l.reserved }} · free <span :class="Number(l.free) < 0 ? 'text-red-600' : ''">{{ l.free }}</span>
+                                    </div>
+                                </td>
                                 <td v-if="can.price && !editing" class="whitespace-nowrap px-3 py-1 text-right">
                                     <span v-if="l.cost_price" :class="l.cost_status === 'unverified' ? 'text-muted-foreground/70' : ''">{{ l.cost_price }} {{ l.cost_currency }}</span>
                                 </td>
@@ -418,8 +425,8 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                 </div>
 
                 <p v-if="Object.keys(subs).length" class="text-xs text-muted-foreground">
-                    <ArrowLeftRight class="inline size-3" /> = the part and its substitutes in the order of this BOM, with stock (green – in stock, red – none). A new work order takes the
-                    first one that has enough stock for the whole quantity, or the first one when none has enough.
+                    <ArrowLeftRight class="inline size-3" /> = the part and its substitutes in the order of this BOM, with free stock (stock − reserved by work orders; green – available,
+                    red – none). A new work order takes the first one that has enough free stock for the whole quantity, or the first one when none has enough.
                 </p>
                 <SubstitutesDialog :line-id="subsLine" :can-edit="can.edit" @close="subsLine = null" @changed="reloadSubs" />
 

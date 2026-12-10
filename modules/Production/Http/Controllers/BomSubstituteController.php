@@ -123,7 +123,8 @@ final class BomSubstituteController extends Controller
         $ids = [$partId, ...$links->map(fn ($k) => (int) $k->item_id === $partId ? (int) $k->substitute_id : (int) $k->item_id)->all()];
         $items = DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')->whereIn('i.id', $ids)->whereNull('i.deleted_at')
             ->get(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.is_preferred', 'i.unit_code', 'm.name as manufacturer',
-                DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock')])->keyBy('id');
+                DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
+                DB::raw('COALESCE((SELECT sum(r.quantity) FROM prd_reservations r WHERE r.item_id = i.id), 0) AS reserved')])->keyBy('id');
         $usable = [];
         $other = [];
         foreach ($ids as $id) {
@@ -135,7 +136,7 @@ final class BomSubstituteController extends Controller
             $direction = $link === null ? null : ($link->direction === 'both' ? 'both' : ((int) $link->item_id === $partId ? 'to_part' : 'from_part'));
             $row = (object) ['id' => $id, 'uuid' => $it->uuid, 'code' => $it->code, 'name' => $it->name, 'part_number' => $it->part_number,
                 'manufacturer' => $it->manufacturer, 'unit_code' => $it->unit_code, 'status' => $it->status, 'is_preferred' => (bool) $it->is_preferred,
-                'stock' => (float) $it->stock, 'is_original' => $id === $partId, 'link_id' => $link?->id, 'direction' => $direction];
+                'stock' => (float) $it->stock, 'reserved' => (float) $it->reserved, 'free' => (float) $it->stock - (float) $it->reserved, 'is_original' => $id === $partId, 'link_id' => $link?->id, 'direction' => $direction];
             if ($direction === 'from_part') {
                 $other[] = $row;
             } else {
@@ -145,6 +146,7 @@ final class BomSubstituteController extends Controller
         $usable = WoService::ordered($usable, $rank);
         $fmt = fn ($r, bool $use) => ['uuid' => $r->uuid, 'code' => $r->code, 'name' => $r->name, 'part_number' => $r->part_number, 'manufacturer' => $r->manufacturer,
             'unit_code' => $r->unit_code, 'inactive' => $r->status === 'inactive', 'is_original' => $r->is_original, 'stock' => WoService::plain($r->stock),
+            'reserved' => WoService::plain($r->reserved), 'free' => WoService::plain($r->free),
             'link_id' => $r->link_id !== null ? (int) $r->link_id : null, 'direction' => $r->direction, 'usable' => $use];
 
         return [

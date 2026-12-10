@@ -22,6 +22,8 @@ interface Row {
     inactive: boolean;
     is_original: boolean;
     stock: string;
+    reserved: string;
+    free: string;
     link_id: number | null;
     direction: 'both' | 'to_part' | 'from_part' | null;
     usable: boolean;
@@ -135,7 +137,7 @@ function resetOrder() {
                 <section class="space-y-2">
                     <h4 class="text-sm font-semibold">Order of preference in this BOM</h4>
                     <p class="text-xs text-muted-foreground">
-                        A new work order takes the first part that has enough stock for the whole quantity; when none has enough – the first one.
+                        A new work order takes the first part that has enough free stock (stock − reserved by work orders) for the whole quantity; when none has enough – the first one.
                         <template v-if="!data.custom"> Not set yet: the BOM part first.</template>
                     </p>
                     <div class="overflow-x-auto rounded-lg border">
@@ -144,7 +146,7 @@ function resetOrder() {
                                 <tr>
                                     <th class="w-8 px-2 py-1.5">#</th>
                                     <th class="px-2 py-1.5">Part</th>
-                                    <th class="px-2 py-1.5 text-right">Stock</th>
+                                    <th class="px-2 py-1.5 text-right" title="Stock minus the parts reserved by work orders">Free stock</th>
                                     <th class="px-2 py-1.5">Direction (global)</th>
                                     <th v-if="canEdit" class="px-2 py-1.5"></th>
                                 </tr>
@@ -158,9 +160,10 @@ function resetOrder() {
                                         <span v-if="r.inactive" class="ml-1 text-xs text-muted-foreground">(inactive)</span>
                                         <div class="text-xs text-muted-foreground">{{ r.name }}<template v-if="r.manufacturer"> · {{ r.manufacturer }}</template> · {{ r.code }}</div>
                                     </td>
-                                    <td :class="['whitespace-nowrap px-2 py-1.5 text-right tabular-nums', Number(r.stock) > 0 ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground']">
-                                        {{ r.stock }} {{ r.unit_code }}
-                                        <div v-if="needed" class="text-[11px] text-muted-foreground">for {{ Math.floor(Number(r.stock) / needed) }} pcs</div>
+                                    <td :class="['whitespace-nowrap px-2 py-1.5 text-right tabular-nums', Number(r.free) > 0 ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground']">
+                                        {{ r.free }} {{ r.unit_code }}
+                                        <div v-if="Number(r.reserved)" class="text-[11px] text-muted-foreground">stock {{ r.stock }} − reserved {{ r.reserved }}</div>
+                                        <div v-if="needed" class="text-[11px] text-muted-foreground">for {{ Math.max(0, Math.floor(Number(r.free) / needed)) }} pcs</div>
                                     </td>
                                     <td class="px-2 py-1.5">
                                         <span v-if="r.is_original" class="text-xs text-muted-foreground">—</span>
@@ -194,7 +197,7 @@ function resetOrder() {
                     <h4 class="text-sm font-semibold">Not used in this BOM</h4>
                     <p class="text-xs text-muted-foreground">{{ partLabel }} can replace these parts, but they cannot replace {{ partLabel }}.</p>
                     <div v-for="r in data.rows.filter((x) => !x.usable)" :key="r.uuid" :class="['flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-sm', r.link_id === highlight ? 'bg-amber-50 dark:bg-amber-950/30' : '']">
-                        <b>{{ label(r) }}</b> <span class="text-xs text-muted-foreground">{{ r.name }} · stock {{ r.stock }}</span>
+                        <b>{{ label(r) }}</b> <span class="text-xs text-muted-foreground">{{ r.name }} · free {{ r.free }}</span>
                         <template v-if="canEdit && r.link_id">
                             <select v-model="directions[r.link_id]" class="ml-auto h-8 rounded border border-input bg-background px-1 text-xs">
                                 <option value="both">{{ dirText(r, 'both') }}</option>

@@ -413,7 +413,8 @@ final class BomController extends Controller
             }
             foreach ($ordered as $pos => $c) {
                 $out[(int) $l->id][] = ['uuid' => $c->uuid, 'code' => $c->code, 'part_number' => $c->part_number, 'name' => $c->name,
-                    'stock' => WoService::plain($c->stock), 'inactive' => $c->status === 'inactive', 'is_original' => (bool) $c->is_original, 'rank' => $pos + 1];
+                    'stock' => WoService::plain($c->stock), 'reserved' => WoService::plain($c->reserved), 'free' => WoService::plain($c->free),
+                    'inactive' => $c->status === 'inactive', 'is_original' => (bool) $c->is_original, 'rank' => $pos + 1];
             }
         }
 
@@ -435,8 +436,11 @@ final class BomController extends Controller
                 'm.name as manufacturer', 'c.name as category',
                 DB::raw('COALESCE(fl.uuid, inv_default_image_uuid(i.package_id, i.category_id)) AS image_uuid'),
                 DB::raw('COALESCE((SELECT sum(quantity) FROM inv_stock_levels sl WHERE sl.item_id = i.id), 0) AS stock'),
+                DB::raw('COALESCE((SELECT sum(r.quantity) FROM prd_reservations r WHERE r.item_id = i.id), 0) AS reserved'),
             ])
             ->map(function ($l) use ($withPrice) {
+                $l->free = WoService::plain((float) $l->stock - (float) $l->reserved);
+                $l->reserved = WoService::plain($l->reserved);
                 $l->thumb = $l->image_uuid ? route('inventory.files.show', [$l->image_uuid, 'thumb']) : null;
                 $l->quantity = WoService::plain($l->quantity);
                 $l->stock = WoService::plain($l->stock);

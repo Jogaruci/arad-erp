@@ -21,6 +21,8 @@ interface Candidate {
     is_preferred: boolean;
     is_original: boolean;
     stock: string;
+    reserved: string; // by other work orders
+    free: string; // stock − reserved
     inactive: boolean;
 }
 interface Line {
@@ -46,6 +48,8 @@ interface Line {
     cost_currency: string | null;
     thumb: string | null;
     stock: string;
+    reserved: string;
+    free: string;
     required: string;
     short: boolean;
     candidates: Candidate[];
@@ -222,7 +226,7 @@ function done() {
 
 const chosen = (l: Line) => l.candidates.find((c) => c.id === lineState(l.id).item_id);
 const qty = computed(() => Number(form.quantity) - Number(props.wo.started_quantity));
-const lineShort = (l: Line) => !lineState(l.id).is_skipped && Number(chosen(l)?.stock ?? l.stock) < Number(l.quantity_per) * qty.value;
+const lineShort = (l: Line) => !lineState(l.id).is_skipped && Number(chosen(l)?.free ?? l.free) < Number(l.quantity_per) * qty.value;
 const shortCount = computed(() => props.lines.filter(lineShort).length);
 const editable = computed(() => props.can.edit || props.can.skip);
 
@@ -468,7 +472,7 @@ const eventText: Record<string, string> = {
                             <th class="px-3 py-2">Designator</th>
                             <th class="px-3 py-2 text-right">Per unit</th>
                             <th class="px-3 py-2 text-right">Required</th>
-                            <th class="px-3 py-2 text-right">Stock</th>
+                            <th class="px-3 py-2 text-right" title="Stock minus the parts reserved by other work orders">Free stock</th>
                             <th class="px-3 py-2">Manufacturer</th>
                             <th class="px-3 py-2 text-center">Use</th>
                             <th v-if="can.price" class="px-3 py-2 text-right">Price</th>
@@ -491,7 +495,7 @@ const eventText: Record<string, string> = {
                                     class="h-8 max-w-md rounded border border-input bg-background px-1 text-sm no-underline"
                                 >
                                     <option v-for="c in l.candidates" :key="c.id" :value="c.id">
-                                        {{ c.is_preferred ? '★ ' : '' }}{{ c.part_number || c.code }} · {{ c.name }} · stock {{ c.stock }}{{ c.is_original ? ' (BOM)' : '' }}{{ c.inactive ? ' – inactive' : '' }}
+                                        {{ c.is_preferred ? '★ ' : '' }}{{ c.part_number || c.code }} · {{ c.name }} · free {{ c.free }}{{ Number(c.reserved) ? ` (stock ${c.stock})` : '' }}{{ c.is_original ? ' (BOM)' : '' }}{{ c.inactive ? ' – inactive' : '' }}
                                     </option>
                                 </select>
                                 <div v-else class="font-medium">
@@ -508,7 +512,10 @@ const eventText: Record<string, string> = {
                             <td class="max-w-48 truncate px-3 py-1 text-xs" :title="l.designators ?? ''">{{ l.designators }}</td>
                             <td class="whitespace-nowrap px-3 py-1 text-right">{{ l.quantity_per }} <span class="text-xs text-muted-foreground">{{ l.unit_code }}</span></td>
                             <td class="whitespace-nowrap px-3 py-1 text-right font-medium">{{ fmt(Number(l.quantity_per) * qty) }}</td>
-                            <td :class="['whitespace-nowrap px-3 py-1 text-right', lineShort(l) ? 'font-semibold text-red-600' : '']">{{ chosen(l)?.stock ?? l.stock }}
+                            <td :class="['whitespace-nowrap px-3 py-1 text-right', lineShort(l) ? 'font-semibold text-red-600' : '']">{{ chosen(l)?.free ?? l.free }}
+                                <div v-if="Number(chosen(l)?.reserved ?? l.reserved)" class="text-[11px] font-normal text-muted-foreground" title="Reserved by other work orders">
+                                    stock {{ chosen(l)?.stock ?? l.stock }} − reserved {{ chosen(l)?.reserved ?? l.reserved }}
+                                </div>
                                 <div v-for="sw in l.sub_wos" :key="sw.uuid" class="text-[11px] font-normal">
                                     <Link :href="route('production.wos.show', sw.uuid)" class="text-sky-700 hover:underline" @click.stop>
                                         made by {{ sw.number }} ({{ sw.completed }}/{{ sw.quantity }})
