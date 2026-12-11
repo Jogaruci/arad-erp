@@ -11,7 +11,7 @@ import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import type { CategoryOption } from '@/lib/categories';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Plus, Search, Star, X } from 'lucide-vue-next';
-import { reactive, ref, watch } from 'vue';
+import { nextTick, reactive, ref, watch } from 'vue';
 
 interface Contact {
     name: string;
@@ -93,6 +93,12 @@ function edit(v: Vendor) {
     form.defaults(data);
     form.reset();
 }
+// below 2xl the form is above the list: bring it into view
+const formEl = ref<HTMLFormElement | null>(null);
+function showForm() {
+    if (window.innerWidth >= 1536) return;
+    nextTick(() => formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
 function create() {
     selectedId.value = null;
     mode.value = 'new';
@@ -141,11 +147,11 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                     <option v-for="c in categories" :key="c.id" :value="c.id">{{ '\u00a0\u00a0'.repeat(c.depth - 1) }}{{ c.depth === 1 ? `${c.name} (${c.section})` : c.name }}</option>
                 </select>
                 <label class="flex items-center gap-2 text-sm"><input v-model="filters.inactive" type="checkbox" class="size-4" /> Inactive too</label>
-                <Button v-if="can('purchase.vendor.manage')" size="sm" variant="secondary" @click="create"><Plus /> New vendor</Button>
+                <Button v-if="can('purchase.vendor.manage')" size="sm" variant="secondary" @click="create(); showForm()"><Plus /> New vendor</Button>
             </div>
 
-            <div class="grid gap-4 xl:grid-cols-[1fr_560px]">
-                <div class="overflow-x-auto rounded-xl border">
+            <div :class="['grid gap-4', mode !== 'none' ? '2xl:grid-cols-[minmax(0,1fr)_560px]' : '']">
+                <div class="min-w-0 overflow-x-auto rounded-xl border">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-muted">
                             <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -162,9 +168,9 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                                 v-for="v in vendors"
                                 :key="v.id"
                                 :class="['cursor-pointer border-b hover:bg-muted/40', v.id === selectedId ? '!bg-accent' : '', v.is_active ? '' : 'text-muted-foreground']"
-                                @click="edit(v)"
+                                @click="edit(v); showForm()"
                             >
-                                <td class="px-3 py-1.5 font-medium">{{ v.name }} <span class="text-xs font-normal text-muted-foreground">{{ v.code }}</span></td>
+                                <td class="min-w-48 px-3 py-1.5 font-medium">{{ v.name }} <span class="text-xs font-normal text-muted-foreground">{{ v.code }}</span></td>
                                 <td class="px-3 py-1.5">{{ country(v.country) }}</td>
                                 <td class="px-3 py-1.5">{{ v.currency_code }}</td>
                                 <td class="px-3 py-1.5 text-xs">
@@ -181,7 +187,7 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                     </table>
                 </div>
 
-                <form v-if="mode !== 'none'" class="space-y-4 rounded-xl border p-4" @submit.prevent="submit">
+                <form v-if="mode !== 'none'" ref="formEl" class="order-first min-w-0 space-y-4 rounded-xl border p-4 2xl:order-none" @submit.prevent="submit">
                     <div class="flex items-center justify-between">
                         <h3 class="font-semibold">{{ mode === 'new' ? 'New vendor' : form.name }}</h3>
                         <button type="button" @click="mode = 'none'"><X class="size-4" /></button>
