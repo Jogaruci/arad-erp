@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Finance\Services;
 
 use Illuminate\Support\Facades\DB;
+use Modules\Inventory\Support\PartMatch;
 use RuntimeException;
 
 /**
@@ -14,7 +15,11 @@ use RuntimeException;
  *   part number: part_num, part_number, part no, mpn
  *   price:       cost_price, price, unit_price, list_price (first one found, in this order)
  *   currency:    currency, currency_code (optional – otherwise the currency chosen in the form)
+ *   manufacturer: manufacturer, mfr, make, brand (optional – decides when several items have the same part number)
  *   name:        name (used only when the part number is empty and the name matches exactly one item)
+ *
+ * Part numbers are not unique: when several items have the part number and the manufacturer does not decide,
+ * the row is "choose" and the user picks the item (or skips the line) – $choices: line => item uuid | 'skip'.
  *
  * Imported prices get the status "unverified" (shown grey) until they are approved one by one.
  * By default prices that are already approved, entered by hand or from a purchase are kept.
@@ -22,17 +27,22 @@ use RuntimeException;
 final class PriceImport
 {
     /** @return array{rows: list<array<string, mixed>>, summary: array<string, int>} */
-    public function analyse(string $path, string $defaultCurrency, bool $overwrite): array
+    public function analyse(string $path, string $defaultCurrency, bool $overwrite, array $choices = []): array
     {
         $rows = $this->read($path);
         $currencies = DB::table('currencies')->pluck('code')->map(fn ($c) => strtoupper((string) $c))->all();
 
-        $parts = array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower(trim($r['part'])), $rows))));
-        $byPart = [];
-        foreach (array_chunk($parts, 500) as $chunk) {
-            foreach (DB::table('inv_items')->whereNull('deleted_at')->whereIn(DB::raw('lower(trim(part_number))'), $chunk)
-                ->get(['id', 'uuid', 'code', 'part_number', 'name', 'cost_price', 'cost_currency', 'cost_status']) as $i) {
-                $byPart[mb_strtolower(trim((string) $i->part_number))][] = $i;
+        $byPart = PartMatch::candidates(array_map(fn ($r) => $r['part'], $rows));
+        $ids = [];
+        foreach ($byPart as $list) {
+            foreach ($list as $c) {
+                $ids[] = (int) $c->id;
+            }
+        }
+        $cost = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            foreach (DB::table('inv_items')->whereIn('id', $chunk)->get(['id', 'uuid', 'code', 'part_number', 'name', 'cost_price', 'cost_currency', 'cost_status']) as $i) {
+                $cost[(int) $i->id] = $i;
             }
         }
         $names = array_values(array_unique(array_filter(array_map(fn ($r) => $r['part'] === '' ? mb_strtolower(trim($r['name'])) : '', $rows))));
@@ -46,7 +56,7 @@ final class PriceImport
 
         $out = [];
         $seen = [];
-        $summary = ['total' => 0, 'update' => 0, 'same' => 0, 'keep' => 0, 'not_found' => 0, 'no_price' => 0, 'ambiguous' => 0, 'duplicate' => 0, 'empty' => 0];
+        $summary = ['total' => 0, 'update' => 0, 'same' => 0, 'keep' => 0, 'not_found' => 0, 'no_price' => 0, 'choose' => 0, 'skipped' => 0, 'ambiguous' => 0, 'duplicate' => 0, 'empty' => 0];
         foreach ($rows as $r) {
             if ($r['part'] === '' && $r['name'] === '') {
                 $summary['empty']++;
@@ -55,12 +65,36 @@ final class PriceImport
             }
             $summary['total']++;
             $currency = $r['currency'] !== '' ? strtoupper($r['currency']) : $defaultCurrency;
-            $row = ['line' => $r['line'], 'part_number' => $r['part'], 'name' => $r['name'], 'price' => $r['price'], 'currency' => $currency,
-                'item' => null, 'old_price' => null, 'old_currency' => null, 'old_status' => null, 'action' => '', 'message' => ''];
+            $row = ['line' => $r['line'], 'part_number' => $r['part'], 'name' => $r['name'], 'manufacturer' => $r['maker'], 'price' => $r['price'], 'currency' => $currency,
+                'item' => null, 'old_price' => null, 'old_currency' => null, 'old_status' => null, 'action' => '', 'message' => '', 'candidates' => []];
 
+            $pick = null;      // matched item (with cost fields)
+            $choose = '';      // reason when the user has to choose
             if ($r['part'] !== '') {
-                $found = $byPart[mb_strtolower(trim($r['part']))] ?? [];
                 $how = 'part number';
+                $cands = $byPart[mb_strtolower(trim($r['part']))] ?? [];
+                $found = $cands;
+                $chosen = $choices[(string) $r['line']] ?? $choices[$r['line']] ?? null;
+                if ($chosen === 'skip' && $cands !== []) {
+                    $found = [];
+                    $choose = 'skip';
+                } elseif ($chosen !== null && ($hit = array_values(array_filter($cands, fn ($c) => $c->uuid === $chosen))) !== []) {
+                    $pick = $cost[(int) $hit[0]->id] ?? null;
+                } elseif ($cands !== []) {
+                    $res = PartMatch::resolve($cands, $r['maker']);
+                    if ($res['item'] !== null) {
+                        $pick = $cost[(int) $res['item']->id] ?? null;
+                    } else {
+                        $choose = $res['why'];
+                    }
+                }
+                if ($pick === null && $choose === '' && $cands !== []) {
+                    $choose = 'item not found';
+                }
+                $found = $pick !== null ? [$pick] : ($choose !== '' ? [] : $found);
+                if ($cands !== [] && (count($cands) > 1 || $chosen !== null || $choose !== '')) {
+                    $row['candidates'] = array_map(fn ($c) => array_diff_key(PartMatch::brief($c), ['id' => 0]), $cands);
+                }
             } else {
                 $found = $byName[mb_strtolower(trim($r['name']))] ?? [];
                 $how = 'name (no part number)';
@@ -75,6 +109,12 @@ final class PriceImport
             } elseif (! in_array($currency, $currencies, true)) {
                 $row['action'] = 'no_price';
                 $row['message'] = "unknown currency {$currency}";
+            } elseif ($choose === 'skip') {
+                $row['action'] = 'skipped';
+                $row['message'] = 'skipped (your choice)';
+            } elseif ($choose !== '') {
+                $row['action'] = 'choose';
+                $row['message'] = $choose;
             } elseif ($found === []) {
                 $row['action'] = 'not_found';
                 $row['message'] = "no item with this {$how}";
@@ -83,7 +123,7 @@ final class PriceImport
                 $row['message'] = count($found) . " items with this {$how}";
             }
 
-            if (count($found) === 1) {
+            if (count($found) === 1 && $choose === '') {
                 $i = $found[0];
                 $row['item'] = ['uuid' => $i->uuid, 'code' => $i->code, 'part_number' => $i->part_number, 'name' => $i->name, 'id' => (int) $i->id];
                 $row['old_price'] = $i->cost_price !== null ? (float) $i->cost_price : null;
@@ -140,7 +180,7 @@ final class PriceImport
         return $n;
     }
 
-    /** @return list<array{line: int, part: string, name: string, price: ?float, raw_price: string, currency: string}> */
+    /** @return list<array{line: int, part: string, name: string, maker: string, price: ?float, raw_price: string, currency: string}> */
     private function read(string $path): array
     {
         $fh = fopen($path, 'rb');
@@ -166,6 +206,7 @@ final class PriceImport
         $cPrice = $find(['cost_price', 'price', 'unit_price', 'cost', 'list_price']);
         $cCur = $find(['currency', 'currency_code', 'cur']);
         $cName = $find(['name', 'description']);
+        $cMaker = $find(['manufacturer', 'manufacturer_name', 'mfr', 'mfg', 'make', 'brand']);
         if ($cPart === null || $cPrice === null) {
             fclose($fh);
             throw new RuntimeException('The file needs a header with a part number column (part_num / part_number) and a price column (cost_price / price).');
@@ -190,6 +231,7 @@ final class PriceImport
                 'line' => $line,
                 'part' => trim((string) ($cells[$cPart] ?? '')),
                 'name' => $cName !== null ? trim((string) ($cells[$cName] ?? '')) : '',
+                'maker' => $cMaker !== null ? trim((string) ($cells[$cMaker] ?? '')) : '',
                 'price' => $price,
                 'raw_price' => $raw,
                 'currency' => $cCur !== null ? trim((string) ($cells[$cCur] ?? '')) : '',

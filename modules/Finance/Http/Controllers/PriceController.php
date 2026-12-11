@@ -138,7 +138,7 @@ final class PriceController extends Controller
     {
         [$file, $data] = $this->importInput($request);
         try {
-            $result = $import->analyse($file->getRealPath(), $data['currency'], $request->boolean('overwrite'));
+            $result = $import->analyse($file->getRealPath(), $data['currency'], $request->boolean('overwrite'), $this->choices($request));
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['file' => $e->getMessage()]);
         }
@@ -155,7 +155,7 @@ final class PriceController extends Controller
     {
         [$file, $data] = $this->importInput($request);
         try {
-            $result = $import->analyse($file->getRealPath(), $data['currency'], $request->boolean('overwrite'));
+            $result = $import->analyse($file->getRealPath(), $data['currency'], $request->boolean('overwrite'), $this->choices($request));
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['file' => $e->getMessage()]);
         }
@@ -166,12 +166,21 @@ final class PriceController extends Controller
 
     // ------------------------------------------------------------------
 
+    /** @return array<string, string> line => item uuid | 'skip' (several items with the same part number) */
+    private function choices(Request $request): array
+    {
+        $c = json_decode((string) $request->input('choices', '{}'), true);
+
+        return is_array($c) ? array_filter($c, fn ($v) => is_string($v) && strlen($v) <= 40) : [];
+    }
+
     private function importInput(Request $request): array
     {
         $data = $request->validate([
             'file' => ['required', 'file', 'max:10240', 'mimes:csv,txt'],
             'currency' => ['required', Rule::exists('currencies', 'code')],
             'overwrite' => ['nullable', 'string', 'max:5'],
+            'choices' => ['nullable', 'string', 'max:200000'],
         ]);
 
         return [$request->file('file'), $data];

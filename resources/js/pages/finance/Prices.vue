@@ -144,8 +144,11 @@ interface ImportRow {
     line: number;
     part_number: string;
     name: string;
+    manufacturer: string;
     price: number | null;
     currency: string;
+    // several items with this part number and the manufacturer does not decide: the user chooses
+    candidates: { uuid: string; code: string; name: string; manufacturer: string | null; category: string | null; status: string }[];
     item: { uuid: string; code: string; part_number: string | null; name: string } | null;
     old_price: number | null;
     old_currency: string | null;
@@ -155,21 +158,37 @@ interface ImportRow {
 }
 const ACTIONS: Record<string, string> = {
     update: 'Will be imported',
+    choose: 'Choose the item',
     same: 'Same price',
     keep: 'Approved price kept',
     not_found: 'Item not found',
     no_price: 'No / zero price',
     ambiguous: 'Several items',
     duplicate: 'Duplicate line',
+    skipped: 'Skipped',
 };
 const showImport = ref(false);
 const imp = reactive({ file: null as File | null, currency: 'INR', overwrite: false, busy: false, error: '', done: '' });
 const preview = ref<{ rows: ImportRow[]; summary: Record<string, number>; fileName: string } | null>(null);
 const previewFilter = ref('update');
 const previewRows = computed(() => (preview.value ? preview.value.rows.filter((r) => r.action === previewFilter.value) : []));
+// line => item uuid | 'skip' (same part number on several items)
+const choices = ref<Record<number, string>>({});
+async function choose(line: number, value: string) {
+    if (value) choices.value = { ...choices.value, [line]: value };
+    else {
+        const c = { ...choices.value };
+        delete c[line];
+        choices.value = c;
+    }
+    const keep = previewFilter.value;
+    await runPreview();
+    if (preview.value && (preview.value.summary[keep] ?? 0) > 0) previewFilter.value = keep;
+}
 function onFile(e: Event) {
     imp.file = (e.target as HTMLInputElement).files?.[0] ?? null;
     preview.value = null;
+    choices.value = {};
     imp.done = '';
 }
 function formData() {
@@ -177,6 +196,7 @@ function formData() {
     if (imp.file) f.append('file', imp.file);
     f.append('currency', imp.currency);
     if (imp.overwrite) f.append('overwrite', '1');
+    f.append('choices', JSON.stringify(choices.value));
     return f;
 }
 async function runPreview() {
@@ -186,7 +206,7 @@ async function runPreview() {
     imp.done = '';
     try {
         preview.value = await sendForm(route('finance.prices.import.preview'), formData());
-        previewFilter.value = preview.value.summary.update ? 'update' : 'not_found';
+        previewFilter.value = preview.value.summary.choose ? 'choose' : preview.value.summary.update ? 'update' : 'not_found';
     } catch (e) {
         imp.error = (e as Error).message;
     } finally {
@@ -201,6 +221,7 @@ async function runImport() {
         const res = await sendForm<{ updated: number }>(route('finance.prices.import'), formData());
         imp.done = `${res.updated} price(s) imported as not approved (grey). Approve them below one by one.`;
         preview.value = null;
+        choices.value = {};
         router.reload({ only: ['rows', 'counts', 'total'] });
         filters.status = 'unverified';
     } catch (e) {
@@ -231,8 +252,9 @@ const statusClass = (s: string | null) =>
                         <h2 class="font-semibold">Import prices (CSV)</h2>
                         <p class="text-sm text-muted-foreground">
                             Columns by header: <span class="font-mono">part_num</span> or <span class="font-mono">part_number</span>, <span class="font-mono">cost_price</span> or
-                            <span class="font-mono">price</span>, optional <span class="font-mono">currency</span>. Items are matched by part number (rows without one: by exact
-                            name). Imported prices are <b>not approved</b> (grey) until you approve them. Empty, 0 and “nan” prices are skipped.
+                            <span class="font-mono">price</span>, optional <span class="font-mono">currency</span> and <span class="font-mono">manufacturer</span>. Items are
+                            matched by part number (rows without one: by exact name). When several items have the part number, the manufacturer decides – otherwise
+                            the line is yellow and you choose the item. Imported prices are <b>not approved</b> (grey) until you approve them. Empty, 0 and “nan” prices are skipped.
                         </p>
                     </div>
                     <button type="button" class="rounded p-1 text-muted-foreground hover:bg-accent" @click="showImport = false"><X class="size-4" /></button>
@@ -283,17 +305,31 @@ const statusClass = (s: string | null) =>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr v-for="r in previewRows" :key="r.line" class="border-t">
+                                <tr v-for="r in previewRows" :key="r.line" :class="['border-t', r.action === 'choose' ? 'bg-amber-50 dark:bg-amber-950/20' : '']">
                                     <td class="px-2 py-1 text-muted-foreground">{{ r.line }}</td>
                                     <td class="px-2 py-1">
                                         <span class="font-mono">{{ r.part_number || '—' }}</span>
                                         <div class="text-xs text-muted-foreground">{{ r.name }}</div>
+                                        <div v-if="r.manufacturer" class="text-xs text-muted-foreground">{{ r.manufacturer }}</div>
                                     </td>
                                     <td class="px-2 py-1 text-right tabular-nums">{{ r.price ?? '—' }} {{ r.price !== null ? r.currency : '' }}</td>
                                     <td class="px-2 py-1">
                                         <template v-if="r.item"
                                             ><span class="font-mono text-xs">{{ r.item.code }}</span> {{ r.item.name }}</template
                                         >
+                                        <select
+                                            v-if="r.candidates?.length && (r.action === 'choose' || choices[r.line])"
+                                            class="mt-1 h-8 w-full max-w-md rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                                            :value="choices[r.line] ?? ''"
+                                            :disabled="imp.busy"
+                                            @change="choose(r.line, ($event.target as HTMLSelectElement).value)"
+                                        >
+                                            <option value="">— choose the item (manufacturer in the file: {{ r.manufacturer || 'none' }}) —</option>
+                                            <option v-for="c in r.candidates" :key="c.uuid" :value="c.uuid">
+                                                {{ c.code }} · {{ c.name }} · {{ c.manufacturer || 'no manufacturer' }}{{ c.category ? ` · ${c.category}` : '' }}
+                                            </option>
+                                            <option value="skip">skip this line</option>
+                                        </select>
                                     </td>
                                     <td :class="['px-2 py-1 text-right tabular-nums', statusClass(r.old_status)]">
                                         {{ r.old_price ?? '' }} {{ r.old_price !== null ? r.old_currency : '' }}
@@ -310,6 +346,9 @@ const statusClass = (s: string | null) =>
                         <Button :disabled="imp.busy || !preview.summary.update" @click="runImport">
                             <LoaderCircle v-if="imp.busy" class="mr-1 size-4 animate-spin" /> Import {{ preview.summary.update ?? 0 }} price(s)
                         </Button>
+                        <span v-if="preview.summary.choose" class="rounded bg-amber-100 px-1.5 text-sm font-medium text-amber-900"
+                            >{{ preview.summary.choose }} line(s) to choose – not imported until chosen</span
+                        >
                         <span class="text-sm text-muted-foreground">{{ preview.fileName }}</span>
                     </div>
                 </template>
