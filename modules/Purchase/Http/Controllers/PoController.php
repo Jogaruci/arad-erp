@@ -56,10 +56,10 @@ final class PoController extends Controller
         if (! empty($f['q'])) {
             $like = '%' . addcslashes(mb_strtolower($f['q']), '%_\\') . '%';
             $query->where(fn ($w) => $w->whereRaw('lower(p.number) LIKE ?', [$like])->orWhereRaw('lower(s.name) LIKE ?', [$like])
-                ->orWhereExists(fn ($x) => $x->from('pur_po_lines as pl')->join('inv_items as i', 'i.id', '=', 'pl.item_id')
+                ->orWhereExists(fn ($x) => $x->from('pur_po_lines as pl')->leftJoin('inv_items as i', 'i.id', '=', 'pl.item_id')
                     ->whereColumn('pl.po_id', 'p.id')
-                    ->where(fn ($y) => $y->whereRaw('lower(i.name) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(i.part_number, \'\')) LIKE ?', [$like])
-                        ->orWhereRaw('lower(i.code) LIKE ?', [$like]))));
+                    ->where(fn ($y) => $y->whereRaw('lower(COALESCE(i.name, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(i.part_number, \'\')) LIKE ?', [$like])
+                        ->orWhereRaw('lower(COALESCE(i.code, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(pl.description, \'\')) LIKE ?', [$like]))));
         }
         if (! empty($f['from'])) {
             $query->whereDate('p.order_date', '>=', $f['from']);
@@ -75,7 +75,8 @@ final class PoController extends Controller
             'pendingApproval' => DB::table('pur_pos')->where('status', 'pending_approval')->count(),
             'rows' => $query->orderByDesc('p.id')->limit(500)->get([
                 'p.uuid', 'p.number', 'p.status', 'p.currency_code', 'p.order_date', 'p.due_date', 'p.shipping_cost', 's.name as vendor', 's.country',
-                'u.name as prepared_by', 'a.name as approved_by',
+                'u.name as prepared_by', 'a.name as approved_by', 'p.custom_kind',
+                DB::raw("(SELECT string_agg(pl.description, ' · ' ORDER BY pl.sort, pl.id) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS custom_text"),
                 DB::raw('(SELECT count(*) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS lines'),
                 DB::raw('(SELECT COALESCE(sum(pl.quantity * pl.unit_price), 0) FROM pur_po_lines pl WHERE pl.po_id = p.id) AS subtotal'),
                 DB::raw(\Modules\Purchase\Services\DocMail::unseenSql('po', 'p')),
@@ -85,7 +86,10 @@ final class PoController extends Controller
 
                 return $r;
             }),
-            'can' => ['create' => $request->user()->can('purchase.po.create') && $prices, 'prices' => $prices],
+            'can' => ['create' => $request->user()->can('purchase.po.create') && $prices, 'prices' => $prices,
+                'custom' => $request->user()->can('purchase.po.create') && $prices && $request->user()->can('purchase.request.custom')],
+            'currencies' => DB::table('currencies')->where('is_active', true)->orderBy('sort')->pluck('code'),
+            'vendorCurrencies' => DB::table('inv_suppliers')->whereNull('deleted_at')->where('is_active', true)->pluck('currency_code', 'id'),
         ]);
     }
 
@@ -132,6 +136,7 @@ final class PoController extends Controller
                 'currency_code' => $po->currency_code, 'order_date' => $po->order_date, 'due_date' => $po->due_date,
                 'shipping_mode' => $po->shipping_mode, 'freight_by' => $po->freight_by, 'tax_note' => $po->tax_note,
                 'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => $prices ? Num::plain($po->shipping_cost) : null,
+                'custom_kind' => $po->custom_kind,
                 'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'ordered_online' => (bool) ($po->ordered_online ?? false), 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
                 'prepared_by' => DB::table('users')->where('id', $po->prepared_by)->value('name'),
                 'approved_by' => DB::table('users')->where('id', $po->approved_by)->value('name'),
@@ -164,7 +169,9 @@ final class PoController extends Controller
                 'draft' => $canCreate && in_array($po->status, ['pending_approval', 'approved'], true),
                 'cancel' => ($canCreate && in_array($po->status, ['draft', 'pending_approval', 'approved'], true)) || ($canApprove && $po->status === 'sent'),
                 'delete' => $canCreate && $po->status === 'draft',
-                'receive' => $canCreate && in_array($po->status, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, true),
+                // a service is not received into stock: it is marked as done
+                'receive' => $canCreate && $po->custom_kind !== 'service' && in_array($po->status, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, true),
+                'done' => $canCreate && $po->custom_kind === 'service' && in_array($po->status, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, true),
                 'close' => $canCreate && in_array($po->status, ['sent', 'partial'], true),
                 'approver' => $canApprove,
                 'prices' => $prices,
@@ -192,7 +199,10 @@ final class PoController extends Controller
             'shipping_cost' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'lines' => ['array', 'max:500'],
             'lines.*.id' => ['nullable', 'integer'],
-            'lines.*.item_uuid' => ['required', 'uuid'],
+            // custom PO: text lines; other POs: Inventory items
+            'lines.*.item_uuid' => [$po->custom_kind ? 'nullable' : 'required', 'uuid'],
+            'lines.*.description' => [$po->custom_kind ? 'required' : 'nullable', 'string', 'max:1000'],
+            'lines.*.unit' => ['nullable', 'string', 'max:20'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
             'lines.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
             'lines.*.note' => ['nullable', 'string', 'max:300'],
@@ -200,17 +210,20 @@ final class PoController extends Controller
 
         $user = $request->user();
         $approver = $user->can('purchase.po.approve');
-        $items = DB::table('inv_items')->whereIn('uuid', array_column($data['lines'] ?? [], 'item_uuid'))->whereNull('deleted_at')->pluck('id', 'uuid');
+        $items = DB::table('inv_items')->whereIn('uuid', array_filter(array_column($data['lines'] ?? [], 'item_uuid')))->whereNull('deleted_at')->pluck('id', 'uuid');
+        $custom = $po->custom_kind !== null;
 
         $reset = false;
-        $this->guardWrite(function () use ($po, $data, $items, $approver, $user, &$reset): void {
+        $this->guardWrite(function () use ($po, $data, $items, $approver, $user, $custom, &$reset): void {
             $keep = [];
             foreach ($data['lines'] ?? [] as $i => $line) {
-                $itemId = $items[$line['item_uuid']] ?? null;
-                if ($itemId === null) {
+                $itemId = $custom ? null : ($items[$line['item_uuid']] ?? null);
+                if (! $custom && $itemId === null) {
                     continue;
                 }
-                $values = ['item_id' => $itemId, 'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
+                $what = $custom ? ['description' => trim((string) $line['description']), 'unit' => ($line['unit'] ?? '') !== '' ? trim((string) $line['unit']) : null]
+                    : ['item_id' => $itemId];
+                $values = $what + ['quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
                     'note' => ($line['note'] ?? '') !== '' ? $line['note'] : null, 'sort' => ($i + 1) * 10, 'updated_at' => now()];
                 if (! empty($line['id']) && DB::table('pur_po_lines')->where('po_id', $po->id)->where('id', $line['id'])->exists()) {
                     DB::table('pur_po_lines')->where('id', $line['id'])->update($values);
@@ -334,6 +347,22 @@ final class PoController extends Controller
         return back()->with('success', "{$po->number} cancelled.");
     }
 
+    /** Custom service: done (nothing is received into stock). */
+    public function done(Request $request, string $uuid): RedirectResponse
+    {
+        $po = $this->find($uuid);
+        abort_unless($request->user()->can('purchase.price.view') && $po->custom_kind === 'service', 404);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:500']]);
+        $this->expect($po, \Modules\Purchase\Services\ReceiptService::RECEIVABLE, (int) $request->input('version'));
+        $this->guardWrite(function () use ($po, $request, $data): void {
+            DB::table('pur_po_lines')->where('po_id', $po->id)->update(['received_quantity' => DB::raw('quantity'), 'updated_at' => now()]);
+            $this->updateVersioned('pur_pos', (int) $po->id, (int) $po->version, ['status' => 'received', 'updated_at' => now()]);
+            $this->po->event((int) $po->id, 'done', $data['note'] ?? 'Service done', $request->user()->id);
+        });
+
+        return back()->with('success', "{$po->number}: service marked as done.");
+    }
+
     /** Nothing more will come: the rest is no longer "on order". */
     public function close(Request $request, string $uuid): RedirectResponse
     {
@@ -361,6 +390,9 @@ final class PoController extends Controller
             // its RFQ can be used again
             if ($po->rfq_id) {
                 DB::table('pur_rfqs')->where('id', $po->rfq_id)->where('status', 'converted')->update(['status' => 'quoted', 'updated_at' => now()]);
+                // a custom request closed by this PO is open again
+                DB::table('pur_requests')->where('rfq_id', $po->rfq_id)->where('status', 'closed')
+                    ->update(['status' => 'open', 'closed_by' => null, 'closed_at' => null, 'updated_at' => now()]);
             }
             DB::table('pur_pos')->where('id', $po->id)->delete();
         });
@@ -390,6 +422,12 @@ final class PoController extends Controller
         foreach ($this->lines((int) $po->id) as $l) {
             $ext = (float) $l->quantity * (float) $l->unit_price;
             $subtotal += $ext;
+            if ($l->code === null) {   // custom line: the description
+                $lines[] = ['product' => (string) $l->description, 'sub' => (string) $l->note, 'qty' => (string) $l->quantity, 'unit' => $l->unit,
+                    'price' => Num::money($l->unit_price), 'ext' => number_format($ext, 2, '.', ',')];
+
+                continue;
+            }
             $lines[] = [
                 'product' => $l->part_number ?: $l->name,
                 'sub' => implode(' · ', array_filter([
@@ -472,16 +510,17 @@ final class PoController extends Controller
     private function lines(int $poId): Collection
     {
         return DB::table('pur_po_lines as pl')
-            ->join('inv_items as i', 'i.id', '=', 'pl.item_id')
+            ->leftJoin('inv_items as i', 'i.id', '=', 'pl.item_id')   // custom lines: description, no item
             ->join('pur_pos as p', 'p.id', '=', 'pl.po_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('pur_deficit as d', 'd.item_id', '=', 'i.id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->where('pl.po_id', $poId)
             ->orderBy('pl.sort')->orderBy('pl.id')
-            ->get(['pl.id', 'pl.quantity', 'pl.unit_price', 'pl.received_quantity', 'pl.note', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number',
-                'i.unit_code as unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
-                DB::raw(Demand::thumbSql() . ' AS image_uuid'),
+            ->get(['pl.id', 'pl.quantity', 'pl.unit_price', 'pl.received_quantity', 'pl.note', 'i.uuid as item_uuid', 'i.code',
+                DB::raw('COALESCE(i.name, pl.description) AS name'), 'pl.description', 'i.part_number',
+                DB::raw("COALESCE(i.unit_code, pl.unit, '') AS unit"), 'pl.unit as custom_unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
+                DB::raw('CASE WHEN i.id IS NULL THEN NULL ELSE ' . Demand::thumbSql() . ' END AS image_uuid'),
                 DB::raw('(SELECT max(moq) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = p.supplier_id) AS moq'),
                 DB::raw('(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = p.supplier_id) AS supplier_part_number')])
             ->map(function ($l) {

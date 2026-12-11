@@ -11,7 +11,7 @@ import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import type { CategoryOption } from '@/lib/categories';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Plus, Search, Star, X } from 'lucide-vue-next';
-import { nextTick, reactive, ref, watch } from 'vue';
+import { nextTick, onMounted, reactive, ref, watch } from 'vue';
 
 interface Contact {
     name: string;
@@ -52,6 +52,8 @@ const props = defineProps<{
     currencies: string[];
     filters: { q: string; inactive: boolean; category: number | null };
     categories: CategoryOption[];
+    // "Create vendor" from a custom RFQ: after saving, back to that RFQ with the vendor chosen
+    forRfq: { uuid: string; number: string } | null;
 }>();
 const { can } = usePermissions();
 
@@ -108,9 +110,18 @@ function create() {
 }
 function submit() {
     const opts = { preserveScroll: true, onSuccess: () => (mode.value === 'new' ? (mode.value = 'none') : undefined) };
-    if (mode.value === 'new') form.post(route('purchase.vendors.store'), opts);
+    if (mode.value === 'new') {
+        form.transform((d) => ({ ...d, for_rfq: props.forRfq?.uuid ?? null })).post(route('purchase.vendors.store'), opts);
+        form.transform((d) => d);
+    }
     else if (selectedId.value) form.put(route('purchase.vendors.update', selectedId.value), opts);
 }
+onMounted(() => {
+    if (props.forRfq && can('purchase.vendor.manage')) {
+        create();
+        showForm();
+    }
+});
 // keep the edited vendor in sync after saving (new version)
 watch(
     () => props.vendors,
@@ -190,6 +201,9 @@ const country = (code: string) => COUNTRIES.find((c) => c[0] === code)?.[1] ?? c
                 <form v-if="mode !== 'none'" ref="formEl" class="order-first min-w-0 space-y-4 rounded-xl border p-4 2xl:order-none" @submit.prevent="submit">
                     <div class="flex items-center justify-between">
                         <h3 class="font-semibold">{{ mode === 'new' ? 'New vendor' : form.name }}</h3>
+                        <span v-if="mode === 'new' && forRfq" class="rounded bg-violet-100 px-2 py-0.5 text-xs text-violet-800">
+                            after saving: back to {{ forRfq.number }} with this vendor
+                        </span>
                         <button type="button" @click="mode = 'none'"><X class="size-4" /></button>
                     </div>
                     <fieldset :disabled="!can('purchase.vendor.manage')" class="space-y-4">

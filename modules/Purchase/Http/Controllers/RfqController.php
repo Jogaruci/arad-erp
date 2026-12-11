@@ -14,6 +14,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Purchase\Services\CustomOrder;
 use Modules\Purchase\Services\DocumentHtml;
 use Modules\Purchase\Services\RfqExport;
 use Modules\Purchase\Services\PoService;
@@ -45,7 +46,8 @@ final class RfqController extends Controller
         $status = $f['status'] ?? 'open';
         $prices = $request->user()->can('purchase.price.view');
 
-        $query = DB::table('pur_rfqs as r')->join('inv_suppliers as s', 's.id', '=', 'r.supplier_id')
+        // custom RFQs may have no vendor yet
+        $query = DB::table('pur_rfqs as r')->leftJoin('inv_suppliers as s', 's.id', '=', 'r.supplier_id')
             ->leftJoin('users as u', 'u.id', '=', 'r.created_by');
         if ($status === 'open') {
             $query->whereIn('r.status', ['draft', 'sent', 'quoted']);
@@ -57,11 +59,11 @@ final class RfqController extends Controller
         }
         if (! empty($f['q'])) {
             $like = '%' . addcslashes(mb_strtolower($f['q']), '%_\\') . '%';
-            $query->where(fn ($w) => $w->whereRaw('lower(r.number) LIKE ?', [$like])->orWhereRaw('lower(s.name) LIKE ?', [$like])
-                ->orWhereExists(fn ($x) => $x->from('pur_rfq_lines as rl')->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+            $query->where(fn ($w) => $w->whereRaw('lower(r.number) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(s.name, \'\')) LIKE ?', [$like])
+                ->orWhereExists(fn ($x) => $x->from('pur_rfq_lines as rl')->leftJoin('inv_items as i', 'i.id', '=', 'rl.item_id')
                     ->whereColumn('rl.rfq_id', 'r.id')
-                    ->where(fn ($y) => $y->whereRaw('lower(i.name) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(i.part_number, \'\')) LIKE ?', [$like])
-                        ->orWhereRaw('lower(i.code) LIKE ?', [$like]))));
+                    ->where(fn ($y) => $y->whereRaw('lower(COALESCE(i.name, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(i.part_number, \'\')) LIKE ?', [$like])
+                        ->orWhereRaw('lower(COALESCE(i.code, \'\')) LIKE ?', [$like])->orWhereRaw('lower(COALESCE(rl.description, \'\')) LIKE ?', [$like]))));
         }
         if (! empty($f['from'])) {
             $query->whereDate('r.created_at', '>=', $f['from']);
@@ -74,8 +76,9 @@ final class RfqController extends Controller
             'filters' => ['status' => $status, 'vendor' => $f['vendor'] ?? null, 'q' => $f['q'] ?? '', 'from' => $f['from'] ?? '', 'to' => $f['to'] ?? ''],
             'statuses' => self::STATUSES,
             'vendors' => DB::table('inv_suppliers')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name']),
-            'rows' => $query->orderBy('s.name')->orderByDesc('r.id')->limit(500)->get([
+            'rows' => $query->orderByRaw('s.name NULLS FIRST')->orderByDesc('r.id')->limit(500)->get([
                 'r.uuid', 'r.number', 'r.status', 'r.currency_code', 'r.created_at', 'r.sent_at', 's.name as vendor', 's.country', 'u.name as created_by',
+                'r.custom_kind', DB::raw("(SELECT string_agg(rl.description, ' · ' ORDER BY rl.sort, rl.id) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id) AS custom_text"),
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id) AS lines'),
                 DB::raw('(SELECT count(*) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.unit_price IS NOT NULL) AS priced'),
                 DB::raw('(SELECT sum(rl.quantity * rl.unit_price) FROM pur_rfq_lines rl WHERE rl.rfq_id = r.id AND rl.is_selected) AS total'),
@@ -95,8 +98,14 @@ final class RfqController extends Controller
             'rfq' => [
                 'uuid' => $rfq->uuid, 'number' => $rfq->number, 'status' => $rfq->status, 'currency_code' => $rfq->currency_code,
                 'notes' => $rfq->notes, 'version' => $rfq->version, 'created_at' => $rfq->created_at, 'sent_at' => $rfq->sent_at,
-                'vendor' => DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first(['id', 'name', 'country', 'email', 'phone', 'currency_code']),
+                'vendor' => $rfq->supplier_id ? DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first(['id', 'name', 'country', 'email', 'phone', 'currency_code']) : null,
+                'custom_kind' => $rfq->custom_kind,
+                // the custom request it came from
+                'request' => $rfq->custom_kind ? DB::table('pur_requests as q')->leftJoin('users as u', 'u.id', '=', 'q.requested_by')->where('q.rfq_id', $rfq->id)
+                    ->first(['q.number', 'q.needed_by', 'q.note', 'q.created_at', 'u.name as requested_by']) : null,
             ],
+            // custom RFQ: the vendor is chosen here
+            'vendors' => $rfq->custom_kind ? DB::table('inv_suppliers')->whereNull('deleted_at')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'currency_code']) : [],
             'lines' => $request->user()->can('purchase.price.view') ? $this->lines((int) $rfq->id)
                 : $this->lines((int) $rfq->id)->map(fn ($l) => tap($l, fn () => $l->unit_price = null)),
             'statuses' => self::STATUSES,
@@ -105,6 +114,7 @@ final class RfqController extends Controller
                 'edit' => $request->user()->can('purchase.rfq.manage') && $request->user()->can('purchase.price.view') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
                 'prices' => $request->user()->can('purchase.price.view'),
                 'toPo' => $request->user()->can('purchase.po.create') && in_array($rfq->status, ['draft', 'sent', 'quoted'], true),
+                'createVendor' => $request->user()->can('purchase.vendor.manage'),
             ],
             'po' => DB::table('pur_po_lines as pl')->join('pur_rfq_lines as rl', 'rl.id', '=', 'pl.rfq_line_id')->join('pur_pos as p', 'p.id', '=', 'pl.po_id')
                 ->where('rl.rfq_id', $rfq->id)->select('p.uuid', 'p.number')->distinct()->get(),
@@ -119,17 +129,38 @@ final class RfqController extends Controller
             'version' => ['required', 'integer'],
             'currency_code' => ['required', Rule::exists('currencies', 'code')],
             'notes' => ['nullable', 'string', 'max:3000'],
+            // custom RFQ: the vendor (may still be empty while a draft) and text lines that can be added
+            'supplier_id' => ['nullable', 'integer', Rule::exists('inv_suppliers', 'id')->whereNull('deleted_at')],
             'lines' => ['array', 'max:500'],
-            'lines.*.id' => ['required', 'integer'],
+            'lines.*.id' => [$rfq->custom_kind ? 'nullable' : 'required', 'integer'],
+            'lines.*.description' => [$rfq->custom_kind ? 'required' : 'nullable', 'string', 'max:1000'],
+            'lines.*.unit' => ['nullable', 'string', 'max:20'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
             'lines.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'lines.*.is_selected' => ['required', 'boolean'],
             'lines.*.note' => ['nullable', 'string', 'max:300'],
         ]);
 
-        $this->guardWrite(function () use ($rfq, $data): void {
+        $custom = $rfq->custom_kind !== null;
+        if ($custom && $rfq->status !== 'draft' && $rfq->supplier_id !== null && (int) ($data['supplier_id'] ?? 0) !== (int) $rfq->supplier_id) {
+            throw ValidationException::withMessages(['supplier_id' => 'The RFQ was already sent to the vendor – the vendor cannot be changed. Cancel it and make a new one.']);
+        }
+        $this->guardWrite(function () use ($rfq, $data, $custom): void {
             $keep = [];
             foreach ($data['lines'] ?? [] as $i => $line) {
+                if ($custom) {
+                    $values = ['description' => trim((string) $line['description']), 'unit' => ($line['unit'] ?? '') !== '' ? trim((string) $line['unit']) : null,
+                        'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'] ?? null, 'is_selected' => $line['is_selected'],
+                        'note' => $line['note'] ?? null, 'sort' => ($i + 1) * 10, 'updated_at' => now()];
+                    if (! empty($line['id']) && DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->where('id', $line['id'])->exists()) {
+                        DB::table('pur_rfq_lines')->where('id', $line['id'])->update($values);
+                        $keep[] = (int) $line['id'];
+                    } else {
+                        $keep[] = (int) DB::table('pur_rfq_lines')->insertGetId($values + ['rfq_id' => $rfq->id]);
+                    }
+
+                    continue;
+                }
                 $keep[] = (int) $line['id'];
                 $old = DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->where('id', $line['id'])->first(['item_id', 'quantity', 'needed_quantity']);
                 // a new quantity covers the shortage of now (no more RE-RFQ)
@@ -148,7 +179,7 @@ final class RfqController extends Controller
             DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->whereNotIn('id', $keep ?: [0])->delete();
 
             $priced = collect($data['lines'] ?? [])->contains(fn ($l) => ($l['unit_price'] ?? null) !== null);
-            $this->updateVersioned('pur_rfqs', (int) $rfq->id, (int) $data['version'], [
+            $this->updateVersioned('pur_rfqs', (int) $rfq->id, (int) $data['version'], ($custom ? ['supplier_id' => $data['supplier_id'] ?? null] : []) + [
                 'currency_code' => $data['currency_code'],
                 'notes' => $data['notes'] ?? null,
                 'status' => $rfq->status === 'sent' && $priced ? 'quoted' : $rfq->status,
@@ -166,6 +197,9 @@ final class RfqController extends Controller
         $this->editable($rfq);
         if ($data['status'] === 'sent' && ! DB::table('pur_rfq_lines')->where('rfq_id', $rfq->id)->exists()) {
             throw ValidationException::withMessages(['general' => 'The RFQ has no items.']);
+        }
+        if ($data['status'] === 'sent') {
+            CustomOrder::requireVendor($rfq);
         }
 
         $this->guardWrite(fn () => $this->updateVersioned('pur_rfqs', (int) $rfq->id, (int) $data['version'], [
@@ -196,17 +230,21 @@ final class RfqController extends Controller
     {
         abort_unless($format === 'xlsx' || isset(RfqExport::CSV_FORMATS[$format]), 404);
         $rfq = $this->find($uuid);
+        abort_if($rfq->custom_kind !== null && $format !== 'xlsx', 404);
+        abort_if($rfq->supplier_id === null, 422, 'Choose the vendor of this custom RFQ first.');
         $vendor = DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first();
         $file = preg_replace('/[^A-Za-z0-9_-]+/', '-', $rfq->number . ' ' . $vendor->name);
         // catalogue numbers of the online distributors (whatever vendor this RFQ is for)
         $distributor = fn (string $like) => "(SELECT max(x.supplier_part_number) FROM inv_item_suppliers x JOIN inv_suppliers xs ON xs.id = x.supplier_id
                                               WHERE x.item_id = i.id AND xs.deleted_at IS NULL AND lower(xs.name) SIMILAR TO '{$like}')";
         $lines = DB::table('pur_rfq_lines as rl')
-            ->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+            ->leftJoin('inv_items as i', 'i.id', '=', 'rl.item_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
             ->where('rl.rfq_id', $rfq->id)->orderBy('rl.sort')->orderBy('rl.id')
-            ->get(['rl.quantity', 'rl.note', 'i.code', 'i.name', 'i.part_number', 'i.unit_code as unit', 'm.name as manufacturer', 'p.name as package',
+            // custom lines: the description is the name
+            ->get(['rl.quantity', 'rl.note', 'i.code', DB::raw('COALESCE(i.name, rl.description) AS name'), 'i.part_number',
+                DB::raw("COALESCE(i.unit_code, rl.unit, '') AS unit"), 'm.name as manufacturer', 'p.name as package',
                 DB::raw("(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = {$rfq->supplier_id}) AS supplier_part_number"),
                 DB::raw($distributor('lcsc%') . ' AS lcsc'), DB::raw($distributor('(element14|farnell|newark)%') . ' AS element14')])
             ->map(fn ($l) => tap($l, fn () => $l->quantity = Num::plain($l->quantity)))->all();
@@ -234,6 +272,7 @@ final class RfqController extends Controller
     {
         $rfq = $this->find($uuid);
         $this->editable($rfq);
+        abort_if($rfq->custom_kind !== null, 404);
         $request->validate(['file' => ['required', 'file', 'max:5120', 'mimes:csv,txt']]);
 
         return response()->json(VendorCart::match($rfq, $request->file('file')->getRealPath()) + ['rfq_currency' => $rfq->currency_code]);
@@ -253,6 +292,7 @@ final class RfqController extends Controller
             'currency_code' => ['required', Rule::exists('currencies', 'code')],
             'create_po' => ['required', 'boolean'],
         ]);
+        abort_if($rfq->custom_kind !== null, 404);
         if ($data['create_po'] && ! $request->user()->can('purchase.po.create')) {
             throw ValidationException::withMessages(['create_po' => 'You have no right to create purchase orders.']);
         }
@@ -299,6 +339,9 @@ final class RfqController extends Controller
     public function print(string $uuid): HttpResponse
     {
         $rfq = $this->find($uuid);
+        if ($rfq->supplier_id === null) {
+            return response('Choose the vendor of this custom RFQ first.', 422)->header('Content-Type', 'text/plain; charset=UTF-8');
+        }
         $html = DocumentHtml::render($this->document($rfq));
 
         return response($html)->header('Content-Type', 'text/html; charset=UTF-8')->header('Cache-Control', 'no-store');
@@ -313,6 +356,11 @@ final class RfqController extends Controller
         // the vendor gets the question only: no prices, but the exact manufacturer
         $lines = [];
         foreach ($this->lines((int) $rfq->id) as $l) {
+            if ($l->description !== null && $l->code === null) {
+                $lines[] = ['product' => $l->description, 'sub' => (string) $l->note, 'manufacturer' => '', 'qty' => $l->quantity, 'unit' => $l->unit, 'price' => '', 'ext' => ''];
+
+                continue;
+            }
             $lines[] = [
                 'product' => $l->part_number ?: $l->name,
                 'sub' => implode(' · ', array_filter([
@@ -345,8 +393,12 @@ final class RfqController extends Controller
             'total_words' => null,
             'notes' => $rfq->notes,
             'terms_title' => 'Please quote',
-            'terms' => "Unit price in {$rfq->currency_code} for the exact manufacturer and part number, MOQ, package quantity, lead time"
-                . ' and shipping cost. If you offer an alternative part, please mark it clearly.',
+            'terms' => match ($rfq->custom_kind) {
+                'service' => "Price in {$rfq->currency_code} for the service described, with what is included, the time needed and the payment terms.",
+                'goods' => "Unit price in {$rfq->currency_code} for the goods described, lead time and shipping cost. If you offer something different, please describe it.",
+                default => "Unit price in {$rfq->currency_code} for the exact manufacturer and part number, MOQ, package quantity, lead time"
+                    . ' and shipping cost. If you offer an alternative part, please mark it clearly.',
+            },
         ];
     }
 
@@ -370,18 +422,19 @@ final class RfqController extends Controller
     private function lines(int $rfqId): \Illuminate\Support\Collection
     {
         return DB::table('pur_rfq_lines as rl')
-            ->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+            ->leftJoin('inv_items as i', 'i.id', '=', 'rl.item_id')   // custom lines: description, no item
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('pur_deficit as d', 'd.item_id', '=', 'i.id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->join('pur_rfqs as r', 'r.id', '=', 'rl.rfq_id')
             ->where('rl.rfq_id', $rfqId)
             ->orderBy('rl.sort')->orderBy('rl.id')
-            ->get(['rl.id', 'rl.quantity', 'rl.needed_quantity', 'rl.unit_price', 'rl.is_selected', 'rl.note', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number',
+            ->get(['rl.id', 'rl.quantity', 'rl.needed_quantity', 'rl.unit_price', 'rl.is_selected', 'rl.note', 'i.uuid as item_uuid', 'i.code',
+                DB::raw('COALESCE(i.name, rl.description) AS name'), 'rl.description', 'i.part_number',
                 // RE-RFQ: the shortage grew since the line was made
                 DB::raw("(r.status IN ('draft', 'sent', 'quoted') AND d.shortage > COALESCE(rl.needed_quantity, rl.quantity) + 0.00005) AS outdated"),
-                'i.unit_code as unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
-                DB::raw(\Modules\Purchase\Services\Demand::thumbSql() . ' AS image_uuid'),
+                DB::raw("COALESCE(i.unit_code, rl.unit, '') AS unit"), 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
+                DB::raw('CASE WHEN i.id IS NULL THEN NULL ELSE ' . \Modules\Purchase\Services\Demand::thumbSql() . ' END AS image_uuid'),
                 DB::raw('(SELECT max(moq) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS moq'),
                 DB::raw('(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = r.supplier_id) AS supplier_part_number')])
             ->map(function ($l) {

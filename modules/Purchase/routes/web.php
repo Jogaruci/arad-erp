@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Purchase\Http\Controllers\CustomController;
 use Modules\Purchase\Http\Controllers\DeficitController;
 use Modules\Purchase\Http\Controllers\DocMailController;
 use Modules\Purchase\Http\Controllers\InvoiceController;
@@ -82,6 +83,7 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('pos/{uuid}/cancel', [PoController::class, 'cancel'])->name('pos.cancel')->whereUuid('uuid');
         Route::delete('pos/{uuid}', [PoController::class, 'destroy'])->name('pos.destroy')->whereUuid('uuid');
         Route::post('pos/{uuid}/close', [PoController::class, 'close'])->name('pos.close')->whereUuid('uuid');
+        Route::post('pos/{uuid}/done', [PoController::class, 'done'])->name('pos.done')->whereUuid('uuid');
 
         Route::post('receipts', [ReceiptController::class, 'store'])->name('receipts.store');
         Route::put('receipts/{uuid}', [ReceiptController::class, 'update'])->name('receipts.update')->whereUuid('uuid');
@@ -119,6 +121,10 @@ Route::middleware(['web', 'auth'])->prefix('purchase')->name('purchase.')->group
         Route::post('vendors', [VendorController::class, 'store'])->name('vendors.store');
         Route::put('vendors/{vendor}', [VendorController::class, 'update'])->name('vendors.update')->whereNumber('vendor');
     });
+
+    // custom request / RFQ / PO: goods or services described in text (a PO also needs purchase.po.create)
+    Route::post('custom/{type}', [CustomController::class, 'store'])->name('custom.store')->whereIn('type', ['request', 'rfq', 'po'])
+        ->middleware('can:purchase.request.custom');
 
     // head of purchase / head of production / admin: the request goes to the Production Deficit
     Route::post('requests/{uuid}/approve', [RequestController::class, 'approve'])->name('requests.approve')->whereUuid('uuid')

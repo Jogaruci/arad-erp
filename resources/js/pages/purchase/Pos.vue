@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FlashMessage from '@/components/erp/FlashMessage.vue';
+import CustomOrderForm from '@/components/purchase/CustomOrderForm.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -20,6 +21,8 @@ interface Row {
     prepared_by: string | null;
     approved_by: string | null;
     lines: number;
+    custom_kind: 'goods' | 'service' | null;
+    custom_text: string | null;
     mail_new: number;
     mail_count: number;
     total: string | null;
@@ -31,8 +34,11 @@ const props = defineProps<{
     statuses: Record<string, string>;
     vendors: { id: number; name: string }[];
     pendingApproval: number;
-    can: { create: boolean; prices: boolean };
+    can: { create: boolean; prices: boolean; custom: boolean };
+    currencies: string[];
+    vendorCurrencies: Record<number, string>;
 }>();
+const showCustom = ref(false);
 
 const breadcrumbs = [
     { title: 'Purchase', href: '/purchase' },
@@ -99,7 +105,17 @@ const statusClass: Record<string, string> = {
                     </select>
                     <Button size="sm" :disabled="!newVendor" @click="create"><Plus /> New PO</Button>
                 </div>
+                <Button v-if="can.custom" size="sm" variant="secondary" @click="showCustom = !showCustom"><Plus /> New custom PO</Button>
             </div>
+
+            <CustomOrderForm
+                v-if="showCustom"
+                target="po"
+                :vendors="vendors"
+                :currencies="currencies"
+                :vendor-currencies="vendorCurrencies"
+                @close="showCustom = false"
+            />
 
             <button
                 v-if="pendingApproval && filters.status !== 'pending_approval'"
@@ -124,7 +140,12 @@ const statusClass: Record<string, string> = {
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="r in rows" :key="r.uuid" class="cursor-pointer border-b hover:bg-muted/40" @click="router.visit(route('purchase.pos.show', r.uuid))">
+                        <tr
+                            v-for="r in rows"
+                            :key="r.uuid"
+                            :class="['cursor-pointer border-b', r.custom_kind ? 'bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/20' : 'hover:bg-muted/40']"
+                            @click="router.visit(route('purchase.pos.show', r.uuid))"
+                        >
                             <td class="whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}
                                 <span
                                     v-if="r.mail_new > 0"
@@ -136,6 +157,10 @@ const statusClass: Record<string, string> = {
                             </td>
                             <td class="px-3 py-2">
                                 {{ r.vendor }} <span class="text-xs text-muted-foreground">{{ r.country }}</span>
+                                <div v-if="r.custom_kind" class="mt-0.5 text-xs">
+                                    <span class="mr-1 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">custom · {{ r.custom_kind }}</span>
+                                    <span class="line-clamp-1 text-muted-foreground">{{ r.custom_text }}</span>
+                                </div>
                             </td>
                             <td class="px-3 py-2">
                                 <span :class="['whitespace-nowrap rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span>

@@ -60,17 +60,32 @@ final class VendorController extends Controller
             'vendors' => $vendors,
             'categories' => self::categoryTree(),
             'currencies' => DB::table('currencies')->where('is_active', true)->orderBy('sort')->pluck('code'),
+            'forRfq' => $request->filled('for_rfq') && is_string($request->query('for_rfq'))
+                ? DB::table('pur_rfqs')->where('uuid', $request->query('for_rfq'))->whereNotNull('custom_kind')->first(['uuid', 'number']) : null,
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request, null);
-        $this->guardWrite(function () use ($data): void {
+        $forRfq = $request->validate(['for_rfq' => ['nullable', 'uuid']])['for_rfq'] ?? null;
+        // "Create vendor" from a custom RFQ: the new vendor is chosen there (while it is a draft or has no vendor)
+        $rfq = $forRfq && $request->user()->can('purchase.rfq.manage') ? DB::table('pur_rfqs')->where('uuid', $forRfq)->whereNotNull('custom_kind')
+            ->whereIn('status', ['draft', 'sent', 'quoted'])->first(['id', 'uuid', 'number', 'status', 'supplier_id']) : null;
+        $this->guardWrite(function () use ($data, $rfq): void {
             $id = DB::table('inv_suppliers')->insertGetId($data['vendor']);
             $this->saveContacts($id, $data['contacts']);
             $this->saveCategories($id, $data['categories']);
+            if ($rfq && ($rfq->status === 'draft' || $rfq->supplier_id === null)) {
+                DB::table('pur_rfqs')->where('id', $rfq->id)->update(['supplier_id' => $id, 'currency_code' => $data['vendor']['currency_code'], 'updated_at' => now()]);
+            }
         });
+        if ($rfq) {
+            $chosen = $rfq->status === 'draft' || $rfq->supplier_id === null;
+
+            return redirect()->route('purchase.rfqs.show', $rfq->uuid)->with('success', "Vendor {$data['vendor']['name']} added"
+                . ($chosen ? " and chosen for {$rfq->number}." : " ({$rfq->number} was already sent – its vendor stays)."));
+        }
 
         return back()->with('success', "Vendor {$data['vendor']['name']} added.");
     }

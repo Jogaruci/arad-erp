@@ -4,12 +4,13 @@ import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
+import CustomOrderForm from '@/components/purchase/CustomOrderForm.vue';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { Check, ImageOff, Plus, RotateCcw, Search, TriangleAlert, X } from 'lucide-vue-next';
 import { reactive, ref, watch } from 'vue';
 
@@ -27,11 +28,20 @@ interface Row {
     requested_by_id: number | null;
     requested_by: string | null;
     closed_by: string | null;
-    item_uuid: string;
-    code: string;
-    name: string;
+    item_uuid: string | null;
+    code: string | null;
+    name: string | null;
     part_number: string | null;
-    unit_code: string;
+    unit_code: string | null;
+    // custom request (text, not an item): its lines are on its custom RFQ
+    custom_kind: 'goods' | 'service' | null;
+    custom_lines: { description: string; quantity: string; unit: string | null }[];
+    rfq_uuid: string | null;
+    rfq_number: string | null;
+    rfq_status: string | null;
+    vendor: string | null;
+    po_uuid: string | null;
+    po_number: string | null;
     approved_at: string | null;
     approved_by: string | null;
     thumb: string | null;
@@ -45,7 +55,8 @@ interface Item {
     status: string;
 }
 
-const props = defineProps<{ rows: Row[]; filters: { status: string; q: string; from: string; to: string } }>();
+const props = defineProps<{ rows: Row[]; filters: { status: string; q: string; from: string; to: string }; vendors: { id: number; name: string }[] }>();
+const showCustom = ref(false);
 const { can } = usePermissions();
 const userId = (usePage().props as { auth: { user: { id: number } } }).auth.user.id;
 
@@ -93,7 +104,7 @@ function submit() {
 
 function setStatus(r: Row, status: 'closed' | 'cancelled' | 'open') {
     const text = { closed: 'Close (done / not needed any more)', cancelled: 'Cancel (entered by mistake)', open: 'Open again' }[status];
-    if (confirm(`${text}: ${r.number} – ${r.name}?`)) {
+    if (confirm(`${text}: ${r.number} – ${r.name ?? r.custom_lines[0]?.description ?? ''}?${r.custom_kind && status === 'cancelled' ? '\nIts custom RFQ is cancelled too.' : ''}`)) {
         router.post(route('purchase.requests.status', r.uuid), { status }, { preserveScroll: true });
     }
 }
@@ -126,6 +137,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                     <option value="open">Open</option>
                     <option value="waiting">Waiting for approval</option>
                     <option value="added">Approved (in deficit)</option>
+                    <option value="custom">Custom (open)</option>
                     <option value="closed">Closed</option>
                     <option value="cancelled">Cancelled</option>
                     <option value="all">All</option>
@@ -134,7 +146,10 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                 <label class="flex items-center gap-1 text-sm">To <input v-model="filters.to" type="date" :class="toolbarSelectClass" /></label>
                 <Button variant="outline" size="sm" @click="reset"><RotateCcw /> Reset</Button>
                 <Button v-if="can('purchase.request.create')" size="sm" variant="secondary" @click="showForm = !showForm"><Plus /> New request</Button>
+                <Button v-if="can('purchase.request.custom')" size="sm" variant="secondary" @click="showCustom = !showCustom"><Plus /> New custom request</Button>
             </div>
+
+            <CustomOrderForm v-if="showCustom" target="request" :vendors="vendors" @close="showCustom = false" />
 
             <form v-if="showForm" class="space-y-3 rounded-xl border border-primary/40 bg-accent/30 p-4" @submit.prevent="submit">
                 <div class="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
@@ -199,23 +214,46 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="r in rows" :key="r.uuid" class="border-b">
+                        <tr v-for="r in rows" :key="r.uuid" :class="['border-b', r.custom_kind ? 'bg-violet-50 dark:bg-violet-950/20' : '']">
                             <td class="px-2 py-1">
-                                <img v-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                <div
+                                    v-if="r.custom_kind"
+                                    class="flex size-9 items-center justify-center rounded border border-violet-300 bg-violet-100 text-[9px] font-bold uppercase text-violet-800"
+                                >
+                                    {{ r.custom_kind === 'service' ? 'SERV' : 'GOODS' }}
+                                </div>
+                                <img v-else-if="r.thumb" :src="r.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                 <div v-else class="flex size-9 items-center justify-center rounded border bg-muted"><ImageOff class="size-4 text-muted-foreground" /></div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 font-mono text-xs">{{ r.number }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ date(r.created_at) }}</td>
-                            <td class="px-3 py-1.5">
+                            <td v-if="r.custom_kind" class="px-3 py-1.5">
+                                <span class="rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">custom · {{ r.custom_kind }}</span>
+                                <div v-for="(l, i) in r.custom_lines" :key="i" class="mt-0.5 whitespace-pre-line">
+                                    {{ l.description }} <span class="text-muted-foreground">– {{ l.quantity }} {{ l.unit ?? '' }}</span>
+                                </div>
+                                <div class="mt-0.5 text-xs text-muted-foreground">
+                                    <Link v-if="r.rfq_uuid && can('purchase.list.view')" :href="route('purchase.rfqs.show', r.rfq_uuid)" class="underline" @click.stop>{{ r.rfq_number }}</Link>
+                                    <span v-else>{{ r.rfq_number }}</span>
+                                    · {{ r.rfq_status }} · {{ r.vendor ?? 'no vendor yet' }}
+                                    <template v-if="r.po_number">
+                                        ·
+                                        <Link v-if="r.po_uuid && can('purchase.list.view')" :href="route('purchase.pos.show', r.po_uuid)" class="underline" @click.stop>{{ r.po_number }}</Link>
+                                        <span v-else>{{ r.po_number }}</span>
+                                    </template>
+                                </div>
+                            </td>
+                            <td v-else class="px-3 py-1.5">
                                 <div class="font-medium">{{ r.name }}</div>
                                 <div class="text-xs text-muted-foreground">{{ r.code }} · {{ r.part_number }}<CopyText :text="r.part_number" /></div>
                             </td>
-                            <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.quantity }} {{ r.unit_code }}</td>
+                            <td class="whitespace-nowrap px-3 py-1.5 text-right">{{ r.custom_kind ? `${r.custom_lines.length} line(s)` : `${r.quantity} ${r.unit_code}` }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ date(r.needed_by) }}</td>
                             <td class="px-3 py-1.5 text-muted-foreground">{{ r.source === 'work_order' ? r.source_ref : r.note }}</td>
                             <td class="whitespace-nowrap px-3 py-1.5">{{ r.requested_by }}</td>
                             <td class="px-3 py-1.5">
-                                <span v-if="r.status === 'open' && r.approved_at" class="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary" :title="`${r.approved_by} ${date(r.approved_at)}`">
+                                <span v-if="r.status === 'open' && r.custom_kind" class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">in RFQ list</span>
+                                <span v-else-if="r.status === 'open' && r.approved_at" class="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary" :title="`${r.approved_by} ${date(r.approved_at)}`">
                                     approved · {{ r.approved_by }}
                                 </span>
                                 <span v-else-if="r.status === 'open'" class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
@@ -225,7 +263,7 @@ const statusClass: Record<string, string> = { open: 'bg-amber-100 text-amber-800
                                 <div v-if="r.closed_by" class="text-[11px] text-muted-foreground">{{ r.closed_by }} {{ date(r.closed_at) }}</div>
                             </td>
                             <td class="whitespace-nowrap px-3 py-1.5 text-right">
-                                <template v-if="r.status === 'open' && can('purchase.request.approve')">
+                                <template v-if="r.status === 'open' && !r.custom_kind && can('purchase.request.approve')">
                                     <Button v-if="!r.approved_at" size="sm" title="Approve – the request goes to the Production Deficit" @click="approve(r, true)">
                                         Approve
                                     </Button>

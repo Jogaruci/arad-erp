@@ -11,7 +11,7 @@ import { getJson } from '@/lib/api';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import DocMails from '@/components/purchase/DocMails.vue';
 import SendMailDialog from '@/components/purchase/SendMailDialog.vue';
-import { ArrowLeft, Ban, Check, FileDown, PackageCheck, ReceiptText, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
+import { ArrowLeft, Ban, Check, FileDown, PackageCheck, Plus, ReceiptText, Search, Send, Trash2, Undo2, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
@@ -20,9 +20,12 @@ interface Line {
     unit_price: string | null;
     received_quantity: string | null;
     note: string | null;
-    item_uuid: string;
-    code: string;
+    item_uuid: string | null;
+    code: string | null;
     name: string;
+    // custom PO: a text line with its own unit
+    description: string | null;
+    custom_unit: string | null;
     part_number: string | null;
     unit: string;
     pack_quantity: string | null;
@@ -57,6 +60,7 @@ const props = defineProps<{
         approved_by: string | null;
         submitted_by: string | null;
         rfq: { uuid: string; number: string } | null;
+        custom_kind: 'goods' | 'service' | null;
         vendor: { id: number; name: string; country: string; email: string | null; phone: string | null };
     };
     lines: Line[];
@@ -80,6 +84,7 @@ const props = defineProps<{
         approver: boolean;
         resetsApproval: boolean;
         receive: boolean;
+        done: boolean;
         close: boolean;
         prices: boolean;
         invoice: boolean;
@@ -104,8 +109,9 @@ const fromProps = () => ({
     payment_terms: props.po.payment_terms ?? '',
     notes: props.po.notes ?? '',
     shipping_cost: props.po.shipping_cost ?? '0',
-    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', note: l.note ?? '' })),
+    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', note: l.note ?? '', description: l.description ?? '', custom_unit: l.custom_unit ?? '' })),
 });
+const custom = !!props.po.custom_kind;
 const form = useForm(fromProps());
 watch(
     () => props.po.version,
@@ -126,7 +132,13 @@ function save() {
     if (props.can.resetsApproval && !confirm('This PO is already approved. After your change it has to be approved again. Save?')) return;
     form.transform((d) => ({
         ...d,
-        lines: d.lines.map((l) => ({ id: l.id, item_uuid: l.item_uuid, quantity: l.quantity, unit_price: l.unit_price, note: l.note })),
+        lines: d.lines.map((l) => ({
+            id: l.id,
+            quantity: l.quantity,
+            unit_price: l.unit_price,
+            note: l.note,
+            ...(custom ? { description: l.description, unit: l.custom_unit } : { item_uuid: l.item_uuid }),
+        })),
     })).put(route('purchase.pos.update', props.po.uuid), { preserveScroll: true });
 }
 
@@ -164,6 +176,16 @@ function addItem(i: (typeof found.value)[number]) {
     });
 }
 const removeLine = (i: number) => form.lines.splice(i, 1);
+function addCustomLine() {
+    form.lines.push({
+        id: null, quantity: '1', unit_price: '', received_quantity: null, note: '', item_uuid: null, code: null, name: '', description: '', custom_unit: '',
+        part_number: null, unit: '', pack_quantity: null, manufacturer: null, shortage: null, moq: null, supplier_part_number: null, thumb: null,
+    });
+}
+function done() {
+    const note = prompt('Mark the service as done? Nothing goes into stock. Note (optional):');
+    if (note !== null) action('done', null, { note });
+}
 
 // --- actions ---
 function action(name: string, question: string | null, extra: Record<string, unknown> = {}) {
@@ -211,6 +233,7 @@ const EVENTS: Record<string, string> = {
     draft: 'Back to draft',
     cancelled: 'Cancelled',
     received: 'Goods received',
+    done: 'Service done',
     closed: 'Closed',
 };
 const RN_STATUS: Record<string, string> = { draft: 'draft', checking: 'waiting for check', confirmed: 'received', cancelled: 'cancelled' };
@@ -244,6 +267,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <h2 class="flex items-center gap-2 text-xl font-semibold">
                         {{ po.number }}
                         <span :class="['rounded-full px-2 py-0.5 text-xs font-medium', statusClass[po.status]]">{{ statuses[po.status] }}</span>
+                        <span v-if="po.custom_kind" class="rounded bg-violet-600 px-1.5 py-0.5 text-xs font-semibold uppercase text-white">custom · {{ po.custom_kind }}</span>
                     </h2>
                     <div class="text-lg">{{ po.vendor.name }} <span class="text-sm text-muted-foreground">{{ po.vendor.country }}</span></div>
                     <div class="text-sm text-muted-foreground">
@@ -290,6 +314,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     <Button v-if="can.send && po.ordered_online" @click="action('send', 'Mark this PO as ordered online?')"><Send /> Mark as ordered online</Button>
                     <Button v-else-if="can.send" @click="action('send', 'Mark this PO as sent to the vendor?')"><Send /> Mark as sent</Button>
                     <Button v-if="can.receive" variant="secondary" @click="receive"><PackageCheck /> Receive goods (RN)</Button>
+                    <Button v-if="can.done" variant="secondary" @click="done"><Check /> Mark service as done</Button>
                     <Button v-if="can.invoice" variant="secondary" @click="enterInvoice"><ReceiptText /> Enter vendor invoice</Button>
                     <Button v-if="can.close" variant="ghost" @click="closePo">Close PO</Button>
                     <Button v-if="can.draft && !can.reject" variant="ghost" @click="action('draft', 'Back to draft? The approval is removed.')">Back to draft</Button>
@@ -328,13 +353,34 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="(l, i) in form.lines" :key="l.item_uuid" class="border-b align-top">
+                        <tr v-for="(l, i) in form.lines" :key="l.id ?? l.item_uuid ?? `new-${i}`" :class="['border-b align-top', custom ? 'bg-violet-50/50 dark:bg-violet-950/10' : '']">
                             <td class="px-2 py-1.5 text-muted-foreground">{{ i + 1 }}</td>
                             <td class="px-1 py-1">
-                                <img v-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                <div v-if="custom" class="flex size-9 items-center justify-center rounded border border-violet-300 bg-violet-100 text-[9px] font-bold uppercase text-violet-800">
+                                    {{ po.custom_kind === 'service' ? 'SERV' : 'GOODS' }}
+                                </div>
+                                <img v-else-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                 <div v-else class="size-9 rounded border bg-muted"></div>
                             </td>
-                            <td class="px-3 py-1.5">
+                            <td v-if="custom" class="min-w-72 px-3 py-1.5">
+                                <textarea
+                                    v-if="can.edit"
+                                    v-model="l.description"
+                                    rows="2"
+                                    maxlength="1000"
+                                    class="w-full rounded border border-input bg-background px-2 py-1 text-sm"
+                                ></textarea>
+                                <div v-else class="whitespace-pre-line font-medium">{{ l.description }}</div>
+                                <input
+                                    v-if="can.edit"
+                                    v-model="l.note"
+                                    type="text"
+                                    placeholder="note on the PO"
+                                    class="mt-1 h-7 w-full max-w-sm rounded border border-input bg-background px-2 text-xs"
+                                />
+                                <div v-else-if="l.note" class="text-xs">{{ l.note }}</div>
+                            </td>
+                            <td v-else class="px-3 py-1.5">
                                 <div class="font-medium">{{ l.part_number || l.name }}<CopyText :text="l.part_number" /></div>
                                 <div class="text-xs text-muted-foreground">
                                     {{ l.part_number ? l.name : '' }} · <span class="font-mono">{{ l.code }}</span>
@@ -359,7 +405,15 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                         :disabled="!can.edit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />
-                                    <span class="text-xs">{{ l.unit }}</span>
+                                    <input
+                                        v-if="custom && can.edit"
+                                        v-model="l.custom_unit"
+                                        type="text"
+                                        maxlength="20"
+                                        placeholder="unit"
+                                        class="h-8 w-16 rounded border border-input bg-background px-1 text-xs"
+                                    />
+                                    <span v-else class="text-xs">{{ custom ? l.custom_unit : l.unit }}</span>
                                 </div>
                             </td>
                             <td
@@ -423,7 +477,8 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
             </div>
             <p v-for="(e, i) in lineErrors.slice(0, 3)" :key="i" class="text-sm text-destructive">{{ e }}</p>
 
-            <div v-if="can.edit" class="relative max-w-xl">
+            <Button v-if="can.edit && custom" size="sm" variant="outline" @click="addCustomLine"><Plus /> Add line</Button>
+            <div v-if="can.edit && !custom" class="relative max-w-xl">
                 <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                     v-model="q"

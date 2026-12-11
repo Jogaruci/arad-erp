@@ -63,7 +63,7 @@ final class InvoiceService
         $mode = $this->defaultTaxMode($vendor);
         $rate = $this->defaultRate($mode);
         $invoiced = $this->invoicedQuantities((int) $po->id);
-        $lines = DB::table('pur_po_lines')->where('po_id', $po->id)->orderBy('sort')->orderBy('id')->get(['id', 'item_id', 'quantity', 'unit_price']);
+        $lines = DB::table('pur_po_lines')->where('po_id', $po->id)->orderBy('sort')->orderBy('id')->get(['id', 'item_id', 'description', 'quantity', 'unit_price']);
 
         $id = (int) DB::table('pur_invoices')->insertGetId([
             'supplier_id' => $po->supplier_id, 'po_id' => $po->id, 'vendor_invoice_no' => $vendorInvoiceNo, 'invoice_date' => $invoiceDate,
@@ -78,7 +78,7 @@ final class InvoiceService
             }
             $sort += 10;
             DB::table('pur_invoice_lines')->insert([
-                'invoice_id' => $id, 'po_line_id' => $l->id, 'item_id' => $l->item_id, 'quantity' => sprintf('%.4F', $open),
+                'invoice_id' => $id, 'po_line_id' => $l->id, 'item_id' => $l->item_id, 'description' => $l->item_id ? null : $l->description, 'quantity' => sprintf('%.4F', $open),
                 'unit_price' => $l->unit_price, 'tax_rate' => $rate, 'sort' => $sort,
             ]);
         }

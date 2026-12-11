@@ -18,8 +18,8 @@ interface Line {
     note: string | null;
     ordered: string | null;
     received: string | null;
-    item_uuid: string;
-    code: string;
+    item_uuid: string | null;
+    code: string | null;
     name: string;
     part_number: string | null;
     unit: string;
@@ -203,7 +203,8 @@ const countErrors = computed(() => [...new Set(Object.entries(count.errors).filt
                             </td>
                             <td class="px-3 py-1.5">
                                 <div class="font-medium">{{ l.part_number || l.name }}<CopyText :text="l.part_number" /></div>
-                                <div class="text-xs text-muted-foreground">
+                                <div v-if="!l.code" class="text-xs text-violet-700">custom goods – not taken into stock</div>
+                                <div v-else class="text-xs text-muted-foreground">
                                     {{ l.part_number ? l.name : '' }} · <span class="font-mono">{{ l.code }}</span
                                     ><template v-if="l.manufacturer"> · {{ l.manufacturer }}</template>
                                 </div>

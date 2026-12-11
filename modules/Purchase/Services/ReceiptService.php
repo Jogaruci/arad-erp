@@ -61,10 +61,10 @@ final class ReceiptService
         $id = (int) DB::table('pur_receipts')->insertGetId([
             'po_id' => $po->id, 'supplier_id' => $po->supplier_id, 'warehouse_id' => $warehouse, 'created_by' => $userId,
         ]);
-        $lines = DB::table('pur_po_lines')->whereIn('id', array_keys($remaining))->orderBy('sort')->orderBy('id')->get(['id', 'item_id']);
+        $lines = DB::table('pur_po_lines')->whereIn('id', array_keys($remaining))->orderBy('sort')->orderBy('id')->get(['id', 'item_id', 'description', 'unit']);
         foreach ($lines as $i => $l) {
             DB::table('pur_receipt_lines')->insert([
-                'receipt_id' => $id, 'po_line_id' => $l->id, 'item_id' => $l->item_id,
+                'receipt_id' => $id, 'po_line_id' => $l->id, 'item_id' => $l->item_id, 'description' => $l->description, 'unit' => $l->unit,
                 'expected_quantity' => sprintf('%.4F', $remaining[(int) $l->id]), 'sort' => ($i + 1) * 10,
             ]);
         }
@@ -101,11 +101,14 @@ final class ReceiptService
                 'note' => ($c['note'] ?? '') !== '' ? $c['note'] : $l->note,
             ]);
             if ($accepted > 1e-9) {
-                DB::table('inv_stock_movements')->insert([
-                    'item_id' => $l->item_id, 'warehouse_id' => $receipt->warehouse_id, 'quantity' => sprintf('%.4F', $accepted),
-                    'movement_type' => 'receipt', 'reference_type' => 'receipt_note', 'reference_id' => $receipt->id,
-                    'note' => "{$receipt->number} · {$po->number}", 'user_id' => $userId,
-                ]);
+                // custom goods (no Inventory item) are received without stock
+                if ($l->item_id !== null) {
+                    DB::table('inv_stock_movements')->insert([
+                        'item_id' => $l->item_id, 'warehouse_id' => $receipt->warehouse_id, 'quantity' => sprintf('%.4F', $accepted),
+                        'movement_type' => 'receipt', 'reference_type' => 'receipt_note', 'reference_id' => $receipt->id,
+                        'note' => "{$receipt->number} · {$po->number}", 'user_id' => $userId,
+                    ]);
+                }
                 if ($l->po_line_id) {
                     DB::table('pur_po_lines')->where('id', $l->po_line_id)
                         ->update(['received_quantity' => DB::raw('received_quantity + ' . sprintf('%.4F', $accepted)), 'updated_at' => now()]);
@@ -139,6 +142,7 @@ final class ReceiptService
             foreach ($rejectedLines as $i => $r) {
                 DB::table('pur_return_lines')->insert([
                     'return_id' => $returnId, 'receipt_line_id' => $r['line']->id, 'item_id' => $r['line']->item_id,
+                    'description' => $r['line']->description, 'unit' => $r['line']->unit,
                     'quantity' => sprintf('%.4F', $r['quantity']), 'reason' => $r['reason'], 'sort' => ($i + 1) * 10,
                 ]);
             }

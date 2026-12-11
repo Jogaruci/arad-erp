@@ -139,6 +139,9 @@ final class DocMailController extends Controller
         if ($type === 'po' && ! in_array($doc->status, ['approved', 'sent', 'partial', 'received', 'closed'], true)) {
             throw ValidationException::withMessages(['general' => 'Only an approved purchase order can be sent to the vendor.']);
         }
+        if ($doc->supplier_id === null) {
+            throw ValidationException::withMessages(['general' => 'Choose the vendor of this custom RFQ first.']);
+        }
         $vendor = DB::table('inv_suppliers')->where('id', $doc->supplier_id)->first();
 
         return [$doc, $vendor];

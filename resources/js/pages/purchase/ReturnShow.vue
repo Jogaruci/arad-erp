@@ -14,8 +14,8 @@ interface Line {
     id: number;
     quantity: string;
     reason: string | null;
-    item_uuid: string;
-    code: string;
+    item_uuid: string | null;
+    code: string | null;
     name: string;
     part_number: string | null;
     unit: string;

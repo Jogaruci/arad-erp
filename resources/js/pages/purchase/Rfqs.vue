@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import FlashMessage from '@/components/erp/FlashMessage.vue';
+import CustomOrderForm from '@/components/purchase/CustomOrderForm.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, router } from '@inertiajs/vue3';
-import { Mail, RotateCcw, Search } from 'lucide-vue-next';
-import { computed, reactive, watch } from 'vue';
+import { usePermissions } from '@/composables/usePermissions';
+import { Mail, Plus, RotateCcw, Search } from 'lucide-vue-next';
+import { computed, reactive, ref, watch } from 'vue';
 
 interface Row {
     uuid: string;
@@ -15,8 +17,10 @@ interface Row {
     currency_code: string;
     created_at: string;
     sent_at: string | null;
-    vendor: string;
-    country: string;
+    vendor: string | null;
+    country: string | null;
+    custom_kind: 'goods' | 'service' | null;
+    custom_text: string | null;
     created_by: string | null;
     lines: number;
     mail_new: number;
@@ -33,6 +37,10 @@ const props = defineProps<{
     vendors: { id: number; name: string }[];
 }>();
 
+const { can } = usePermissions();
+const showCustom = ref(false);
+const NO_VENDOR = 'Custom RFQs without a vendor – open one and choose the vendor';
+
 const breadcrumbs = [
     { title: 'Purchase', href: '/purchase' },
     { title: 'RFQ List', href: '/purchase/rfqs' },
@@ -48,7 +56,7 @@ const reset = () => Object.assign(filters, { status: 'open', vendor: null, q: ''
 
 const groups = computed(() => {
     const map = new Map<string, Row[]>();
-    for (const r of props.rows) map.set(r.vendor, [...(map.get(r.vendor) ?? []), r]);
+    for (const r of props.rows) map.set(r.vendor ?? NO_VENDOR, [...(map.get(r.vendor ?? NO_VENDOR) ?? []), r]);
     return [...map.entries()];
 });
 const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '');
@@ -90,16 +98,28 @@ const statusClass: Record<string, string> = {
                 <label class="flex items-center gap-1 text-sm">From <input v-model="filters.from" type="date" :class="toolbarSelectClass" /></label>
                 <label class="flex items-center gap-1 text-sm">To <input v-model="filters.to" type="date" :class="toolbarSelectClass" /></label>
                 <Button variant="outline" size="sm" @click="reset"><RotateCcw /> Reset</Button>
+                <Button v-if="can('purchase.request.custom')" size="sm" variant="secondary" @click="showCustom = !showCustom"><Plus /> New custom RFQ</Button>
             </div>
 
+            <CustomOrderForm v-if="showCustom" target="rfq" :vendors="vendors" @close="showCustom = false" />
+
             <div v-for="[vendor, list] in groups" :key="vendor" class="overflow-hidden rounded-xl border">
-                <div class="border-b bg-muted px-3 py-2 font-semibold">{{ vendor }} <span class="text-xs font-normal text-muted-foreground">{{ list[0].country }}</span></div>
+                <div :class="['border-b px-3 py-2 font-semibold', vendor === NO_VENDOR ? 'bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-200' : 'bg-muted']">
+                    {{ vendor }} <span class="text-xs font-normal text-muted-foreground">{{ list[0].country }}</span>
+                </div>
                 <table class="w-full text-left text-sm">
                     <tbody>
                         <tr
                             v-for="r in list"
                             :key="r.uuid"
-                            :class="['cursor-pointer border-b last:border-0', r.outdated > 0 ? 'bg-red-50 hover:bg-red-100 dark:bg-red-950/30' : 'hover:bg-muted/40']"
+                            :class="[
+                                'cursor-pointer border-b last:border-0',
+                                r.outdated > 0
+                                    ? 'bg-red-50 hover:bg-red-100 dark:bg-red-950/30'
+                                    : r.custom_kind
+                                      ? 'bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/20'
+                                      : 'hover:bg-muted/40',
+                            ]"
                             @click="router.visit(route('purchase.rfqs.show', r.uuid))"
                         >
                             <td class="w-40 whitespace-nowrap px-3 py-2 font-mono text-xs">{{ r.number }}
@@ -112,7 +132,13 @@ const statusClass: Record<string, string> = {
                                 <Mail v-else-if="r.mail_count > 0" class="ml-1 inline size-3 text-muted-foreground" title="E-mailed" />
                             </td>
                             <td class="w-28 px-3 py-2"><span :class="['rounded-full px-2 py-0.5 text-xs', statusClass[r.status]]">{{ statuses[r.status] }}</span></td>
-                            <td class="px-3 py-2">{{ r.lines }} item{{ r.lines === 1 ? '' : 's' }} <span class="text-muted-foreground">· {{ r.priced }} priced</span>
+                            <td class="px-3 py-2">
+                                <template v-if="r.custom_kind">
+                                    <span class="mr-1 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">custom · {{ r.custom_kind }}</span>
+                                    <span class="line-clamp-2">{{ r.custom_text }}</span>
+                                </template>
+                                <template v-else>{{ r.lines }} item{{ r.lines === 1 ? '' : 's' }}</template>
+                                <span class="text-muted-foreground">· {{ r.priced }} priced</span>
                                 <span v-if="r.outdated > 0" class="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" title="The quantity needed grew after the RFQ">
                                     ! RE-RFQ {{ r.outdated }}
                                 </span>

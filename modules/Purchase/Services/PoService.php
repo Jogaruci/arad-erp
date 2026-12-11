@@ -37,12 +37,13 @@ final class PoService
     }
 
     /** New empty draft for a vendor, with the vendor's defaults. */
-    public function createDraft(int $supplierId, ?string $currency, int $userId, ?int $rfqId = null): int
+    public function createDraft(int $supplierId, ?string $currency, int $userId, ?int $rfqId = null, ?string $customKind = null): int
     {
         $v = DB::table('inv_suppliers')->where('id', $supplierId)->first(['currency_code', 'shipping_mode', 'freight_by', 'payment_terms', 'lead_time_days']);
         $id = (int) DB::table('pur_pos')->insertGetId([
             'supplier_id' => $supplierId,
             'rfq_id' => $rfqId,
+            'custom_kind' => $customKind,
             'currency_code' => $currency ?: ($v->currency_code ?: 'INR'),
             'order_date' => now()->toDateString(),
             'due_date' => $v->lead_time_days ? now()->addDays((int) $v->lead_time_days)->toDateString() : null,
@@ -72,14 +73,18 @@ final class PoService
             throw ValidationException::withMessages(['general' => "{$noPrice} selected line(s) have no price. Enter the quoted prices or untick them."]);
         }
 
-        // $separate: always a new PO (an order placed in the vendor's web shop)
-        $poId = $separate ? null : DB::table('pur_pos')->where('supplier_id', $rfq->supplier_id)->where('currency_code', $rfq->currency_code)
-            ->where('status', 'draft')->orderByDesc('id')->value('id');
-        $poId = $poId !== null ? (int) $poId : $this->createDraft((int) $rfq->supplier_id, $rfq->currency_code, $userId, (int) $rfq->id);
+        // $separate: always a new PO (an order placed in the vendor's web shop); a custom RFQ always gets its own custom PO
+        $custom = ($rfq->custom_kind ?? null) !== null;
+        if ($custom) {
+            CustomOrder::requireVendor($rfq);
+        }
+        $poId = $separate || $custom ? null : DB::table('pur_pos')->where('supplier_id', $rfq->supplier_id)->where('currency_code', $rfq->currency_code)
+            ->where('status', 'draft')->whereNull('custom_kind')->orderByDesc('id')->value('id');
+        $poId = $poId !== null ? (int) $poId : $this->createDraft((int) $rfq->supplier_id, $rfq->currency_code, $userId, (int) $rfq->id, $rfq->custom_kind ?? null);
 
         $sort = (int) DB::table('pur_po_lines')->where('po_id', $poId)->max('sort');
         foreach ($lines as $l) {
-            $existing = DB::table('pur_po_lines')->where('po_id', $poId)->where('item_id', $l->item_id)->first(['id', 'quantity']);
+            $existing = $l->item_id === null ? null : DB::table('pur_po_lines')->where('po_id', $poId)->where('item_id', $l->item_id)->first(['id', 'quantity']);
             if ($existing) {
                 DB::table('pur_po_lines')->where('id', $existing->id)->update([
                     'quantity' => DB::raw('quantity + ' . sprintf('%.4F', (float) $l->quantity)),
@@ -90,12 +95,13 @@ final class PoService
             } else {
                 $sort += 10;
                 DB::table('pur_po_lines')->insert([
-                    'po_id' => $poId, 'item_id' => $l->item_id, 'rfq_line_id' => $l->id, 'quantity' => $l->quantity,
+                    'po_id' => $poId, 'item_id' => $l->item_id, 'description' => $l->description, 'unit' => $l->unit, 'rfq_line_id' => $l->id, 'quantity' => $l->quantity,
                     'unit_price' => $l->unit_price, 'note' => $l->note, 'sort' => $sort,
                 ]);
             }
         }
         DB::table('pur_rfqs')->where('id', $rfq->id)->update(['status' => 'converted', 'updated_at' => now()]);
+        CustomOrder::closeRequests((int) $rfq->id, $userId);
         DB::table('pur_pos')->where('id', $poId)->update(['updated_at' => now()]);
         $this->event($poId, 'from_rfq', "{$rfq->number}: " . $lines->count() . ' line(s)', $userId);
 
@@ -108,7 +114,8 @@ final class PoService
      */
     public function recordPrices(object $po, int $userId): void
     {
-        $lines = DB::table('pur_po_lines')->where('po_id', $po->id)->get(['item_id', 'unit_price', 'quantity']);
+        // custom lines (text, no item) have no purchase price to remember
+        $lines = DB::table('pur_po_lines')->where('po_id', $po->id)->whereNotNull('item_id')->get(['item_id', 'unit_price', 'quantity']);
         foreach ($lines as $l) {
             $link = DB::table('inv_item_suppliers')->where('item_id', $l->item_id)->where('supplier_id', $po->supplier_id)->orderBy('id')->value('id');
             if ($link === null) {

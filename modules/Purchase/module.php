@@ -16,6 +16,7 @@ return [
         'purchase.price.view' => ['See purchase prices (RFQ, PO, vendor invoices)', true],
         'purchase.settings.manage' => ['Purchase settings (PO defaults, GST rate)'],
         'purchase.request.create' => ['Create purchase requests (what has to be bought)'],
+        'purchase.request.custom' => ['Create custom requests / RFQs / POs (goods or services described in text, not Inventory items)'],
         'purchase.request.manage' => ['Close / cancel purchase requests of others'],
         'purchase.request.approve' => ['Approve purchase requests: they go to the Production Deficit (also own ones)', true],
         'purchase.rfq.manage' => ['Create and edit requests for quotation (RFQ)'],
@@ -28,7 +29,7 @@ return [
 
     'navigation' => [
         // also for people who may only make purchase requests (they see the Requests tab only)
-        ['title' => 'Purchase', 'href' => '/purchase', 'icon' => 'ShoppingCart', 'permission' => ['purchase.list.view', 'purchase.request.create'], 'group' => 'Modules'],
+        ['title' => 'Purchase', 'href' => '/purchase', 'icon' => 'ShoppingCart', 'permission' => ['purchase.list.view', 'purchase.request.create', 'purchase.request.custom'], 'group' => 'Modules'],
     ],
 
     'roles' => [
@@ -40,17 +41,17 @@ return [
         'purchasing' => [
             'name' => 'Purchasing',
             'permissions' => [
-                'purchase.list.view', 'purchase.price.view', 'purchase.request.create', 'purchase.request.manage', 'purchase.rfq.manage',
+                'purchase.list.view', 'purchase.price.view', 'purchase.request.create', 'purchase.request.custom', 'purchase.request.manage', 'purchase.rfq.manage',
                 'purchase.po.create', 'purchase.vendor.manage', 'purchase.invoice.manage',
             ],
         ],
         'production' => [
             'name' => 'Production',
-            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.receipt.confirm'],
+            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.request.custom', 'purchase.receipt.confirm'],
         ],
         'production_manager' => [
             'name' => 'Production Manager',
-            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.request.approve', 'purchase.receipt.confirm'],
+            'permissions' => ['purchase.list.view', 'purchase.request.create', 'purchase.request.custom', 'purchase.request.approve', 'purchase.receipt.confirm'],
         ],
     ],
 

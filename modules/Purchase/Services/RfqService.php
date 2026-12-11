@@ -15,7 +15,7 @@ final class RfqService
 {
     public function draftFor(int $supplierId, int $userId): int
     {
-        $id = DB::table('pur_rfqs')->where('supplier_id', $supplierId)->where('status', 'draft')->orderByDesc('id')->value('id');
+        $id = DB::table('pur_rfqs')->where('supplier_id', $supplierId)->where('status', 'draft')->whereNull('custom_kind')->orderByDesc('id')->value('id');
         if ($id !== null) {
             return (int) $id;
         }
@@ -79,7 +79,7 @@ final class RfqService
 
     public function remove(int $itemId, int $supplierId): void
     {
-        $rfqId = DB::table('pur_rfqs')->where('supplier_id', $supplierId)->where('status', 'draft')->orderByDesc('id')->value('id');
+        $rfqId = DB::table('pur_rfqs')->where('supplier_id', $supplierId)->where('status', 'draft')->whereNull('custom_kind')->orderByDesc('id')->value('id');
         if ($rfqId === null) {
             throw ValidationException::withMessages(['general' => 'The RFQ for this vendor was already sent; edit it in the RFQ list.']);
         }

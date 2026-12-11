@@ -214,12 +214,13 @@ final class ReturnController extends Controller
 
     private function lines(object $t): Collection
     {
-        return DB::table('pur_return_lines as rl')->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+        return DB::table('pur_return_lines as rl')->leftJoin('inv_items as i', 'i.id', '=', 'rl.item_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->where('rl.return_id', $t->id)->orderBy('rl.sort')->orderBy('rl.id')
-            ->get(['rl.id', 'rl.quantity', 'rl.reason', 'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code as unit', 'm.name as manufacturer',
-                DB::raw(Demand::thumbSql() . ' AS image_uuid')])
+            ->get(['rl.id', 'rl.quantity', 'rl.reason', 'i.uuid as item_uuid', 'i.code', DB::raw('COALESCE(i.name, rl.description) AS name'), 'i.part_number',
+                DB::raw("COALESCE(i.unit_code, rl.unit, '') AS unit"), 'm.name as manufacturer',
+                DB::raw('CASE WHEN i.id IS NULL THEN NULL ELSE ' . Demand::thumbSql() . ' END AS image_uuid')])
             ->map(function ($l) {
                 $l->quantity = Num::plain($l->quantity);
                 $l->thumb = Demand::thumb($l->image_uuid);

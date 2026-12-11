@@ -271,15 +271,16 @@ final class ReceiptController extends Controller
     private function lines(object $r): Collection
     {
         return DB::table('pur_receipt_lines as rl')
-            ->join('inv_items as i', 'i.id', '=', 'rl.item_id')
+            ->leftJoin('inv_items as i', 'i.id', '=', 'rl.item_id')   // custom goods: description, no item (not into stock)
             ->leftJoin('pur_po_lines as pl', 'pl.id', '=', 'rl.po_line_id')
             ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
             ->leftJoin('files as fl', 'fl.id', '=', 'i.image_file_id')
             ->where('rl.receipt_id', $r->id)
             ->orderBy('rl.sort')->orderBy('rl.id')
             ->get(['rl.id', 'rl.expected_quantity', 'rl.counted_quantity', 'rl.rejected_quantity', 'rl.note', 'pl.quantity as ordered', 'pl.received_quantity as received',
-                'i.uuid as item_uuid', 'i.code', 'i.name', 'i.part_number', 'i.unit_code as unit', 'm.name as manufacturer',
-                DB::raw(Demand::thumbSql() . ' AS image_uuid')])
+                'i.uuid as item_uuid', 'i.code', DB::raw('COALESCE(i.name, rl.description) AS name'), 'rl.description', 'i.part_number',
+                DB::raw("COALESCE(i.unit_code, rl.unit, '') AS unit"), 'm.name as manufacturer',
+                DB::raw('CASE WHEN i.id IS NULL THEN NULL ELSE ' . Demand::thumbSql() . ' END AS image_uuid')])
             ->map(function ($l) {
                 foreach (['expected_quantity', 'counted_quantity', 'rejected_quantity', 'ordered', 'received'] as $k) {
                     $l->{$k} = Num::plain($l->{$k});

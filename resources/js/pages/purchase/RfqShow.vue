@@ -10,19 +10,21 @@ import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import DocMails from '@/components/purchase/DocMails.vue';
 import SendMailDialog from '@/components/purchase/SendMailDialog.vue';
-import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Send, FileUp, ShoppingCart, Trash2, X } from 'lucide-vue-next';
+import { ArrowLeft, FileDown, FileSpreadsheet, FileText, Plus, Send, FileUp, ShoppingCart, Trash2, UserPlus, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { sendForm } from '@/lib/api';
 import { computed, ref, watch } from 'vue';
 
 interface Line {
-    id: number;
+    id: number | null;
     quantity: string;
     unit_price: string | null;
     is_selected: boolean;
     note: string | null;
-    item_uuid: string;
-    code: string;
+    item_uuid: string | null;
+    code: string | null;
+    // custom RFQ: a text line
+    description: string | null;
     name: string;
     part_number: string | null;
     unit: string;
@@ -46,12 +48,15 @@ const props = defineProps<{
         version: number;
         created_at: string;
         sent_at: string | null;
-        vendor: { id: number; name: string; country: string; email: string | null; phone: string | null; currency_code: string | null };
+        vendor: { id: number; name: string; country: string; email: string | null; phone: string | null; currency_code: string | null } | null;
+        custom_kind: 'goods' | 'service' | null;
+        request: { number: string; needed_by: string | null; note: string | null; created_at: string; requested_by: string | null } | null;
     };
+    vendors: { id: number; name: string; currency_code: string | null }[];
     lines: Line[];
     statuses: Record<string, string>;
     currencies: string[];
-    can: { edit: boolean; toPo: boolean; prices: boolean };
+    can: { edit: boolean; toPo: boolean; prices: boolean; createVendor: boolean };
     mails: any[];
     mailState: { checked_at: string | null; error: string | null; ready: boolean };
     po: { uuid: string; number: string }[];
@@ -63,13 +68,30 @@ const breadcrumbs = [
     { title: props.rfq.number, href: `/purchase/rfqs/${props.rfq.uuid}` },
 ];
 
+const custom = !!props.rfq.custom_kind;
 const fromProps = () => ({
     version: props.rfq.version,
     currency_code: props.rfq.currency_code,
     notes: props.rfq.notes ?? '',
-    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '' })),
+    supplier_id: props.rfq.vendor?.id ?? null,
+    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', description: l.description ?? '' })),
 });
 const form = useForm(fromProps());
+// custom RFQ: the vendor is chosen here (also a new one: Vendors → back here with it chosen)
+const vendorEditable = computed(() => custom && props.can.edit && (props.rfq.status === 'draft' || !props.rfq.vendor));
+watch(
+    () => form.supplier_id,
+    (id) => {
+        const v = props.vendors.find((x) => x.id === id);
+        if (v?.currency_code && id !== (props.rfq.vendor?.id ?? null)) form.currency_code = v.currency_code;
+    },
+);
+function addLine() {
+    form.lines.push({
+        id: null, quantity: '1', unit_price: '', is_selected: true, note: null, item_uuid: null, code: null, description: '', name: '', part_number: null, unit: '',
+        pack_quantity: null, manufacturer: null, shortage: null, needed_quantity: null, outdated: false, moq: null, supplier_part_number: null, thumb: null,
+    });
+}
 /** RE-RFQ quantity: the shortage now, at least the vendor's MOQ */
 const maxQty = (l: Line) => String(Math.max(Number(l.shortage ?? 0), Number(l.moq ?? 0)));
 // after saving / changing the status the page gets the new version: start from it
@@ -89,7 +111,17 @@ const selectedCount = computed(() => form.lines.filter((l) => l.is_selected).len
 const missingPrice = computed(() => form.lines.filter((l) => l.is_selected && (l.unit_price === '' || l.unit_price === null)).length);
 
 function save() {
-    form.transform((d) => ({ ...d, lines: d.lines.map((l) => ({ id: l.id, quantity: l.quantity, unit_price: l.unit_price === '' ? null : l.unit_price, is_selected: l.is_selected, note: l.note })) }))
+    form.transform((d) => ({
+        ...d,
+        lines: d.lines.map((l) => ({
+            id: l.id,
+            quantity: l.quantity,
+            unit_price: l.unit_price === '' ? null : l.unit_price,
+            is_selected: l.is_selected,
+            note: l.note,
+            ...(custom ? { description: l.description, unit: l.unit } : {}),
+        })),
+    }))
         .put(route('purchase.rfqs.update', props.rfq.uuid), { preserveScroll: true });
 }
 function removeLine(i: number) {
@@ -111,7 +143,14 @@ function toPo() {
         alert(`${missingPrice.value} selected line(s) have no price. Enter the quoted prices or untick them.`);
         return;
     }
-    if (confirm(`Add ${selectedCount.value} selected line(s) to a purchase order for ${props.rfq.vendor.name}? An open draft PO of this vendor in ${props.rfq.currency_code} gets them, otherwise a new PO is made.`))
+    if (!props.rfq.vendor) {
+        alert('Choose the vendor first (and save).');
+        return;
+    }
+    const question = custom
+        ? `Create a custom PO for ${props.rfq.vendor.name} with ${selectedCount.value} selected line(s)?`
+        : `Add ${selectedCount.value} selected line(s) to a purchase order for ${props.rfq.vendor.name}? An open draft PO of this vendor in ${props.rfq.currency_code} gets them, otherwise a new PO is made.`;
+    if (confirm(question))
         router.post(route('purchase.rfqs.to-po', props.rfq.uuid), { version: props.rfq.version });
 }
 function destroy() {
@@ -203,10 +242,30 @@ function csvExport(e: Event) {
                     <h2 class="flex items-center gap-2 text-xl font-semibold">
                         {{ rfq.number }}
                         <span :class="['rounded-full px-2 py-0.5 text-xs font-medium', statusClass[rfq.status]]">{{ statuses[rfq.status] }}</span>
+                        <span v-if="rfq.custom_kind" class="rounded bg-violet-600 px-1.5 py-0.5 text-xs font-semibold uppercase text-white">custom · {{ rfq.custom_kind }}</span>
                     </h2>
-                    <div class="text-lg">{{ rfq.vendor.name }} <span class="text-sm text-muted-foreground">{{ rfq.vendor.country }}</span></div>
+                    <div v-if="vendorEditable" class="mt-1 flex flex-wrap items-center gap-2">
+                        <select v-model="form.supplier_id" :class="[toolbarSelectClass, 'w-72', !form.supplier_id ? 'border-violet-500 ring-2 ring-violet-300' : '']">
+                            <option :value="null">— choose the vendor —</option>
+                            <option v-for="v in vendors" :key="v.id" :value="v.id">{{ v.name }}</option>
+                        </select>
+                        <Button v-if="can.createVendor" variant="outline" size="sm" as-child title="Add a new vendor and come back here with it chosen">
+                            <Link :href="route('purchase.vendors.index', { new: 1, for_rfq: rfq.uuid })"><UserPlus /> Create vendor</Link>
+                        </Button>
+                        <span v-if="form.supplier_id !== (rfq.vendor?.id ?? null)" class="text-xs text-amber-700">Save to keep the vendor</span>
+                        <InputError :message="form.errors.supplier_id" />
+                    </div>
+                    <div v-else-if="rfq.vendor" class="text-lg">{{ rfq.vendor.name }} <span class="text-sm text-muted-foreground">{{ rfq.vendor.country }}</span></div>
+                    <div v-else class="text-lg text-violet-700">No vendor yet</div>
                     <div class="text-sm text-muted-foreground">
-                        {{ rfq.vendor.email }} {{ rfq.vendor.phone }} · created {{ date(rfq.created_at) }}<span v-if="rfq.sent_at"> · sent {{ date(rfq.sent_at) }}</span>
+                        <template v-if="rfq.vendor">{{ rfq.vendor.email }} {{ rfq.vendor.phone }} · </template>created {{ date(rfq.created_at) }}<span v-if="rfq.sent_at">
+                            · sent {{ date(rfq.sent_at) }}</span
+                        >
+                    </div>
+                    <div v-if="rfq.request" class="mt-1 rounded-md bg-violet-50 px-2 py-1 text-sm dark:bg-violet-950/30">
+                        Custom request <b>{{ rfq.request.number }}</b> by {{ rfq.request.requested_by }} {{ date(rfq.request.created_at) }}
+                        <span v-if="rfq.request.needed_by"> · needed by {{ date(rfq.request.needed_by) }}</span>
+                        <span v-if="rfq.request.note" class="text-muted-foreground"> · {{ rfq.request.note }}</span>
                     </div>
                     <div v-if="po.length" class="text-sm">
                         In
@@ -216,14 +275,17 @@ function csvExport(e: Event) {
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" as-child>
-                        <a :href="route('purchase.rfqs.print', rfq.uuid)" target="_blank" rel="noopener"><FileDown /> PDF</a>
-                    </Button>
-                    <Button variant="outline" as-child title="Excel file laid out like the PDF, with cells for the vendor's prices">
-                        <a :href="route('purchase.rfqs.export', [rfq.uuid, 'xlsx'])"><FileSpreadsheet /> Excel</a>
-                    </Button>
+                    <template v-if="rfq.vendor">
+                        <Button variant="outline" as-child>
+                            <a :href="route('purchase.rfqs.print', rfq.uuid)" target="_blank" rel="noopener"><FileDown /> PDF</a>
+                        </Button>
+                        <Button variant="outline" as-child title="Excel file laid out like the PDF, with cells for the vendor's prices">
+                            <a :href="route('purchase.rfqs.export', [rfq.uuid, 'xlsx'])"><FileSpreadsheet /> Excel</a>
+                        </Button>
+                    </template>
                     <!-- CSV for the BOM upload of online distributors -->
                     <select
+                        v-if="!custom"
                         class="h-9 rounded-md border border-input bg-background px-2 text-sm"
                         title="CSV for the parts list (BOM) upload of an online distributor"
                         @change="csvExport"
@@ -232,14 +294,19 @@ function csvExport(e: Event) {
                         <option value="lcsc">LCSC</option>
                         <option value="element14">element14 / Farnell</option>
                     </select>
-                    <SendMailDialog v-if="can.edit && rfq.status !== 'cancelled'" type="rfq" :uuid="rfq.uuid" :number="rfq.number" />
+                    <SendMailDialog v-if="can.edit && rfq.status !== 'cancelled' && rfq.vendor" type="rfq" :uuid="rfq.uuid" :number="rfq.number" />
                     <template v-if="can.edit">
-                        <Button variant="outline" title="Import the cart exported from the vendor's web shop: prices, quantities, what was ordered" @click="cartOpen = true">
+                        <Button
+                            v-if="!custom"
+                            variant="outline"
+                            title="Import the cart exported from the vendor's web shop: prices, quantities, what was ordered"
+                            @click="cartOpen = true"
+                        >
                             <ShoppingCart /> Import cart
                         </Button>
-                        <Button v-if="rfq.status === 'draft'" variant="outline" @click="status('sent', 'Mark this RFQ as sent to the vendor?')"><Send /> Mark as sent</Button>
+                        <Button v-if="rfq.status === 'draft'" variant="outline" :disabled="!rfq.vendor" @click="status('sent', 'Mark this RFQ as sent to the vendor?')"><Send /> Mark as sent</Button>
                         <Button v-else variant="ghost" @click="status('draft', 'Back to draft?')">Back to draft</Button>
-                        <Button v-if="can.toPo" variant="secondary" :disabled="!selectedCount" @click="toPo"><FileText /> Add this RFQ to PO</Button>
+                        <Button v-if="can.toPo" variant="secondary" :disabled="!selectedCount || !rfq.vendor" @click="toPo"><FileText /> {{ custom ? 'Create custom PO' : 'Add this RFQ to PO' }}</Button>
                         <Button v-if="rfq.status === 'draft'" variant="ghost" size="icon" title="Delete draft" @click="destroy"><Trash2 /></Button>
                         <Button v-else variant="ghost" @click="status('cancelled', 'Cancel this RFQ?')">Cancel RFQ</Button>
                     </template>
@@ -277,7 +344,7 @@ function csvExport(e: Event) {
                     <tbody>
                         <tr
                             v-for="(l, i) in form.lines"
-                            :key="l.id"
+                            :key="l.id ?? `new-${i}`"
                             :class="['border-b', l.outdated ? 'bg-red-50 dark:bg-red-950/30' : l.is_selected ? '' : 'bg-muted/50 text-muted-foreground']"
                         >
                             <td class="px-3 py-1.5">
@@ -285,10 +352,23 @@ function csvExport(e: Event) {
                             </td>
                             <td class="px-1 py-1.5">{{ i + 1 }}</td>
                             <td class="px-1 py-1">
-                                <img v-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
+                                <div v-if="custom" class="flex size-9 items-center justify-center rounded border border-violet-300 bg-violet-100 text-[9px] font-bold uppercase text-violet-800">
+                                    {{ rfq.custom_kind === 'service' ? 'SERV' : 'GOODS' }}
+                                </div>
+                                <img v-else-if="l.thumb" :src="l.thumb" alt="" loading="lazy" class="size-9 rounded border object-cover" />
                                 <div v-else class="size-9 rounded border bg-muted"></div>
                             </td>
-                            <td class="px-3 py-1.5">
+                            <td v-if="custom" class="min-w-72 px-3 py-1.5">
+                                <textarea
+                                    v-model="l.description"
+                                    rows="2"
+                                    maxlength="1000"
+                                    :disabled="!can.edit"
+                                    class="w-full rounded border border-input bg-background px-2 py-1 text-sm"
+                                ></textarea>
+                                <InputError :message="(form.errors as Record<string, string>)[`lines.${i}.description`]" />
+                            </td>
+                            <td v-else class="px-3 py-1.5">
                                 <div class="font-medium">{{ l.part_number || l.name }}<CopyText :text="l.part_number" /></div>
                                 <div class="text-xs text-muted-foreground">
                                     {{ l.part_number ? l.name : '' }} · <span class="font-mono">{{ l.code }}</span>
@@ -305,7 +385,16 @@ function csvExport(e: Event) {
                                         :disabled="!can.edit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />
-                                    <span class="text-xs">{{ l.unit }}</span>
+                                    <input
+                                        v-if="custom"
+                                        v-model="l.unit"
+                                        type="text"
+                                        maxlength="20"
+                                        placeholder="unit"
+                                        :disabled="!can.edit"
+                                        class="h-8 w-16 rounded border border-input bg-background px-1 text-xs"
+                                    />
+                                    <span v-else class="text-xs">{{ l.unit }}</span>
                                 </div>
                                 <!-- RE-RFQ: more is needed now than when the RFQ was made -->
                                 <div v-if="l.outdated" class="mt-0.5 text-right text-[11px] font-medium text-red-700">
@@ -330,6 +419,11 @@ function csvExport(e: Event) {
                         </tr>
                         <tr v-if="!form.lines.length">
                             <td colspan="11" class="px-3 py-6 text-center text-muted-foreground">No items.</td>
+                        </tr>
+                        <tr v-if="custom && can.edit">
+                            <td colspan="11" class="px-3 py-2">
+                                <Button size="sm" variant="outline" @click="addLine"><Plus /> Add line</Button>
+                            </td>
                         </tr>
                     </tbody>
                     <tfoot v-if="can.prices">
@@ -378,7 +472,7 @@ function csvExport(e: Event) {
                     <DialogTitle>Import the vendor's cart</DialogTitle>
                     <DialogDescription>
                         Export the cart from the vendor's web shop (CSV) after ordering. Lines in the cart get the cart quantity and price; lines not in
-                        the cart are unticked (not ordered from {{ rfq.vendor.name }}). Matched by our code (Customer #), the vendor part number or MPN.
+                        the cart are unticked (not ordered from {{ rfq.vendor?.name }}). Matched by our code (Customer #), the vendor part number or MPN.
                     </DialogDescription>
                 </DialogHeader>
                 <label class="inline-flex w-fit cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted">
