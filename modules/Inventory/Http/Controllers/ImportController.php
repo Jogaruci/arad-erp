@@ -178,7 +178,7 @@ final class ImportController extends Controller
 
         $this->guardWrite(fn () => $this->updateVersioned('inv_import_batches', $batch, (int) $data['version'], [
             'mapping' => json_encode($data['mapping'] ?? [], JSON_UNESCAPED_UNICODE),
-            'options' => json_encode(['warehouse_id' => (int) $data['warehouse_id'], 'replace' => (bool) ($data['replace'] ?? false),
+            'options' => json_encode(['warehouse_id' => (int) $data['warehouse_id'], 'replace' => $row->kind === 'initial' && (bool) ($data['replace'] ?? false),
                 'choices' => (object) array_filter($data['choices'] ?? [], fn ($v) => $v !== null && $v !== '')]),
         ]));
 

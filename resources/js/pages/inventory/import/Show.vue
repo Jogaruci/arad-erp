@@ -35,7 +35,18 @@ interface Preview {
         quantity: number | null;
         why: string;
         default: string | null;
-        candidates: { uuid: string; code: string; name: string; manufacturer: string | null; category: string | null; status: string }[];
+        // correction: the part number is not in ERP – items whose part number starts with the same 4 characters
+        similar?: boolean;
+        candidates: {
+            uuid: string;
+            code: string;
+            name: string;
+            part_number: string | null;
+            manufacturer: string | null;
+            category: string | null;
+            status: string;
+            in_file?: boolean;
+        }[];
     }[];
 }
 
@@ -198,7 +209,8 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                     ['negative', 'Negative stock in the file (imported as 0)'],
                     ['not_found', 'Rows of the file without a matching item'],
                     ['missing_in_file', 'Active items that are not in the file'],
-                    ['skipped', 'Rows skipped by your choice (same part number)'],
+                    ['skipped', 'Rows skipped by your choice'],
+                    ['duplicate', 'Rows for an item already corrected by an earlier row (not used)'],
                 ]" :key="type" v-show="reportOf(type).length" class="rounded-lg border p-3">
                     <summary class="cursor-pointer font-medium">{{ title }} ({{ reportOf(type).length }})</summary>
                     <table :class="[tableClass, 'mt-2']">
@@ -318,7 +330,9 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                 <!-- same part numbers: choose -->
                 <section v-if="matches.length" class="space-y-2 rounded-lg border border-amber-300 p-4">
                     <div class="flex flex-wrap items-center gap-2">
-                        <h3 class="font-semibold">Same part number – choose the item ({{ matches.length }})</h3>
+                        <h3 class="font-semibold">
+                            {{ batch.kind === 'initial' ? 'Same part number – choose the item' : 'Choose the item whose quantity is corrected' }} ({{ matches.length }})
+                        </h3>
                         <span v-if="unchosen" class="rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-900">{{ unchosen }} not chosen yet</span>
                         <Button v-if="unchosen" size="sm" variant="outline" class="ml-auto" @click="chooseAll(batch.kind === 'initial' ? 'new' : 'skip')">
                             Set the rest to “{{ batch.kind === 'initial' ? 'new item' : 'skip' }}”
@@ -327,7 +341,11 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                     <p class="text-xs text-muted-foreground">
                         Part numbers are not unique – other manufacturers use the same numbers. The manufacturer of the file did not decide these rows.
                         <template v-if="batch.kind === 'initial'">Choose the existing item (= the same part, not added again) or “new item” (added and linked as a substitute).</template>
-                        <template v-else>Choose the item whose quantity is corrected, or skip the row.</template>
+                        <template v-else>
+                            Rows whose part number is not in ERP (and the name does not find one item) list the items whose part number <b>starts with the same 4
+                            characters</b>, the closest first – the end of a part number may have been changed. Choose the item whose quantity is corrected, or skip
+                            the row. The correction changes <b>only the quantity in stock</b>: no items are added, deleted or edited.
+                        </template>
                     </p>
                     <div class="overflow-x-auto rounded-md border">
                         <table class="w-full text-left text-sm">
@@ -349,12 +367,12 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                                         <select v-model="form.choices[String(m.i)]" :class="[selectClass, 'h-8 w-full max-w-lg text-xs']">
                                             <option value="">— choose —</option>
                                             <option v-for="c in m.candidates" :key="c.uuid" :value="c.uuid">
-                                                {{ batch.kind === 'initial' ? 'same as ' : '' }}{{ c.code }} · {{ c.name }} · {{ c.manufacturer || 'no manufacturer' }}{{
+                                                {{ batch.kind === 'initial' ? 'same as ' : '' }}{{ m.similar ? `${c.part_number} · ` : '' }}{{ c.code }} · {{ c.name }} · {{ c.manufacturer || 'no manufacturer' }}{{
                                                     c.category ? ` · ${c.category}` : ''
-                                                }}
+                                                }}{{ c.in_file ? ' (already matched by another row)' : '' }}
                                             </option>
                                             <option v-if="batch.kind === 'initial'" value="new">new item (substitute of the items above)</option>
-                                            <option v-else value="skip">skip – do not change any quantity</option>
+                                            <option v-else value="skip">{{ m.similar ? 'not in ERP – skip' : 'skip – do not change any quantity' }}</option>
                                         </select>
                                     </td>
                                 </tr>
@@ -381,7 +399,11 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                         </span>
                     </label>
                     <p v-if="missing.length" class="text-sm text-red-600">Choose a target for: {{ missing.join(', ') }}</p>
-                    <p v-if="unchosen" class="text-sm text-amber-700">Choose the item for {{ unchosen }} row(s) with the same part number (above).</p>
+                    <p v-if="unchosen" class="text-sm text-amber-700">Choose the item for {{ unchosen }} row(s) (above).</p>
+                    <p v-if="batch.kind === 'correction'" class="text-sm text-muted-foreground">
+                        The correction only sets the quantity in stock of the chosen warehouse (stock movements “adjustment”). Items, attributes, prices and
+                        manufacturers are not changed, nothing is added or deleted.
+                    </p>
                     <InputError :message="form.errors.replace" />
                     <div class="flex gap-2">
                         <Button variant="outline" :disabled="form.processing" @click="save()">Save settings</Button>

@@ -45,10 +45,10 @@ final class ImportRunner
     public static function matching(array $records, string $kind): array
     {
         $cands = \Modules\Inventory\Support\PartMatch::candidates(array_map(fn ($r) => (string) $r['part_number'], $records));
-        if ($cands === []) {
-            return [];
-        }
         $out = [];
+        if ($kind === 'correction') {
+            $out = self::similar($records, $cands);
+        }
         foreach ($records as $i => $r) {
             $key = mb_strtolower(trim((string) $r['part_number']));
             if ($key === '' || ! isset($cands[$key])) {
@@ -65,6 +65,85 @@ final class ImportRunner
                 'candidates' => array_map(fn ($c) => \Modules\Inventory\Support\PartMatch::brief($c), $cands[$key]),
                 // a known, different manufacturer: a new item (substitute of the others); no manufacturer: the user must choose
                 'default' => $kind === 'initial' && $maker !== null ? 'new' : null,
+            ];
+            if (count($out) >= 1000) {
+                break;
+            }
+        }
+        usort($out, fn ($a, $b) => $a['i'] <=> $b['i']);
+
+        return $out;
+    }
+
+    /**
+     * Correction: rows whose part number is not in ERP (and the name does not find one item either) –
+     * items whose part number starts with the same 4 characters, the closest first (the end of a part number was often changed).
+     *
+     * @param  array<string, list<object>>  $cands  exact part-number candidates
+     */
+    private static function similar(array $records, array $cands): array
+    {
+        $byName = [];
+        foreach (DB::table('inv_items')->whereNull('deleted_at')->get(['id', 'name']) as $item) {
+            $byName[LegacyExport::nameKey($item->name)][] = $item->id;
+        }
+        $rows = [];
+        foreach ($records as $i => $r) {
+            $key = mb_strtolower(trim((string) $r['part_number']));
+            if (mb_strlen($key) < 4 || isset($cands[$key]) || count($byName[LegacyExport::nameKey($r['raw_name'] ?? $r['name'])] ?? []) === 1) {
+                continue;
+            }
+            $rows[$i] = $key;
+        }
+        if ($rows === []) {
+            return [];
+        }
+        // items found exactly by another row of the file: still offered, but marked
+        $inFile = [];
+        foreach ($cands as $list) {
+            foreach ($list as $c) {
+                $inFile[(int) $c->id] = true;
+            }
+        }
+        $byPrefix = [];
+        $prefixes = array_values(array_unique(array_map(fn ($k) => mb_substr($k, 0, 4), $rows)));
+        foreach (array_chunk($prefixes, 500) as $chunk) {
+            DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+                ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')
+                ->whereNull('i.deleted_at')->whereNotNull('i.part_number')
+                ->whereIn(DB::raw('left(lower(trim(i.part_number)), 4)'), $chunk)
+                ->get(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'i.unit_code', 'm.name as manufacturer', 'c.name as category',
+                    DB::raw('left(lower(trim(i.part_number)), 4) AS p')])
+                ->each(function ($c) use (&$byPrefix): void {
+                    $byPrefix[$c->p][] = $c;
+                });
+        }
+        $out = [];
+        foreach ($rows as $i => $key) {
+            $list = $byPrefix[mb_substr($key, 0, 4)] ?? [];
+            if ($list === []) {
+                continue;
+            }
+            // order: not matched by another row first, then the longest common beginning, then the smallest difference
+            $score = function (object $c) use ($key, $inFile): array {
+                $pn = mb_strtolower(trim((string) $c->part_number));
+                $common = 0;
+                $n = min(mb_strlen($pn), mb_strlen($key));
+                while ($common < $n && mb_substr($pn, $common, 1) === mb_substr($key, $common, 1)) {
+                    $common++;
+                }
+
+                return [isset($inFile[(int) $c->id]) ? 1 : 0, -$common, levenshtein(mb_substr($pn, 0, 255), mb_substr($key, 0, 255))];
+            };
+            usort($list, fn ($a, $b) => $score($a) <=> $score($b));
+            $r = $records[$i];
+            $out[] = [
+                'i' => $i, 'part_number' => $r['part_number'], 'name' => $r['name'], 'manufacturer' => self::makerName($r['manufacturer'] ?? null),
+                'quantity' => $r['quantity'] ?? null, 'similar' => true,
+                'why' => 'not in ERP – items whose part number starts with “' . mb_strtoupper(mb_substr($key, 0, 4)) . '”',
+                'candidates' => array_map(fn ($c) => \Modules\Inventory\Support\PartMatch::brief($c) + ['in_file' => isset($inFile[(int) $c->id])],
+                    array_slice($list, 0, 30)),
+                'default' => null,
             ];
             if (count($out) >= 1000) {
                 break;
@@ -326,7 +405,7 @@ final class ImportRunner
             $byName[LegacyExport::nameKey($item->name)][] = $item;
         }
 
-        $stats = ['total' => count($records), 'updated' => 0, 'unchanged' => 0, 'not_found' => 0, 'skipped' => 0, 'missing_in_file' => 0];
+        $stats = ['total' => count($records), 'updated' => 0, 'unchanged' => 0, 'not_found' => 0, 'skipped' => 0, 'duplicate' => 0, 'missing_in_file' => 0];
         $report = [];
         $seen = [];
 
@@ -358,10 +437,28 @@ final class ImportRunner
                 if ($item === null && $found === []) {
                     $candidates = $byName[LegacyExport::nameKey($r['raw_name'])] ?? [];
                     $item = count($candidates) === 1 ? $candidates[0] : null;
+                    // not in ERP by part number / name: the item chosen in the window (similar part number) or skipped
+                    $choice = $item === null ? ($choices[$i] ?? $choices[(string) $i] ?? null) : null;
+                    if ($choice === 'skip') {
+                        $stats['skipped']++;
+                        $report[] = ['type' => 'skipped', 'part_number' => $r['part_number'], 'name' => $r['name'], 'quantity' => $r['quantity']];
+
+                        continue;
+                    }
+                    if (is_string($choice) && $choice !== '') {
+                        $item = DB::table('inv_items')->whereNull('deleted_at')->where('uuid', $choice)->first(['id', 'code', 'name', 'part_number']);
+                    }
                 }
                 if ($item === null) {
                     $stats['not_found']++;
                     $report[] = ['type' => 'not_found', 'part_number' => $r['part_number'], 'name' => $r['name'], 'quantity' => $r['quantity']];
+                    continue;
+                }
+                if (isset($seen[$item->id])) {
+                    // the same item twice (e.g. chosen for a similar part number): the first row is used
+                    $stats['duplicate']++;
+                    $report[] = ['type' => 'duplicate', 'code' => $item->code, 'part_number' => $r['part_number'], 'name' => $r['name'], 'quantity' => $r['quantity']];
+
                     continue;
                 }
                 $seen[$item->id] = true;
