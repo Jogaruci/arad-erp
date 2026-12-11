@@ -17,6 +17,7 @@ interface Matched {
     status: string;
     manufacturer: string | null;
     unit_code: string;
+    category?: string | null;
 }
 interface Sub {
     part_number: string;
@@ -35,7 +36,7 @@ interface Line {
     uom: string;
     is_optional: boolean;
     item: Matched | null;
-    hint: { deleted: string | null; similar: Matched[] } | null;
+    hint: { deleted: string | null; similar: Matched[]; choose?: string } | null; // choose = several items with this part number
     substitutes: Sub[];
     skip: boolean;
 }
@@ -176,7 +177,20 @@ function save() {
                             </tr>
                         </thead>
                         <tbody>
-                            <tr v-for="(l, i) in lines" :key="i" :class="['border-b align-top', l.skip ? 'bg-muted/50 text-muted-foreground line-through' : !l.item ? 'bg-red-50 dark:bg-red-950/20' : '']">
+                            <tr
+                                v-for="(l, i) in lines"
+                                :key="i"
+                                :class="[
+                                    'border-b align-top',
+                                    l.skip
+                                        ? 'bg-muted/50 text-muted-foreground line-through'
+                                        : !l.item
+                                          ? l.hint?.choose
+                                              ? 'bg-amber-50 dark:bg-amber-950/20'
+                                              : 'bg-red-50 dark:bg-red-950/20'
+                                          : '',
+                                ]"
+                            >
                                 <td class="px-2 py-1.5">{{ l.sr }}</td>
                                 <td class="px-3 py-1.5">
                                     <div class="font-medium">{{ l.part_number }}</div>
@@ -194,12 +208,15 @@ function save() {
                                         </button>
                                     </div>
                                     <div v-else-if="!l.skip" class="space-y-1">
-                                        <div class="flex items-center gap-1 text-xs text-red-600">
+                                        <div v-if="l.hint?.choose" class="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                                            <CircleAlert class="size-3.5" /> choose the item: {{ l.hint.choose }}
+                                        </div>
+                                        <div v-else class="flex items-center gap-1 text-xs text-red-600">
                                             <CircleAlert class="size-3.5" /> not found
                                             <span v-if="l.hint?.deleted" class="text-muted-foreground">(item {{ l.hint.deleted }} with this part number was deleted)</span>
                                         </div>
                                         <div v-if="l.hint?.similar.length" class="space-y-0.5">
-                                            <div class="text-[11px] text-muted-foreground">Similar part numbers:</div>
+                                            <div class="text-[11px] text-muted-foreground">{{ l.hint.choose ? 'Items with this part number:' : 'Similar part numbers:' }}</div>
                                             <button
                                                 v-for="s in l.hint.similar"
                                                 :key="s.uuid"
@@ -208,6 +225,9 @@ function save() {
                                                 @click="l.item = s"
                                             >
                                                 use <b>{{ s.part_number }}</b> · {{ s.name }}
+                                                <span v-if="l.hint.choose" class="text-muted-foreground"
+                                                    >· <span class="font-mono">{{ s.code }}</span> · {{ s.manufacturer || 'no manufacturer' }}{{ s.category ? ` · ${s.category}` : '' }}</span
+                                                >
                                             </button>
                                         </div>
                                         <ItemPicker :placeholder="`Find item for ${l.part_number}…`" @pick="(it: PickedItem) => pick(l, it)" />

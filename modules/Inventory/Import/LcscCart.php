@@ -31,6 +31,12 @@ final class LcscCart
         'vishay' => 'Vishay Intertech', 'tdk' => 'TDK', 'espressif' => 'Espressif Systems', 'gigadevice' => 'GigaDevice Semiconductor',
     ];
 
+    /** full name for a known short name ("ti" → "Texas Instruments"), else null */
+    public static function fullMakerName(string $name): ?string
+    {
+        return self::MAKER_ALIASES[mb_strtolower(trim($name))] ?? null;
+    }
+
     /** our manufacturer name for an LCSC one: same name, or the full name of a known short name; else the LCSC name (new in the list) */
     public static function makerName(string $name): array
     {
@@ -104,50 +110,105 @@ final class LcscCart
      *
      * @return array{rows: list<array<string, mixed>>, summary: array<string, int>}
      */
-    public function analyse(string $path, int $supplierId, bool $withPrice, bool $approve = false): array
+    /**
+     * @param  array<int|string, string>  $choices  line => item uuid | 'skip' (lines where the user chose the item)
+     */
+    public function analyse(string $path, int $supplierId, bool $withPrice, bool $approve = false, array $choices = []): array
     {
         $rows = $this->read($path);
-        $parts = array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower($r['mpn']), $rows))));
+        $cols = ['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.manufacturer_id', 'i.package_id', 'm.name as manufacturer', 'p.name as package',
+            'i.rohs', 'i.cost_price', 'i.cost_currency', 'i.cost_status', 'c.name as category', 'i.status'];
+        $base = fn () => DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')->whereNull('i.deleted_at');
+        // 1) by our LCSC catalogue numbers, 2) by part number (not unique: the manufacturer decides)
         $items = [];
+        $byLcsc = [];
+        $parts = array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower(trim($r['mpn'])), $rows))));
         foreach (array_chunk($parts, 500) as $chunk) {
-            DB::table('inv_items as i')
-                ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
-                ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
-                ->whereNull('i.deleted_at')->whereIn(DB::raw('lower(trim(i.part_number))'), $chunk)
-                ->get(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.manufacturer_id', 'i.package_id', 'm.name as manufacturer', 'p.name as package',
-                    'i.rohs', 'i.cost_price', 'i.cost_currency', 'i.cost_status'])
+            $base()->whereIn(DB::raw('lower(trim(i.part_number))'), $chunk)->orderBy('i.code_number')->get($cols)
                 ->each(function ($i) use (&$items): void {
                     $items[mb_strtolower(trim((string) $i->part_number))][] = $i;
                 });
         }
+        $lcscs = array_values(array_unique(array_filter(array_map(fn ($r) => $r['lcsc'], $rows))));
+        if ($supplierId > 0) {
+            foreach (array_chunk($lcscs, 500) as $chunk) {
+                $base()->join('inv_item_suppliers as s', 's.item_id', '=', 'i.id')->where('s.supplier_id', $supplierId)
+                    ->whereIn(DB::raw('upper(s.supplier_part_number)'), $chunk)->orderBy('i.code_number')->get([...$cols, DB::raw('upper(s.supplier_part_number) AS lcsc')])
+                    ->each(function ($i) use (&$byLcsc): void {
+                        $byLcsc[$i->lcsc][$i->id] = $i;
+                    });
+            }
+        }
 
-        $summary = ['total' => 0, 'import' => 0, 'not_found' => 0, 'ambiguous' => 0, 'duplicate' => 0, 'no_part' => 0];
+        $summary = ['total' => 0, 'import' => 0, 'not_found' => 0, 'choose' => 0, 'duplicate' => 0, 'no_part' => 0, 'skipped' => 0];
         $seen = [];
         $out = [];
         foreach ($rows as $r) {
             $summary['total']++;
-            $row = $r + ['item' => null, 'action' => '', 'message' => '', 'changes' => []];
-            $found = $r['mpn'] === '' ? [] : ($items[mb_strtolower($r['mpn'])] ?? []);
-            if ($r['mpn'] === '') {
+            $row = $r + ['item' => null, 'action' => '', 'message' => '', 'changes' => [], 'candidates' => []];
+            $found = $r['mpn'] === '' ? [] : ($items[mb_strtolower(trim($r['mpn']))] ?? []);
+            $viaLcsc = array_values($byLcsc[$r['lcsc']] ?? []);
+            $pick = null;
+            $why = '';
+            if ($viaLcsc !== []) {
+                // the LCSC number is ours already: that item, when the manufacturer agrees
+                $ok = array_values(array_filter($viaLcsc, fn ($i) => $r['manufacturer'] === '' || $i->manufacturer === null
+                    || \Modules\Inventory\Support\PartMatch::sameMaker($i->manufacturer, $r['manufacturer'])));
+                if (count($ok) === 1) {
+                    $pick = $ok[0];
+                    $why = 'LCSC number';
+                }
+            }
+            if ($pick === null && $found !== []) {
+                $res = \Modules\Inventory\Support\PartMatch::resolve($found, $r['manufacturer']);
+                $pick = $res['item'];
+                $why = $res['why'];
+            }
+            $cands = [];
+            foreach ([...$viaLcsc, ...$found] as $c) {
+                $cands[$c->id] = $c;
+            }
+            $choice = $choices[$r['line']] ?? $choices[(string) $r['line']] ?? null;
+            if ($pick === null && $choice !== null && $cands !== []) {
+                $row['candidates'] = array_values(array_map(fn ($c) => \Modules\Inventory\Support\PartMatch::brief($c), $cands));
+                if ($choice === 'skip') {
+                    $row['action'] = 'skipped';
+                    $row['message'] = 'skipped by you';
+                    $summary['skipped']++;
+                    $out[] = $row;
+
+                    continue;
+                }
+                foreach ($cands as $c) {
+                    if ($c->uuid === $choice) {
+                        $pick = $c;
+                        $why = 'chosen by you';
+                    }
+                }
+            }
+            if ($r['mpn'] === '' && $pick === null) {
                 $row['action'] = 'no_part';
                 $row['message'] = 'no MPN';
-            } elseif ($found === []) {
+            } elseif ($pick === null && $cands === []) {
                 $row['action'] = 'not_found';
                 $row['message'] = 'no item with this part number';
-            } elseif (count($found) > 1) {
-                $row['action'] = 'ambiguous';
-                $row['message'] = count($found) . ' items with this part number';
-            } elseif (isset($seen[$found[0]->id])) {
+            } elseif ($pick === null) {
+                $row['action'] = 'choose';
+                $row['message'] = $why ?: 'the LCSC number belongs to an item of another manufacturer';
+                $row['candidates'] = array_values(array_map(fn ($c) => \Modules\Inventory\Support\PartMatch::brief($c), $cands));
+            } elseif (isset($seen[$pick->id])) {
                 $row['action'] = 'duplicate';
-                $row['message'] = "same item already on line {$seen[$found[0]->id]}";
+                $row['message'] = "same item already on line {$seen[$pick->id]}";
             } else {
-                $i = $found[0];
+                $i = $pick;
+                $row['message'] = $why === 'part number' ? '' : $why;
                 $seen[$i->id] = $r['line'];
                 $row['action'] = 'import';
                 $row['item'] = ['id' => (int) $i->id, 'uuid' => $i->uuid, 'code' => $i->code, 'name' => $i->name, 'part_number' => $i->part_number];
                 $row['changes'] = $this->changes($i, $r, $supplierId, $withPrice, $approve);
                 if ($row['changes'] === []) {
-                    $row['message'] = 'nothing new';
+                    $row['message'] = trim('nothing new ' . ($row['message'] !== '' ? "({$row['message']})" : ''));
                 }
             }
             $summary[$row['action']]++;

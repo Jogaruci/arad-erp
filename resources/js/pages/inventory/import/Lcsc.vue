@@ -21,10 +21,12 @@ interface Row {
     manufacturer: string;
     package: string;
     price: number | null;
-    action: 'import' | 'not_found' | 'ambiguous' | 'duplicate' | 'no_part';
+    action: 'import' | 'not_found' | 'choose' | 'duplicate' | 'no_part' | 'skipped';
     message: string;
     item: { uuid: string; code: string; name: string; part_number: string } | null;
     changes: Change[];
+    // several items with this part number (or the LCSC number of another manufacturer): the user chooses
+    candidates: { uuid: string; code: string; name: string; manufacturer: string | null; category: string | null; status: string }[];
 }
 
 const props = defineProps<{ supplier: string | null; canPrice: boolean; canApprove: boolean }>();
@@ -51,14 +53,27 @@ function pick(e: Event) {
     preview.value = null;
     done.value = null;
     error.value = null;
+    choices.value = {};
     if (file.value) analyse();
 }
+// line → item uuid | 'skip' for lines that need a choice
+const choices = ref<Record<number, string>>({});
 const form = () => {
     const f = new FormData();
     f.append('file', file.value as File);
     f.append('approve', approve.value ? '1' : '0');
+    f.append('choices', JSON.stringify(choices.value));
     return f;
 };
+function choose(line: number, value: string) {
+    if (value) choices.value = { ...choices.value, [line]: value };
+    else {
+        const c = { ...choices.value };
+        delete c[line];
+        choices.value = c;
+    }
+    analyse();
+}
 async function analyse() {
     busy.value = true;
     try {
@@ -82,12 +97,13 @@ async function run() {
         busy.value = false;
     }
 }
-const shown = computed(() => (preview.value?.rows ?? []).filter((r) => !onlyImport.value || r.action === 'import'));
+const shown = computed(() => (preview.value?.rows ?? []).filter((r) => !onlyImport.value || r.action === 'import' || r.action === 'choose' || choices.value[r.line]));
 const LABEL: Record<Change['field'], string> = { manufacturer: 'Manufacturer', package: 'Package', rohs: 'RoHS', price: 'Price', lcsc: 'LCSC#' };
 const ACTION: Record<Row['action'], string> = {
     import: 'Import',
     not_found: 'No such part number',
-    ambiguous: 'Several items',
+    choose: 'Choose the item',
+    skipped: 'Skipped',
     duplicate: 'Twice in the file',
     no_part: 'No MPN',
 };
@@ -152,6 +168,7 @@ const ACTION: Record<Row['action'], string> = {
                     <span class="text-green-700">{{ preview.summary.import }} found</span>
                     <span v-if="preview.summary.not_found" class="text-red-600">{{ preview.summary.not_found }} part number not in ERP</span>
                     <span v-if="preview.summary.duplicate" class="text-amber-700">{{ preview.summary.duplicate }} twice</span>
+                    <span v-if="preview.summary.choose" class="rounded bg-amber-100 px-1.5 font-medium text-amber-900">{{ preview.summary.choose }} to choose</span>
                     <label class="ml-auto flex items-center gap-1.5"><input v-model="onlyImport" type="checkbox" class="size-4" /> only found</label>
                     <Button :disabled="busy || !toWrite" @click="run">Import {{ toWrite }} item(s)</Button>
                 </div>
@@ -166,7 +183,14 @@ const ACTION: Record<Row['action'], string> = {
                             </tr>
                         </thead>
                         <tbody>
-                            <tr v-for="r in shown" :key="r.line" :class="['border-t align-top', r.action !== 'import' ? 'bg-muted/40 text-muted-foreground' : '']">
+                            <tr
+                                v-for="r in shown"
+                                :key="r.line"
+                                :class="[
+                                    'border-t align-top',
+                                    r.action === 'choose' ? 'bg-amber-50 dark:bg-amber-950/20' : r.action !== 'import' ? 'bg-muted/40 text-muted-foreground' : '',
+                                ]"
+                            >
                                 <td class="px-3 py-1.5">{{ r.line }}</td>
                                 <td class="px-3 py-1.5">
                                     <div class="font-mono text-xs">{{ r.lcsc }}</div>
@@ -177,7 +201,19 @@ const ACTION: Record<Row['action'], string> = {
                                         <span class="font-mono text-xs">{{ r.item.code }}</span> · {{ r.item.name }}
                                     </template>
                                     <span v-else :class="r.action === 'not_found' ? 'text-red-600' : 'text-amber-700'">{{ ACTION[r.action] }}</span>
-                                    <span v-if="r.message && r.item" class="block text-xs text-muted-foreground">{{ r.message }}</span>
+                                    <span v-if="r.message && (r.item || r.action === 'choose')" class="block text-xs text-muted-foreground">{{ r.message }}</span>
+                                    <select
+                                        v-if="r.action === 'choose' || (choices[r.line] && r.action !== 'not_found')"
+                                        class="mt-1 h-8 w-full max-w-md rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                                        :value="choices[r.line] ?? ''"
+                                        @change="choose(r.line, ($event.target as HTMLSelectElement).value)"
+                                    >
+                                        <option value="">— choose the item (manufacturer in the file: {{ r.manufacturer || 'none' }}) —</option>
+                                        <option v-for="c in r.candidates" :key="c.uuid" :value="c.uuid">
+                                            {{ c.code }} · {{ c.name }} · {{ c.manufacturer || 'no manufacturer' }}{{ c.category ? ` · ${c.category}` : '' }}
+                                        </option>
+                                        <option value="skip">skip this line</option>
+                                    </select>
                                 </td>
                                 <td class="px-3 py-1.5 text-xs">
                                     <div v-for="c in r.changes" :key="c.field" :class="c.kind === 'keep' ? 'text-muted-foreground' : ''">

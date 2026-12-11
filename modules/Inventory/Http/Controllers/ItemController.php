@@ -489,6 +489,7 @@ final class ItemController extends Controller
 
             $id = DB::table('inv_items')->insertGetId($data);
             $this->values->save($id, $schema['attributes'], $rows);
+            $this->linkSamePart($request, $id, $data['part_number'] ?? null, $userId);
 
             if (! empty($extra['initial_quantity'])) {
                 DB::table('inv_stock_movements')->insert([
@@ -526,6 +527,7 @@ final class ItemController extends Controller
 
             $this->updateVersioned('inv_items', (int) $item->id, $version, $data);
             $this->values->save((int) $item->id, $schema['attributes'], $rows);
+            $this->linkSamePart($request, (int) $item->id, $data['part_number'] ?? null, $userId);
         });
 
         return redirect('/inventory?item=' . $uuid)->with('success', "Item {$item->code} saved.");
@@ -583,7 +585,8 @@ final class ItemController extends Controller
                     $other = DB::table('inv_items')->whereNull('deleted_at')->whereRaw('lower(trim(part_number)) = lower(?)', [trim((string) $v)])
                         ->where('id', '<>', $item->id)->first(['code', 'name']);
                     if ($other) {
-                        $fail("This part number is already used by {$other->code} {$other->name}.");
+                        // a same part number needs the question "substitute?" – only in Edit item
+                        $fail("{$other->code} {$other->name} has this part number too – change it in Edit item (it asks whether they are substitutes).");
                     }
                 }],
                 'manufacturer_id' => ['nullable', 'integer', Rule::exists('inv_manufacturers', 'id')],
@@ -676,17 +679,8 @@ final class ItemController extends Controller
             'name_is_auto' => ['required', 'boolean'],
             'description' => ['nullable', 'string', 'max:5000'],
             'manufacturer_id' => ['nullable', 'integer', Rule::exists('inv_manufacturers', 'id')],
-            'part_number' => ['nullable', 'string', 'max:100', function (string $attr, mixed $value, \Closure $fail) use ($item): void {
-                $pn = trim((string) $value);
-                if ($pn === '') {
-                    return;
-                }
-                $other = DB::table('inv_items')->whereNull('deleted_at')->whereRaw('lower(trim(part_number)) = lower(?)', [$pn])
-                    ->when($item, fn ($q) => $q->where('id', '<>', $item->id))->first(['code', 'name']);
-                if ($other) {
-                    $fail("This part number is already used by {$other->code} {$other->name}.");
-                }
-            }],
+            // not unique: other manufacturers use the same numbers (the form asks whether to link them as substitutes)
+            'part_number' => ['nullable', 'string', 'max:100'],
             'rohs' => ['required', Rule::in(array_keys(ItemFields::CHOICES['rohs']))],
             'package_id' => ['nullable', 'integer', Rule::exists('inv_packages', 'id')],
             'mounting_type_id' => ['nullable', 'integer', Rule::exists('inv_mounting_types', 'id')],
@@ -768,6 +762,41 @@ final class ItemController extends Controller
     }
 
     /** @return array<string, mixed> */
+    /**
+     * Items with the same part number (for the question in the form: link them as substitutes?).
+     * GET ?part_number=…&except=uuid
+     */
+    public function samePart(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $d = $request->validate(['part_number' => ['required', 'string', 'max:100'], 'except' => ['nullable', 'uuid']]);
+        $except = isset($d['except']) ? DB::table('inv_items')->where('uuid', $d['except'])->value('id') : null;
+        $rows = DB::table('inv_items as i')->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_categories as c', 'c.id', '=', 'i.category_id')->leftJoin('inv_sections as s', 's.id', '=', 'c.section_id')
+            ->whereNull('i.deleted_at')->whereRaw('lower(trim(i.part_number)) = lower(trim(?))', [$d['part_number']])
+            ->when($except, fn ($q) => $q->where('i.id', '<>', $except))->orderBy('i.code_number')->limit(20)
+            ->get(['i.id', 'i.uuid', 'i.code', 'i.name', 'i.part_number', 'i.status', 'm.name as manufacturer', 'c.name as category', 's.name as section']);
+        $linked = $except ? DB::table('inv_item_substitutes')->where('item_id', $except)->pluck('substitute_id')
+            ->merge(DB::table('inv_item_substitutes')->where('substitute_id', $except)->pluck('item_id'))->map(fn ($v) => (int) $v)->all() : [];
+
+        return response()->json(['items' => $rows->map(fn ($r) => ['uuid' => $r->uuid, 'code' => $r->code, 'name' => $r->name, 'part_number' => $r->part_number,
+            'status' => $r->status, 'manufacturer' => $r->manufacturer, 'category' => trim(($r->section ? $r->section . ' › ' : '') . $r->category),
+            'linked' => in_array((int) $r->id, $linked, true)])->values()]);
+    }
+
+    /** Items with the same part number that the user ticked in the form become substitutes (both ways). */
+    private function linkSamePart(Request $request, int $itemId, ?string $partNumber, int $userId): void
+    {
+        $uuids = array_filter((array) $request->input('substitute_of', []), 'is_string');
+        if ($uuids === [] || trim((string) $partNumber) === '') {
+            return;
+        }
+        $ids = DB::table('inv_items')->whereIn('uuid', array_slice($uuids, 0, 20))->whereNull('deleted_at')
+            ->whereRaw('lower(trim(part_number)) = lower(trim(?))', [$partNumber])->pluck('id');
+        foreach ($ids as $id) {
+            \Modules\Inventory\Support\PartMatch::linkSubstitutes($itemId, (int) $id, 'Same part number', $userId);
+        }
+    }
+
     /** The Sales module (Products Catalog) is installed. */
     private static function hasCatalog(): bool
     {

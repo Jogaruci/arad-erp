@@ -30,6 +30,7 @@ Route::middleware(['web', 'auth'])->prefix('inventory')->name('inventory.')->gro
     Route::middleware('can:inventory.item.view')->group(function (): void {
         Route::get('/', [ItemController::class, 'index'])->name('index');
         Route::get('search', [ItemController::class, 'search'])->name('search');
+        Route::get('items/same-part', [ItemController::class, 'samePart'])->name('items.same-part');
         Route::get('items/{uuid}', [ItemController::class, 'show'])->name('items.show')->whereUuid('uuid');
         Route::get('category-schema/{category}', [ItemController::class, 'schema'])->name('items.schema')->whereNumber('category');
         Route::put('preferences', [PreferenceController::class, 'update'])->name('preferences.update');

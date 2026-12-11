@@ -167,6 +167,8 @@ final class ImportController extends Controller
             'mapping.*.create.section_id' => ['nullable', 'integer', Rule::exists('inv_sections', 'id')],
             'warehouse_id' => ['required', 'integer', Rule::exists('inv_warehouses', 'id')],
             'replace' => ['boolean'],
+            'choices' => ['array'],
+            'choices.*' => ['nullable', 'string', 'max:40'],
             'version' => ['required', 'integer'],
         ]);
 
@@ -176,7 +178,8 @@ final class ImportController extends Controller
 
         $this->guardWrite(fn () => $this->updateVersioned('inv_import_batches', $batch, (int) $data['version'], [
             'mapping' => json_encode($data['mapping'] ?? [], JSON_UNESCAPED_UNICODE),
-            'options' => json_encode(['warehouse_id' => (int) $data['warehouse_id'], 'replace' => (bool) ($data['replace'] ?? false)]),
+            'options' => json_encode(['warehouse_id' => (int) $data['warehouse_id'], 'replace' => (bool) ($data['replace'] ?? false),
+                'choices' => (object) array_filter($data['choices'] ?? [], fn ($v) => $v !== null && $v !== '')]),
         ]));
 
         return back()->with('success', 'Import settings saved.');
@@ -269,6 +272,8 @@ final class ImportController extends Controller
             'negative' => $negative,
             'samples' => $samples,
             'others' => array_map(fn ($r) => array_intersect_key($r, array_flip(['part_number', 'name', 'legacy_category', 'package', 'mounting', 'packing', 'pack_quantity', 'quantity'])), array_slice($plain, 0, 15)),
+            // part numbers with several items (or another manufacturer): to choose in the window
+            'matches' => ImportRunner::matching($records, $kind),
         ];
     }
 }

@@ -7,6 +7,7 @@ import ItemSuppliers from '@/components/inventory/ItemSuppliers.vue';
 import QuickAddOption from '@/components/inventory/QuickAddOption.vue';
 import type { SupplierLink } from '@/types/suppliers';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
@@ -97,6 +98,7 @@ const form = useForm({
     description: v('description', ''),
     manufacturer_id: v('manufacturer_id'),
     part_number: v('part_number', ''),
+    substitute_of: [] as string[], // items with the same part number to link as substitutes
     rohs: v('rohs', 'unknown'),
     package_id: v('package_id'),
     mounting_type_id: v('mounting_type_id'),
@@ -231,7 +233,53 @@ function removeImage() {
     imagePreview.value = null;
 }
 
-function submit() {
+// --- the same part number in other items: link them as substitutes? (ticked by default) ---
+interface SamePart {
+    uuid: string;
+    code: string;
+    name: string;
+    part_number: string;
+    status: string;
+    manufacturer: string | null;
+    category: string;
+    linked: boolean;
+}
+const sameParts = ref<SamePart[]>([]);
+const sameTicked = ref<string[]>([]);
+const sameOpen = ref(false);
+const originalPn = String(v('part_number', '') ?? '');
+const thisCategory = computed(() => {
+    const c = props.categories.find((x) => x.id === form.category_id);
+    const s = props.sections.find((x) => x.id === c?.section_id);
+    return c ? `${s ? s.name + ' › ' : ''}${c.name}` : '—';
+});
+const thisMaker = computed(() => manufacturerList.value.find((m) => m.id === form.manufacturer_id)?.name ?? null);
+
+async function submit() {
+    const pn = String(form.part_number ?? '').trim();
+    if (pn && (isNew || pn.toLowerCase() !== originalPn.trim().toLowerCase())) {
+        try {
+            const r = await getJson<{ items: SamePart[] }>(route('inventory.items.same-part', { part_number: pn, except: props.item?.uuid }));
+            const open = r.items.filter((i) => !i.linked);
+            if (open.length) {
+                sameParts.value = r.items;
+                sameTicked.value = open.map((i) => i.uuid);
+                sameOpen.value = true;
+                return;
+            }
+        } catch {
+            // the check is a help only – save anyway
+        }
+    }
+    send([]);
+}
+function confirmSame() {
+    sameOpen.value = false;
+    send(sameTicked.value);
+}
+
+function send(substituteOf: string[]) {
+    (form as unknown as { substitute_of: string[] }).substitute_of = substituteOf;
     const options = { preserveScroll: true, forceFormData: true };
     if (isNew) {
         form.post(route('inventory.items.store'), options);
@@ -579,5 +627,43 @@ const rawErrors = computed(() => Object.entries(form.errors as Record<string, st
                 </div>
             </template>
         </form>
+        <Dialog :open="sameOpen" @update:open="(o: boolean) => (sameOpen = o)">
+            <DialogContent class="sm:max-w-2xl">
+                <DialogHeader>
+                    <DialogTitle>Part number {{ form.part_number }} exists already</DialogTitle>
+                    <DialogDescription>
+                        Part numbers are not unique – other manufacturers use the same numbers. Check the categories: when it is a different product, untick it.
+                    </DialogDescription>
+                </DialogHeader>
+                <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                    <div class="text-xs uppercase text-muted-foreground">This item</div>
+                    <b>{{ form.name || '(new item)' }}</b>
+                    <div class="text-xs">{{ thisCategory }}<template v-if="thisMaker"> · {{ thisMaker }}</template></div>
+                </div>
+                <div class="space-y-1">
+                    <label
+                        v-for="s in sameParts"
+                        :key="s.uuid"
+                        :class="['flex items-start gap-2 rounded-md border px-3 py-2 text-sm', s.linked ? 'opacity-60' : 'cursor-pointer hover:bg-muted/40']"
+                    >
+                        <input v-if="!s.linked" v-model="sameTicked" type="checkbox" :value="s.uuid" class="mt-0.5 size-4" />
+                        <span class="flex-1">
+                            <span class="font-mono text-xs">{{ s.code }}</span> · <b>{{ s.name }}</b>
+                            <span v-if="s.status === 'inactive'" class="text-xs text-muted-foreground"> (inactive)</span>
+                            <div class="text-xs">{{ s.category }}<template v-if="s.manufacturer"> · {{ s.manufacturer }}</template></div>
+                            <div class="text-xs" :class="s.linked ? 'text-muted-foreground' : 'text-primary'">
+                                {{ s.linked ? 'already a substitute' : 'use as substitute (both ways)' }}
+                            </div>
+                        </span>
+                    </label>
+                </div>
+                <DialogFooter class="gap-2">
+                    <Button variant="outline" type="button" @click="sameOpen = false">Back to the form</Button>
+                    <Button type="button" :disabled="form.processing" @click="confirmSame">
+                        Save{{ sameTicked.length ? ` and link ${sameTicked.length} substitute(s)` : ' without linking' }}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>

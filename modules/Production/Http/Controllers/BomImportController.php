@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Inventory\Support\PartMatch;
 use Modules\Production\Services\BomCsv;
 use Modules\Production\Services\WoService;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -60,18 +61,28 @@ final class BomImportController extends Controller
                 $parts[] = $s['part_number'];
             }
         }
-        $matched = BomCsv::match($parts);
-        $item = fn (string $pn) => ($m = $matched[mb_strtolower(trim($pn))] ?? null)
-            ? ['uuid' => $m->uuid, 'code' => $m->code, 'name' => $m->name, 'part_number' => $m->part_number, 'status' => $m->status,
-                'manufacturer' => $m->manufacturer, 'unit_code' => $m->unit_code]
-            : null;
+        // part numbers are not unique: several items → the manufacturer of the file decides, else the user chooses
+        $cands = PartMatch::candidates($parts);
+        $resolve = fn (string $pn, string $maker) => PartMatch::resolve($cands[mb_strtolower(trim($pn))] ?? [], $maker);
+        $brief = fn (?object $m) => $m ? ['uuid' => $m->uuid, 'code' => $m->code, 'name' => $m->name, 'part_number' => $m->part_number, 'status' => $m->status,
+            'manufacturer' => $m->manufacturer, 'unit_code' => $m->unit_code, 'category' => $m->category] : null;
 
         // array_merge: the matched substitutes must REPLACE the parsed ones (the + operator would keep the old key)
-        $preview = array_map(fn ($l) => array_merge($l, [
-            'item' => $item($l['part_number']),
-            'hint' => $item($l['part_number']) ? null : self::hint($l['part_number']),
-            'substitutes' => array_map(fn ($s) => array_merge($s, ['item' => $item($s['part_number'])]), $l['substitutes']),
-        ]), $lines);
+        $preview = array_map(function ($l) use ($resolve, $brief, $cands) {
+            $r = $resolve($l['part_number'], $l['manufacturer']);
+            $hint = null;
+            if ($r['choose']) {
+                $hint = ['deleted' => null, 'choose' => $r['why'], 'similar' => array_map($brief, $cands[mb_strtolower(trim($l['part_number']))] ?? [])];
+            } elseif ($r['item'] === null) {
+                $hint = self::hint($l['part_number']);
+            }
+
+            return array_merge($l, [
+                'item' => $brief($r['item']),
+                'hint' => $hint,
+                'substitutes' => array_map(fn ($s) => array_merge($s, ['item' => $brief($resolve($s['part_number'], $s['manufacturer'])['item'])]), $l['substitutes']),
+            ]);
+        }, $lines);
 
         return response()->json(['preview' => $preview, 'fileName' => $file->getClientOriginalName()]);
     }

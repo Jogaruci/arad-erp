@@ -38,7 +38,7 @@ final class LcscImportController extends Controller
         $file = $this->file($request);
         try {
             $approve = $request->boolean('approve') && $request->user()->can('finance.price.manage');
-            $result = $this->cart->analyse($file->getRealPath(), LcscCart::supplierId(false), $this->canPrice($request), $approve);
+            $result = $this->cart->analyse($file->getRealPath(), LcscCart::supplierId(false), $this->canPrice($request), $approve, $this->choices($request));
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['file' => $e->getMessage()]);
         }
@@ -53,10 +53,11 @@ final class LcscImportController extends Controller
         // approving prices is a Finance right
         $approve = $request->boolean('approve') && $request->user()->can('finance.price.manage');
         $userId = (int) $request->user()->id;
-        $done = $this->guardWrite(function () use ($file, $withPrice, $userId, $approve): array {
+        $choices = $this->choices($request);
+        $done = $this->guardWrite(function () use ($file, $withPrice, $userId, $approve, $choices): array {
             $supplierId = LcscCart::supplierId(true);
             try {
-                $analysis = $this->cart->analyse($file->getRealPath(), $supplierId, $withPrice, $approve);
+                $analysis = $this->cart->analyse($file->getRealPath(), $supplierId, $withPrice, $approve, $choices);
             } catch (RuntimeException $e) {
                 throw ValidationException::withMessages(['file' => $e->getMessage()]);
             }
@@ -73,6 +74,14 @@ final class LcscImportController extends Controller
         $request->validate(['file' => ['required', 'file', 'max:5120', 'mimes:csv,txt']]);
 
         return $request->file('file');
+    }
+
+    /** The items the user chose for lines with several items of the same part number: JSON {line: uuid | "skip"}. */
+    private function choices(Request $request): array
+    {
+        $c = json_decode((string) $request->input('choices', '{}'), true);
+
+        return is_array($c) ? array_filter($c, fn ($v) => is_string($v)) : [];
     }
 
     /** prices only for who may enter them */

@@ -26,6 +26,17 @@ interface Preview {
     negative: { part_number: string; name: string; quantity: number }[];
     samples: { part_number: string; raw_name: string; name: string; legacy_category: string | null; attributes: Record<string, string>; package: string | null; mounting: string | null; packing: string | null; pack_quantity: number | null; quantity: number }[];
     others: { part_number: string; name: string; legacy_category: string | null; package: string | null; mounting: string | null; packing: string | null; pack_quantity: number | null; quantity: number }[];
+    // rows whose part number has several items in Inventory (part numbers are not unique)
+    matches?: {
+        i: number;
+        part_number: string;
+        name: string;
+        manufacturer: string | null;
+        quantity: number | null;
+        why: string;
+        default: string | null;
+        candidates: { uuid: string; code: string; name: string; manufacturer: string | null; category: string | null; status: string }[];
+    }[];
 }
 
 const props = defineProps<{
@@ -35,7 +46,7 @@ const props = defineProps<{
         status: 'uploaded' | 'running' | 'done' | 'failed';
         files: Record<string, { name: string }>;
         mapping: Record<string, Target>;
-        options: { warehouse_id?: number; replace?: boolean };
+        options: { warehouse_id?: number; replace?: boolean; choices?: Record<string, string> };
         stats: Record<string, unknown> & { preview?: Preview };
         report: Record<string, unknown>[];
         version: number;
@@ -85,8 +96,17 @@ const form = useForm({
     mapping: {} as Record<string, Target>,
     warehouse_id: props.batch.options.warehouse_id ?? props.warehouses[0]?.id ?? null,
     replace: !!props.batch.options.replace,
+    // row → item uuid | 'new' (initial: add as a new item, substitute) | 'skip' (correction)
+    choices: Object.fromEntries((props.batch.stats.preview?.matches ?? []).map((m) => [String(m.i), props.batch.options.choices?.[m.i] ?? m.default ?? ''])) as Record<string, string>,
     version: props.batch.version,
 });
+const matches = computed(() => (form.replace ? [] : (preview.value?.matches ?? [])));
+const unchosen = computed(() => matches.value.filter((m) => !form.choices[String(m.i)]).length);
+function chooseAll(v: string) {
+    matches.value.forEach((m) => {
+        if (!form.choices[String(m.i)]) form.choices[String(m.i)] = v;
+    });
+}
 
 function buildMapping(): Record<string, Target> {
     const out: Record<string, Target> = {};
@@ -178,6 +198,7 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                     ['negative', 'Negative stock in the file (imported as 0)'],
                     ['not_found', 'Rows of the file without a matching item'],
                     ['missing_in_file', 'Active items that are not in the file'],
+                    ['skipped', 'Rows skipped by your choice (same part number)'],
                 ]" :key="type" v-show="reportOf(type).length" class="rounded-lg border p-3">
                     <summary class="cursor-pointer font-medium">{{ title }} ({{ reportOf(type).length }})</summary>
                     <table :class="[tableClass, 'mt-2']">
@@ -294,6 +315,54 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                     {{ preview.negative.map((n) => n.name).join('; ') }}
                 </div>
 
+                <!-- same part numbers: choose -->
+                <section v-if="matches.length" class="space-y-2 rounded-lg border border-amber-300 p-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="font-semibold">Same part number – choose the item ({{ matches.length }})</h3>
+                        <span v-if="unchosen" class="rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-900">{{ unchosen }} not chosen yet</span>
+                        <Button v-if="unchosen" size="sm" variant="outline" class="ml-auto" @click="chooseAll(batch.kind === 'initial' ? 'new' : 'skip')">
+                            Set the rest to “{{ batch.kind === 'initial' ? 'new item' : 'skip' }}”
+                        </Button>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                        Part numbers are not unique – other manufacturers use the same numbers. The manufacturer of the file did not decide these rows.
+                        <template v-if="batch.kind === 'initial'">Choose the existing item (= the same part, not added again) or “new item” (added and linked as a substitute).</template>
+                        <template v-else>Choose the item whose quantity is corrected, or skip the row.</template>
+                    </p>
+                    <div class="overflow-x-auto rounded-md border">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-muted text-xs uppercase text-muted-foreground">
+                                <tr>
+                                    <th class="px-3 py-1.5">Row of the file</th>
+                                    <th class="px-3 py-1.5">Item in ERP</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="m in matches" :key="m.i" :class="['border-t align-top', !form.choices[String(m.i)] ? 'bg-amber-50 dark:bg-amber-950/20' : '']">
+                                    <td class="px-3 py-1.5">
+                                        <b>{{ m.part_number }}</b> · {{ m.name }}
+                                        <div class="text-xs text-muted-foreground">
+                                            manufacturer: {{ m.manufacturer || 'none' }}<template v-if="m.quantity !== null"> · quantity {{ m.quantity }}</template> · {{ m.why }}
+                                        </div>
+                                    </td>
+                                    <td class="px-3 py-1.5">
+                                        <select v-model="form.choices[String(m.i)]" :class="[selectClass, 'h-8 w-full max-w-lg text-xs']">
+                                            <option value="">— choose —</option>
+                                            <option v-for="c in m.candidates" :key="c.uuid" :value="c.uuid">
+                                                {{ batch.kind === 'initial' ? 'same as ' : '' }}{{ c.code }} · {{ c.name }} · {{ c.manufacturer || 'no manufacturer' }}{{
+                                                    c.category ? ` · ${c.category}` : ''
+                                                }}
+                                            </option>
+                                            <option v-if="batch.kind === 'initial'" value="new">new item (substitute of the items above)</option>
+                                            <option v-else value="skip">skip – do not change any quantity</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
                 <!-- options and run -->
                 <section class="space-y-3 rounded-lg border p-4">
                     <div class="grid gap-4 sm:grid-cols-2">
@@ -312,10 +381,11 @@ const fmtAttrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) =
                         </span>
                     </label>
                     <p v-if="missing.length" class="text-sm text-red-600">Choose a target for: {{ missing.join(', ') }}</p>
+                    <p v-if="unchosen" class="text-sm text-amber-700">Choose the item for {{ unchosen }} row(s) with the same part number (above).</p>
                     <InputError :message="form.errors.replace" />
                     <div class="flex gap-2">
                         <Button variant="outline" :disabled="form.processing" @click="save()">Save settings</Button>
-                        <Button :disabled="form.processing || running || missing.length > 0" @click="run">
+                        <Button :disabled="form.processing || running || missing.length > 0 || unchosen > 0" @click="run">
                             <LoaderCircle v-if="running" class="animate-spin" /><Play v-else /> {{ running ? 'Importing…' : 'Run import' }}
                         </Button>
                     </div>

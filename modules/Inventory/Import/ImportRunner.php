@@ -33,6 +33,59 @@ final class ImportRunner
     {
     }
 
+    /**
+     * Rows of the file whose part number has several items in Inventory (or one item of another manufacturer):
+     * the user chooses in the import window. Part numbers are not unique – the ARAD code is.
+     *   initial:    choose the existing item (= same item, not added) or "new" (added as a new item, substitute of the others)
+     *   correction: choose the item whose quantity is corrected, or "skip"
+     *
+     * @param  list<array<string, mixed>>  $records
+     * @return list<array<string, mixed>>
+     */
+    public static function matching(array $records, string $kind): array
+    {
+        $cands = \Modules\Inventory\Support\PartMatch::candidates(array_map(fn ($r) => (string) $r['part_number'], $records));
+        if ($cands === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($records as $i => $r) {
+            $key = mb_strtolower(trim((string) $r['part_number']));
+            if ($key === '' || ! isset($cands[$key])) {
+                continue;
+            }
+            $maker = self::makerName($r['manufacturer'] ?? null);
+            $res = \Modules\Inventory\Support\PartMatch::resolve($cands[$key], $maker);
+            if (! $res['choose']) {
+                continue;
+            }
+            $out[] = [
+                'i' => $i, 'part_number' => $r['part_number'], 'name' => $r['name'], 'manufacturer' => $maker, 'quantity' => $r['quantity'] ?? null,
+                'why' => $res['why'],
+                'candidates' => array_map(fn ($c) => \Modules\Inventory\Support\PartMatch::brief($c), $cands[$key]),
+                // a known, different manufacturer: a new item (substitute of the others); no manufacturer: the user must choose
+                'default' => $kind === 'initial' && $maker !== null ? 'new' : null,
+            ];
+            if (count($out) >= 1000) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Our name of the manufacturer of an old-system row (legacy id), if known. */
+    private static function makerName(?string $legacyId): ?string
+    {
+        static $cache = [];
+        if ($legacyId === null || $legacyId === '') {
+            return null;
+        }
+
+        return $cache[$legacyId] ??= DB::table('inv_manufacturer_legacy_ids as l')->join('inv_manufacturers as m', 'm.id', '=', 'l.manufacturer_id')
+            ->where('l.legacy_id', $legacyId)->value('m.name');
+    }
+
     public static function isLive(): bool
     {
         return DB::table('settings')->where('module_code', 'inventory')->where('key', 'go_live_at')->exists();
@@ -95,27 +148,56 @@ final class ImportRunner
         $report = [];
         $stats = ['total' => $total, 'created' => 0, 'skipped_existing' => 0, 'with_stock' => 0, 'attributes' => 0, 'negative' => 0, 'unparsed_values' => 0];
 
-        // Without "replace" the import only ADDS items that are not in Inventory yet
-        // (same part number, or same name when there is no part number); existing items stay untouched.
-        $existingPn = [];
+        // Without "replace" the import only ADDS items that are not in Inventory yet; existing items stay untouched.
+        // Part numbers are not unique: the same part number of another manufacturer is a new item, linked as a substitute
+        // (the window asks when the manufacturer does not decide it – choices in the options).
+        $choices = $options['choices'] ?? [];
+        $defaults = [];
+        foreach (json_decode((string) $batch->stats, true)['preview']['matches'] ?? [] as $m) {
+            $defaults[$m['i']] = $m['default'];
+        }
+        $cands = empty($options['replace']) ? \Modules\Inventory\Support\PartMatch::candidates(array_map(fn ($r) => (string) $r['part_number'], $records)) : [];
         $existingName = [];
-        foreach (DB::table('inv_items')->whereNull('deleted_at')->get(['part_number', 'name']) as $it) {
-            if ($it->part_number !== null && trim($it->part_number) !== '') {
-                $existingPn[mb_strtolower(trim($it->part_number))] = true;
-            } else {
-                $existingName[mb_strtolower(trim($it->name))] = true;
+        if (empty($options['replace'])) {
+            foreach (DB::table('inv_items')->whereNull('deleted_at')->whereRaw("COALESCE(trim(part_number), '') = ''")->pluck('name') as $n) {
+                $existingName[mb_strtolower(trim($n))] = true;
             }
         }
+        $stats['substitutes'] = 0;
 
-        DB::transaction(function () use ($batch, $records, $mapping, $warehouseId, $total, &$report, &$stats, &$existingPn, &$existingName): void {
+        DB::transaction(function () use ($batch, $records, $mapping, $warehouseId, $total, $choices, $defaults, $cands, &$report, &$stats, &$existingName): void {
             $categoryIds = CategoryMapper::resolve($mapping);
             $lookups = new ImportLookups();
             $userId = $batch->created_by;
             $skipped = [];
+            $linkTo = [];
+            $made = [];        // part number => items added by this import
 
             foreach ($records as $i => $r) {
                 $pnKey = mb_strtolower(trim((string) $r['part_number']));
-                $exists = $pnKey !== '' ? isset($existingPn[$pnKey]) : isset($existingName[mb_strtolower(trim($r['name']))]);
+                $linkTo = [];
+                if ($pnKey !== '') {
+                    $found = $cands[$pnKey] ?? [];
+                    $res = \Modules\Inventory\Support\PartMatch::resolve($found, self::makerName($r['manufacturer'] ?? null));
+                    $exists = $res['item'] !== null;
+                    if ($res['choose']) {
+                        $choice = $choices[$i] ?? $choices[(string) $i] ?? $defaults[$i] ?? null;
+                        if ($choice === null) {
+                            throw new RuntimeException("Choose the item for part number {$r['part_number']} (row " . ($i + 1) . ').');
+                        }
+                        $exists = $choice !== 'new';               // an existing item (or skip) = not added
+                        $linkTo = $choice === 'new' ? array_map(fn ($c) => (int) $c->id, $found) : [];
+                    }
+                    // twice in the file with the same (or an unknown) manufacturer: added once
+                    $maker = self::makerName($r['manufacturer'] ?? null);
+                    foreach ($made[$pnKey] ?? [] as $m) {
+                        if ($maker === null || $m['maker'] === null || \Modules\Inventory\Support\PartMatch::sameMaker($m['maker'], $maker)) {
+                            $exists = true;
+                        }
+                    }
+                } else {
+                    $exists = isset($existingName[mb_strtolower(trim($r['name']))]);
+                }
                 if ($exists) {
                     $stats['skipped_existing']++;
                     if (count($skipped) < 200) {
@@ -123,7 +205,9 @@ final class ImportRunner
                     }
                     continue;
                 }
-                $pnKey !== '' ? $existingPn[$pnKey] = true : $existingName[mb_strtolower(trim($r['name']))] = true;
+                if ($pnKey === '') {
+                    $existingName[mb_strtolower(trim($r['name']))] = true;
+                }
 
                 $legacy = $r['legacy_category'] ?? CategoryMapper::NONE;
                 $categoryId = $categoryIds[$legacy] ?? $categoryIds[CategoryMapper::NONE] ?? null;
@@ -157,6 +241,17 @@ final class ImportRunner
                     'updated_by' => $userId,
                 ]);
                 $stats['created']++;
+                if ($pnKey !== '') {
+                    // the same part number of another manufacturer: substitutes of each other
+                    foreach ($linkTo as $other) {
+                        $stats['substitutes'] += \Modules\Inventory\Support\PartMatch::linkSubstitutes($itemId, $other, 'Same part number (import)', $userId ? (int) $userId : null) ? 1 : 0;
+                    }
+                    // the same part number earlier in this file (another manufacturer): substitutes too
+                    foreach ($made[$pnKey] ?? [] as $m) {
+                        $stats['substitutes'] += \Modules\Inventory\Support\PartMatch::linkSubstitutes($itemId, $m['id'], 'Same part number (import)', $userId ? (int) $userId : null) ? 1 : 0;
+                    }
+                    $made[$pnKey][] = ['id' => $itemId, 'maker' => self::makerName($r['manufacturer'] ?? null)];
+                }
 
                 // technical attributes read from the name
                 foreach ($r['attributes'] as $code => $text) {
@@ -219,24 +314,48 @@ final class ImportRunner
         $options = json_decode((string) $batch->options, true) ?: [];
         $warehouseId = (int) ($options['warehouse_id'] ?? DB::table('inv_warehouses')->where('is_default', true)->value('id'));
         $records = self::readBatch($batch)['records'];
+        if ($records === []) {
+            return ['stats' => ['total' => 0], 'report' => []];
+        }
 
-        $byPn = [];
+        // part numbers are not unique: several items → the manufacturer decides, else the choice made in the window
+        $cands = \Modules\Inventory\Support\PartMatch::candidates(array_map(fn ($r) => (string) $r['part_number'], $records));
+        $choices = $options['choices'] ?? [];
         $byName = [];
         foreach (DB::table('inv_items')->whereNull('deleted_at')->get(['id', 'code', 'name', 'part_number']) as $item) {
-            if ($item->part_number) {
-                $byPn[mb_strtolower($item->part_number)] = $item;
-            }
             $byName[LegacyExport::nameKey($item->name)][] = $item;
         }
 
-        $stats = ['total' => count($records), 'updated' => 0, 'unchanged' => 0, 'not_found' => 0, 'missing_in_file' => 0];
+        $stats = ['total' => count($records), 'updated' => 0, 'unchanged' => 0, 'not_found' => 0, 'skipped' => 0, 'missing_in_file' => 0];
         $report = [];
         $seen = [];
 
-        DB::transaction(function () use ($batch, $records, $byPn, $byName, $warehouseId, &$stats, &$report, &$seen): void {
+        DB::transaction(function () use ($batch, $records, $cands, $choices, $byName, $warehouseId, &$stats, &$report, &$seen): void {
             foreach ($records as $i => $r) {
-                $item = $r['part_number'] !== '' ? ($byPn[mb_strtolower($r['part_number'])] ?? null) : null;
-                if ($item === null) {
+                $item = null;
+                $found = $r['part_number'] !== '' ? ($cands[mb_strtolower(trim($r['part_number']))] ?? []) : [];
+                if ($found !== []) {
+                    $res = \Modules\Inventory\Support\PartMatch::resolve($found, self::makerName($r['manufacturer'] ?? null));
+                    $item = $res['item'];
+                    if ($res['choose']) {
+                        $choice = $choices[$i] ?? $choices[(string) $i] ?? null;
+                        if ($choice === null) {
+                            throw new RuntimeException("Choose the item for part number {$r['part_number']} (row " . ($i + 1) . ').');
+                        }
+                        if ($choice === 'skip') {
+                            $stats['skipped']++;
+                            $report[] = ['type' => 'skipped', 'part_number' => $r['part_number'], 'name' => $r['name'], 'quantity' => $r['quantity']];
+
+                            continue;
+                        }
+                        foreach ($found as $f) {
+                            if ($f->uuid === $choice) {
+                                $item = $f;
+                            }
+                        }
+                    }
+                }
+                if ($item === null && $found === []) {
                     $candidates = $byName[LegacyExport::nameKey($r['raw_name'])] ?? [];
                     $item = count($candidates) === 1 ? $candidates[0] : null;
                 }
