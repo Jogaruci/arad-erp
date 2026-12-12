@@ -26,6 +26,7 @@ interface Line {
     // custom PO: a text line with its own unit
     description: string | null;
     custom_unit: string | null;
+    hsn_code: string | null;
     part_number: string | null;
     unit: string;
     pack_quantity: string | null;
@@ -50,6 +51,9 @@ const props = defineProps<{
         tax_note: string | null;
         payment_terms: string | null;
         notes: string | null;
+        // name, phone & e-mail of the person issuing the PO (printed under ATTN); terms and conditions
+        issued_by: string | null;
+        conditions: string | null;
         shipping_cost: string | null;
         cancel_reason: string | null;
         sent_at: string | null;
@@ -89,6 +93,7 @@ const props = defineProps<{
         prices: boolean;
         invoice: boolean;
     };
+    termsTemplates: { name: string; text: string }[];
 }>();
 
 const page = usePage();
@@ -108,10 +113,21 @@ const fromProps = () => ({
     tax_note: props.po.tax_note ?? 'Exclusive',
     payment_terms: props.po.payment_terms ?? '',
     notes: props.po.notes ?? '',
+    issued_by: props.po.issued_by ?? '',
+    conditions: props.po.conditions ?? '',
     shipping_cost: props.po.shipping_cost ?? '0',
-    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', note: l.note ?? '', description: l.description ?? '', custom_unit: l.custom_unit ?? '' })),
+    lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', note: l.note ?? '', description: l.description ?? '', custom_unit: l.custom_unit ?? '', hsn_code: l.hsn_code ?? '' })),
 });
 const custom = !!props.po.custom_kind;
+// a ready-made terms and conditions text: replaces an empty field, otherwise added below (asked first)
+function useTemplate(i: string) {
+    const t = props.termsTemplates[Number(i)];
+    if (!t || i === '') return;
+    const cur = form.conditions.trim();
+    if (!cur) form.conditions = t.text;
+    else if (confirm(`Replace the current terms and conditions with "${t.name}"?\nOK = replace, Cancel = add it below.`)) form.conditions = t.text;
+    else form.conditions = `${cur}\n\n${t.text}`;
+}
 const form = useForm(fromProps());
 watch(
     () => props.po.version,
@@ -137,7 +153,7 @@ function save() {
             quantity: l.quantity,
             unit_price: l.unit_price,
             note: l.note,
-            ...(custom ? { description: l.description, unit: l.custom_unit } : { item_uuid: l.item_uuid }),
+            ...(custom ? { description: l.description, unit: l.custom_unit, hsn_code: l.hsn_code } : { item_uuid: l.item_uuid }),
         })),
     })).put(route('purchase.pos.update', props.po.uuid), { preserveScroll: true });
 }
@@ -178,7 +194,7 @@ function addItem(i: (typeof found.value)[number]) {
 const removeLine = (i: number) => form.lines.splice(i, 1);
 function addCustomLine() {
     form.lines.push({
-        id: null, quantity: '1', unit_price: '', received_quantity: null, note: '', item_uuid: null, code: null, name: '', description: '', custom_unit: '',
+        id: null, quantity: '1', unit_price: '', received_quantity: null, note: '', item_uuid: null, code: null, name: '', description: '', custom_unit: '', hsn_code: '',
         part_number: null, unit: '', pack_quantity: null, manufacturer: null, shortage: null, moq: null, supplier_part_number: null, thumb: null,
     });
 }
@@ -371,6 +387,17 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                     class="w-full rounded border border-input bg-background px-2 py-1 text-sm"
                                 ></textarea>
                                 <div v-else class="whitespace-pre-line font-medium">{{ l.description }}</div>
+                                <label class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                                    HSN code
+                                    <input
+                                        v-if="can.edit"
+                                        v-model="l.hsn_code"
+                                        type="text"
+                                        maxlength="20"
+                                        class="h-7 w-28 rounded border border-input bg-background px-2 text-xs text-foreground"
+                                    />
+                                    <span v-else class="text-foreground">{{ l.hsn_code || '—' }}</span>
+                                </label>
                                 <input
                                     v-if="can.edit"
                                     v-model="l.note"
@@ -405,15 +432,7 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                                         :disabled="!can.edit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />
-                                    <input
-                                        v-if="custom && can.edit"
-                                        v-model="l.custom_unit"
-                                        type="text"
-                                        maxlength="20"
-                                        placeholder="unit"
-                                        class="h-8 w-16 rounded border border-input bg-background px-1 text-xs"
-                                    />
-                                    <span v-else class="text-xs">{{ custom ? l.custom_unit : l.unit }}</span>
+                                    <span class="text-xs">{{ custom ? l.custom_unit : l.unit }}</span>
                                 </div>
                             </td>
                             <td
@@ -525,10 +544,36 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     Payment terms (printed)
                     <input v-model="form.payment_terms" type="text" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
                 </label>
+                <label class="grid gap-1 text-sm md:col-span-2">
+                    Issued by – name, phone &amp; e-mail (printed under ATTN)
+                    <input v-model="form.issued_by" type="text" maxlength="300" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
+                </label>
                 <label class="grid gap-1 text-sm md:col-span-4">
                     Notes (printed on the PO)
                     <textarea v-model="form.notes" rows="3" :disabled="!can.edit" class="w-full rounded-md border border-input bg-background px-2 py-1 text-sm"></textarea>
                 </label>
+                <div class="grid gap-1 text-sm md:col-span-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span>Terms and conditions (printed on the PO)</span>
+                        <select
+                            v-if="can.edit && termsTemplates.length"
+                            :class="[toolbarSelectClass, 'w-64']"
+                            value=""
+                            @change="(e: Event) => { useTemplate((e.target as HTMLSelectElement).value); (e.target as HTMLSelectElement).value = ''; }"
+                        >
+                            <option value="">Insert a ready template…</option>
+                            <option v-for="(t, i) in termsTemplates" :key="i" :value="String(i)">{{ t.name }}</option>
+                        </select>
+                        <span v-else-if="can.edit" class="text-xs text-muted-foreground">(templates: Purchase → Settings)</span>
+                    </div>
+                    <textarea
+                        v-model="form.conditions"
+                        rows="6"
+                        maxlength="20000"
+                        :disabled="!can.edit"
+                        class="w-full rounded-md border border-input bg-background px-2 py-1 text-sm"
+                    ></textarea>
+                </div>
             </div>
 
             <div v-if="can.edit" class="flex items-center gap-3">

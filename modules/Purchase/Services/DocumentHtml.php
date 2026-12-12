@@ -17,7 +17,8 @@ final class DocumentHtml
      *   title: string, meta: array<string, string>, vendor: object, contact: ?object,
      *   lines: list<array{product: string, sub: string, qty: string, unit: string, price: string, ext: string}>,
      *   boxes: array<string, string>, total: ?string, total_words: ?string, notes: ?string, terms_title: string, terms: ?string
-     * } $doc
+     * } $doc  optional: line_head (header of the first column, default PRODUCT), ship_to (false = no "Ship to" box, e.g. a service),
+     *          issued_by (name, phone & e-mail, under ATTN), conditions_title + conditions (terms and conditions, after the terms)
      */
     public static function render(array $doc): string
     {
@@ -42,6 +43,8 @@ final class DocumentHtml
             $v->address, trim(implode(', ', array_filter([$v->city, $v->state, $v->postal_code]))), self::country($v->country),
         ])));
         $attn = $doc['contact'] ? trim($doc['contact']->name . ($doc['contact']->email ? ' · ' . $doc['contact']->email : '')) : '';
+        $issued = trim((string) ($doc['issued_by'] ?? '')) !== '' ? "\n\nISSUED BY: " . $e($doc['issued_by']) : '';
+        $lineHead = $e($doc['line_head'] ?? 'PRODUCT');
 
         $boxes = '';
         foreach ($doc['boxes'] as $label => $value) {
@@ -59,23 +62,30 @@ final class DocumentHtml
                 . ($isRfq ? '' : '<td class="r">' . $e($l['price']) . '</td><td class="r">' . $e($l['ext']) . '</td>') . '</tr>';
         }
         $head = $isRfq
-            ? '<th>#</th><th>PRODUCT</th><th class="t" style="text-align:left">MANUFACTURER</th><th class="t" style="text-align:center">QTY.</th>'
-            : '<th>#</th><th>PRODUCT</th><th class="t" style="text-align:center">QTY.</th><th class="t">UNIT PRICE</th><th class="t">EXT. PRICE</th>';
+            ? '<th>#</th><th>' . $lineHead . '</th><th class="t" style="text-align:left">MANUFACTURER</th><th class="t" style="text-align:center">QTY.</th>'
+            : '<th>#</th><th>' . $lineHead . '</th><th class="t" style="text-align:center">QTY.</th><th class="t">UNIT PRICE</th><th class="t">EXT. PRICE</th>';
 
         $total = $doc['total'] !== null
             ? '<table class="total"><tr><td class="words">' . $e($doc['total_words']) . '</td><th>TOTAL</th><td class="sum">' . $e($doc['total']) . '</td></tr></table>'
             : '';
         $notes = trim((string) $doc['notes']) !== '' ? '<h3>Notes</h3><div class="txt">' . $nl($doc['notes']) . '</div>' : '';
         $terms = '<h3>' . $e($doc['terms_title']) . '</h3><div class="txt">' . (trim((string) $doc['terms']) !== '' ? $nl($doc['terms']) : '-') . '</div>';
+        if (trim((string) ($doc['conditions'] ?? '')) !== '') {
+            $terms .= '<h3>' . $e($doc['conditions_title'] ?? 'Terms and conditions') . '</h3><div class="txt">' . $nl($doc['conditions']) . '</div>';
+        }
         $footer = $c['document_footer'] !== '' ? '<div class="footer">' . $nl($c['document_footer']) . '</div>' : '';
         $title = $e($doc['title']);
         // "Ship to": our delivery address (purchase documents) or the customer's (delivery notes)
         $ship = $doc['ship_to'] ?? null;
+        $noShip = $ship === false;
+        $ship = $noShip ? null : $ship;
         $shipName = $ship['name'] ?? ($c['delivery_name'] ?: $c['name']);
         $shipAddress = $ship['address'] ?? ($c['delivery_address'] ?: $c['address']);
         $shipGstin = $ship['gstin'] ?? ($c['delivery_gstin'] ?: $c['gstin']);
         $shipAttn = $ship['attn'] ?? $c['delivery_attn'];
         $watermark = ! empty($doc['watermark']) ? '<div class="wm">' . $e($doc['watermark']) . '</div>' : '';
+        $shipBox = $noShip ? '' : '<td><div class="bh">Ship to</div><div class="bv"><b>' . $e($shipName) . "</b>\n" . $e($shipAddress)
+            . "\n\nGSTIN " . $e($shipGstin) . "\n\nATTN: " . $e($shipAttn) . '</div></td>';
         $docName = $e(($doc['meta'][array_key_first($doc['meta'])] ?? '') . ' ' . $v->name);
 
         return <<<HTML
@@ -146,13 +156,8 @@ h3 { margin: 6mm 0 1mm; font-size: 11pt; }
 
 TAX ID/GSTIN/VAT - {$e($v->tax_id)}
 
-ATTN: {$e($attn)}</div></td>
-  <td><div class="bh">Ship to</div><div class="bv"><b>{$e($shipName)}</b>
-{$e($shipAddress)}
-
-GSTIN {$e($shipGstin)}
-
-ATTN: {$e($shipAttn)}</div></td>
+ATTN: {$e($attn)}{$issued}</div></td>
+  {$shipBox}
 </tr></table>
 <table class="box boxes3"><tr>{$boxes}</tr></table>
 <table class="lines"><thead><tr>{$head}</tr></thead>

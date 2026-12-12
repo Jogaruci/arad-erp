@@ -18,7 +18,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const isPo = props.target === 'po';
 const title = { request: 'New custom request', rfq: 'New custom RFQ', po: 'New custom PO' }[props.target];
-const blankLine = () => ({ description: '', quantity: '1', unit: '', unit_price: '' });
+const blankLine = () => ({ description: '', quantity: '1', unit: '', unit_price: '', hsn_code: '' });
 const form = useForm({
     kind: '' as '' | 'goods' | 'service',
     lines: [blankLine()],
@@ -41,7 +41,11 @@ function submit() {
         ...d,
         lines: d.lines
             .filter((l) => l.description.trim() !== '')
-            .map((l) => ({ description: l.description, quantity: l.quantity || null, unit: l.unit || null, ...(isPo ? { unit_price: l.unit_price } : {}) })),
+            .map((l) => ({
+                description: l.description,
+                quantity: l.quantity || null,
+                ...(isPo ? { unit_price: l.unit_price, hsn_code: l.hsn_code || null } : { unit: l.unit || null }),
+            })),
     })).post(route('purchase.custom.store', props.target), {
         preserveScroll: true,
         onSuccess: () => {
@@ -73,26 +77,40 @@ function submit() {
         </div>
 
         <div class="space-y-2">
-            <div v-for="(l, i) in form.lines" :key="i" :class="['grid items-start gap-2 rounded-lg border bg-background p-2', isPo ? 'md:grid-cols-[1fr_7rem_6rem_8rem_auto]' : 'md:grid-cols-[1fr_7rem_6rem_auto]']">
-                <div>
+            <div
+                v-for="(l, i) in form.lines"
+                :key="i"
+                :class="['grid items-end gap-2 rounded-lg border bg-background p-2', isPo ? 'md:grid-cols-[1fr_7rem_8rem_8rem_auto]' : 'md:grid-cols-[1fr_7rem_7rem_auto]']"
+            >
+                <label class="grid gap-0.5 text-xs text-muted-foreground">
+                    Description
                     <textarea
                         v-model="l.description"
                         rows="2"
                         maxlength="1000"
                         :placeholder="form.kind === 'service' ? 'Describe the service: what, where, what is included…' : 'Describe what is to be bought: type, size, model…'"
-                        class="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                        class="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground"
                     />
                     <InputError :message="lineError(i, 'description')" />
-                </div>
-                <div>
-                    <DecimalInput number :decimals="4" v-model="l.quantity" placeholder="Qty" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                </label>
+                <label class="grid gap-0.5 text-xs text-muted-foreground">
+                    Quantity
+                    <DecimalInput number :decimals="4" v-model="l.quantity" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
                     <InputError :message="lineError(i, 'quantity')" />
-                </div>
-                <input v-model="l.unit" type="text" maxlength="20" placeholder="Unit (pcs, h…)" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
-                <div v-if="isPo">
-                    <DecimalInput number :decimals="6" v-model="l.unit_price" placeholder="Unit price" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" />
+                </label>
+                <label v-if="!isPo" class="grid gap-0.5 text-xs text-muted-foreground">
+                    Unit (optional)
+                    <input v-model="l.unit" type="text" maxlength="20" placeholder="pcs, hours…" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
+                </label>
+                <label v-if="isPo" class="grid gap-0.5 text-xs text-muted-foreground">
+                    HSN code
+                    <input v-model="l.hsn_code" type="text" maxlength="20" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
+                </label>
+                <label v-if="isPo" class="grid gap-0.5 text-xs text-muted-foreground">
+                    Unit price
+                    <DecimalInput number :decimals="6" v-model="l.unit_price" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" />
                     <InputError :message="lineError(i, 'unit_price')" />
-                </div>
+                </label>
                 <Button type="button" size="sm" variant="ghost" title="Remove the line" :disabled="form.lines.length === 1" @click="form.lines.splice(i, 1)"><Trash2 /></Button>
             </div>
             <Button type="button" size="sm" variant="outline" @click="form.lines.push(blankLine())"><Plus /> Add line</Button>

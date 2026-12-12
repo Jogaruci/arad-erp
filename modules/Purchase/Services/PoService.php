@@ -37,8 +37,18 @@ final class PoService
     }
 
     /** New empty draft for a vendor, with the vendor's defaults. */
+    /** "Name · phone · e-mail" of a user (phone from the HR employee record), printed under ATTN as "Issued by". */
+    public static function issuer(int $userId): string
+    {
+        $u = DB::table('users as u')->leftJoin('hr_employees as e', 'e.user_id', '=', 'u.id')->where('u.id', $userId)
+            ->first(['u.name', 'u.email', 'e.phone', 'e.email as work_email']);
+
+        return $u ? implode(' · ', array_filter([trim((string) $u->name), trim((string) $u->phone), trim((string) ($u->work_email ?: $u->email))])) : '';
+    }
+
     public function createDraft(int $supplierId, ?string $currency, int $userId, ?int $rfqId = null, ?string $customKind = null): int
     {
+        $issuer = $rfqId ? (string) DB::table('pur_rfqs')->where('id', $rfqId)->value('issued_by') : '';
         $v = DB::table('inv_suppliers')->where('id', $supplierId)->first(['currency_code', 'shipping_mode', 'freight_by', 'payment_terms', 'lead_time_days']);
         $id = (int) DB::table('pur_pos')->insertGetId([
             'supplier_id' => $supplierId,
@@ -52,6 +62,7 @@ final class PoService
             'tax_note' => (string) Settings::get('purchase', 'po.default_tax_note', 'Exclusive') ?: 'Exclusive',
             'payment_terms' => $v->payment_terms ?: ((string) Settings::get('purchase', 'po.default_terms', '') ?: null),
             'prepared_by' => $userId,
+            'issued_by' => $issuer !== '' ? $issuer : (self::issuer($userId) ?: null),
         ]);
         $this->event($id, 'created', null, $userId);
 

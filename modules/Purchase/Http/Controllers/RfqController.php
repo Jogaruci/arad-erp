@@ -100,6 +100,7 @@ final class RfqController extends Controller
                 'notes' => $rfq->notes, 'version' => $rfq->version, 'created_at' => $rfq->created_at, 'sent_at' => $rfq->sent_at,
                 'vendor' => $rfq->supplier_id ? DB::table('inv_suppliers')->where('id', $rfq->supplier_id)->first(['id', 'name', 'country', 'email', 'phone', 'currency_code']) : null,
                 'custom_kind' => $rfq->custom_kind,
+                'issued_by' => $rfq->issued_by,
                 // the custom request it came from
                 'request' => $rfq->custom_kind ? DB::table('pur_requests as q')->leftJoin('users as u', 'u.id', '=', 'q.requested_by')->where('q.rfq_id', $rfq->id)
                     ->first(['q.number', 'q.needed_by', 'q.note', 'q.created_at', 'u.name as requested_by']) : null,
@@ -129,6 +130,7 @@ final class RfqController extends Controller
             'version' => ['required', 'integer'],
             'currency_code' => ['required', Rule::exists('currencies', 'code')],
             'notes' => ['nullable', 'string', 'max:3000'],
+            'issued_by' => ['nullable', 'string', 'max:300'],
             // custom RFQ: the vendor (may still be empty while a draft) and text lines that can be added
             'supplier_id' => ['nullable', 'integer', Rule::exists('inv_suppliers', 'id')->whereNull('deleted_at')],
             'lines' => ['array', 'max:500'],
@@ -182,6 +184,7 @@ final class RfqController extends Controller
             $this->updateVersioned('pur_rfqs', (int) $rfq->id, (int) $data['version'], ($custom ? ['supplier_id' => $data['supplier_id'] ?? null] : []) + [
                 'currency_code' => $data['currency_code'],
                 'notes' => $data['notes'] ?? null,
+                'issued_by' => ($data['issued_by'] ?? '') !== '' ? trim((string) $data['issued_by']) : null,
                 'status' => $rfq->status === 'sent' && $priced ? 'quoted' : $rfq->status,
                 'updated_at' => now(),
             ]);
@@ -379,6 +382,8 @@ final class RfqController extends Controller
         return [
             'mode' => 'rfq',
             'title' => 'REQUEST FOR QUOTATION',
+            'issued_by' => (string) $rfq->issued_by,
+            'ship_to' => $rfq->custom_kind === 'service' ? false : null,
             'meta' => [
                 'RFQ#' => $rfq->number,
                 'DATE' => date('d/m/Y', strtotime((string) ($rfq->sent_at ?? $rfq->created_at))),

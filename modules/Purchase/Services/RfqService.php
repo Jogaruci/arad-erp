@@ -22,7 +22,8 @@ final class RfqService
         $currency = DB::table('inv_suppliers')->where('id', $supplierId)->value('currency_code')
             ?: (string) config('erp.default_currency', 'INR');
 
-        return (int) DB::table('pur_rfqs')->insertGetId(['supplier_id' => $supplierId, 'currency_code' => $currency, 'created_by' => $userId]);
+        return (int) DB::table('pur_rfqs')->insertGetId(['supplier_id' => $supplierId, 'currency_code' => $currency, 'created_by' => $userId,
+            'issued_by' => PoService::issuer($userId) ?: null]);
     }
 
     /** shortage of the item now (what an RFQ line has to cover); null = not in the deficit */

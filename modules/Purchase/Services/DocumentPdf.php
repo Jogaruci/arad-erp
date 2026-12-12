@@ -90,14 +90,20 @@ final class DocumentPdf
         ])));
         $attn = $doc['contact'] ? trim($doc['contact']->name . ($doc['contact']->email ? ' · ' . $doc['contact']->email : '')) : '';
         $ship = $doc['ship_to'] ?? null;
+        $noShip = $ship === false;     // a service: no "Ship to"
+        $ship = $noShip ? null : $ship;
+        $issued = trim((string) ($doc['issued_by'] ?? ''));
         $shipName = $ship['name'] ?? (($c['delivery_name'] ?? '') ?: $c['name']);
         $shipAddress = $ship['address'] ?? (($c['delivery_address'] ?? '') ?: $c['address']);
         $shipGstin = $ship['gstin'] ?? (($c['delivery_gstin'] ?? '') ?: $c['gstin']);
         $shipAttn = $ship['attn'] ?? ($c['delivery_attn'] ?? '');
-        $this->boxes([
-            ['RECIPIENT', [[(string) $v->name, true], [$vendorAddress, false], ['', false], ['TAX ID/GSTIN/VAT - ' . ($v->tax_id ?? ''), false], ['', false], ['ATTN: ' . $attn, false]]],
-            ['SHIP TO', [[(string) $shipName, true], [(string) $shipAddress, false], ['', false], ['GSTIN ' . $shipGstin, false], ['', false], ['ATTN: ' . $shipAttn, false]]],
-        ], false);
+        $recipient = [[(string) $v->name, true], [$vendorAddress, false], ['', false], ['TAX ID/GSTIN/VAT - ' . ($v->tax_id ?? ''), false], ['', false], ['ATTN: ' . $attn, false]];
+        if ($issued !== '') {
+            array_push($recipient, ['', false], ['ISSUED BY: ' . $issued, false]);
+        }
+        $this->boxes(array_merge([['RECIPIENT', $recipient]], $noShip ? []
+            : [['SHIP TO', [[(string) $shipName, true], [(string) $shipAddress, false], ['', false], ['GSTIN ' . $shipGstin, false], ['', false], ['ATTN: ' . $shipAttn, false]]]]), false);
+        $lineHead = (string) ($doc['line_head'] ?? 'PRODUCT');
         $small = [];
         foreach ($doc['boxes'] as $label => $value) {
             $small[] = [mb_strtoupper((string) $label), [[(string) ($value !== '' ? $value : '-'), false]]];
@@ -107,8 +113,8 @@ final class DocumentPdf
 
         // lines
         $cols = $isRfq
-            ? [['#', 23, 'left'], ['PRODUCT', 0, 'left'], ['MANUFACTURER', 128, 'left'], ['QTY.', 74, 'center']]
-            : [['#', 23, 'left'], ['PRODUCT', 0, 'left'], ['QTY.', 74, 'center'], ['UNIT PRICE', 74, 'right'], ['EXT. PRICE', 74, 'right']];
+            ? [['#', 23, 'left'], [$lineHead, 0, 'left'], ['MANUFACTURER', 128, 'left'], ['QTY.', 74, 'center']]
+            : [['#', 23, 'left'], [$lineHead, 0, 'left'], ['QTY.', 74, 'center'], ['UNIT PRICE', 74, 'right'], ['EXT. PRICE', 74, 'right']];
         $fixed = array_sum(array_map(fn ($c) => $c[1], $cols));
         foreach ($cols as $i => $col) {
             if ($col[1] === 0) {
@@ -177,6 +183,9 @@ final class DocumentPdf
             $this->section('Notes', (string) $doc['notes'], $doc);
         }
         $this->section((string) $doc['terms_title'], trim((string) ($doc['terms'] ?? '')) !== '' ? (string) $doc['terms'] : '-', $doc);
+        if (trim((string) ($doc['conditions'] ?? '')) !== '') {
+            $this->section((string) ($doc['conditions_title'] ?? 'Terms and conditions'), (string) $doc['conditions'], $doc);
+        }
         if (($c['document_footer'] ?? '') !== '') {
             $this->y += 10;
             foreach ($this->lines((string) $c['document_footer'], $cw, 7.5, false) as $t) {

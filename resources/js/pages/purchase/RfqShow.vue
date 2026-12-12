@@ -50,6 +50,7 @@ const props = defineProps<{
         sent_at: string | null;
         vendor: { id: number; name: string; country: string; email: string | null; phone: string | null; currency_code: string | null } | null;
         custom_kind: 'goods' | 'service' | null;
+        issued_by: string | null;
         request: { number: string; needed_by: string | null; note: string | null; created_at: string; requested_by: string | null } | null;
     };
     vendors: { id: number; name: string; currency_code: string | null }[];
@@ -73,6 +74,7 @@ const fromProps = () => ({
     version: props.rfq.version,
     currency_code: props.rfq.currency_code,
     notes: props.rfq.notes ?? '',
+    issued_by: props.rfq.issued_by ?? '',
     supplier_id: props.rfq.vendor?.id ?? null,
     lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', description: l.description ?? '' })),
 });
@@ -385,16 +387,7 @@ function csvExport(e: Event) {
                                         :disabled="!can.edit"
                                         class="h-8 w-24 rounded border border-input bg-background px-2 text-right"
                                     />
-                                    <input
-                                        v-if="custom"
-                                        v-model="l.unit"
-                                        type="text"
-                                        maxlength="20"
-                                        placeholder="unit"
-                                        :disabled="!can.edit"
-                                        class="h-8 w-16 rounded border border-input bg-background px-1 text-xs"
-                                    />
-                                    <span v-else class="text-xs">{{ l.unit }}</span>
+                                    <span class="text-xs">{{ l.unit }}</span>
                                 </div>
                                 <!-- RE-RFQ: more is needed now than when the RFQ was made -->
                                 <div v-if="l.outdated" class="mt-0.5 text-right text-[11px] font-medium text-red-700">
@@ -440,12 +433,16 @@ function csvExport(e: Event) {
                 </table>
             </div>
 
-            <div class="grid gap-3 rounded-xl border p-4 md:grid-cols-[200px_1fr]">
+            <div class="grid gap-3 rounded-xl border p-4 md:grid-cols-[200px_1fr_1fr]">
                 <div class="space-y-1">
                     <label class="text-sm font-medium">Currency</label>
                     <select v-model="form.currency_code" :class="[toolbarSelectClass, 'w-full']" :disabled="!can.edit">
                         <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
                     </select>
+                </div>
+                <div class="space-y-1">
+                    <label class="text-sm font-medium">Issued by – name, phone &amp; e-mail (printed under ATTN)</label>
+                    <input v-model="form.issued_by" type="text" maxlength="300" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
                 </div>
                 <div class="space-y-1">
                     <label class="text-sm font-medium">Notes (printed on the RFQ)</label>

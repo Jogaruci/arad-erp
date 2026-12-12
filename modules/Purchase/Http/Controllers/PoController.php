@@ -137,6 +137,7 @@ final class PoController extends Controller
                 'shipping_mode' => $po->shipping_mode, 'freight_by' => $po->freight_by, 'tax_note' => $po->tax_note,
                 'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => $prices ? Num::plain($po->shipping_cost) : null,
                 'custom_kind' => $po->custom_kind,
+                'issued_by' => $po->issued_by, 'conditions' => $po->conditions,
                 'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'ordered_online' => (bool) ($po->ordered_online ?? false), 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
                 'prepared_by' => DB::table('users')->where('id', $po->prepared_by)->value('name'),
                 'approved_by' => DB::table('users')->where('id', $po->approved_by)->value('name'),
@@ -145,6 +146,8 @@ final class PoController extends Controller
                 'vendor' => DB::table('inv_suppliers')->where('id', $po->supplier_id)
                     ->first(['id', 'name', 'country', 'email', 'phone', 'currency_code', 'payment_terms', 'shipping_mode', 'freight_by']),
             ],
+            // ready-made terms and conditions (Purchase → Settings)
+            'termsTemplates' => \Modules\Purchase\Http\Controllers\SettingsController::termsTemplates(),
             'lines' => $this->lines((int) $po->id)->map(function ($l) use ($prices) {
                 if (! $prices) {
                     $l->unit_price = null;   // production sees quantities only
@@ -196,6 +199,8 @@ final class PoController extends Controller
             'tax_note' => ['nullable', 'string', 'max:100'],
             'payment_terms' => ['nullable', 'string', 'max:500'],
             'notes' => ['nullable', 'string', 'max:3000'],
+            'issued_by' => ['nullable', 'string', 'max:300'],
+            'conditions' => ['nullable', 'string', 'max:20000'],
             'shipping_cost' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'lines' => ['array', 'max:500'],
             'lines.*.id' => ['nullable', 'integer'],
@@ -203,6 +208,7 @@ final class PoController extends Controller
             'lines.*.item_uuid' => [$po->custom_kind ? 'nullable' : 'required', 'uuid'],
             'lines.*.description' => [$po->custom_kind ? 'required' : 'nullable', 'string', 'max:1000'],
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
+            'lines.*.hsn_code' => ['nullable', 'string', 'max:20'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
             'lines.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
             'lines.*.note' => ['nullable', 'string', 'max:300'],
@@ -221,7 +227,8 @@ final class PoController extends Controller
                 if (! $custom && $itemId === null) {
                     continue;
                 }
-                $what = $custom ? ['description' => trim((string) $line['description']), 'unit' => ($line['unit'] ?? '') !== '' ? trim((string) $line['unit']) : null]
+                $what = $custom ? ['description' => trim((string) $line['description']), 'unit' => ($line['unit'] ?? '') !== '' ? trim((string) $line['unit']) : null,
+                    'hsn_code' => ($line['hsn_code'] ?? '') !== '' ? trim((string) $line['hsn_code']) : null]
                     : ['item_id' => $itemId];
                 $values = $what + ['quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
                     'note' => ($line['note'] ?? '') !== '' ? $line['note'] : null, 'sort' => ($i + 1) * 10, 'updated_at' => now()];
@@ -243,6 +250,8 @@ final class PoController extends Controller
                 'tax_note' => ($data['tax_note'] ?? '') !== '' ? $data['tax_note'] : 'Exclusive',
                 'payment_terms' => $data['payment_terms'] ?? null,
                 'notes' => $data['notes'] ?? null,
+                'issued_by' => ($data['issued_by'] ?? '') !== '' ? trim((string) $data['issued_by']) : null,
+                'conditions' => ($data['conditions'] ?? '') !== '' ? $data['conditions'] : null,
                 'shipping_cost' => $data['shipping_cost'] ?? 0,
                 'updated_at' => now(),
             ];
@@ -422,8 +431,9 @@ final class PoController extends Controller
         foreach ($this->lines((int) $po->id) as $l) {
             $ext = (float) $l->quantity * (float) $l->unit_price;
             $subtotal += $ext;
-            if ($l->code === null) {   // custom line: the description
-                $lines[] = ['product' => (string) $l->description, 'sub' => (string) $l->note, 'qty' => (string) $l->quantity, 'unit' => $l->unit,
+            if ($l->code === null) {   // custom line: the description (+ HSN code)
+                $sub = implode(' · ', array_filter([$l->hsn_code ? 'HSN: ' . $l->hsn_code : '', (string) $l->note]));
+                $lines[] = ['product' => (string) $l->description, 'sub' => $sub, 'qty' => (string) $l->quantity, 'unit' => $l->unit,
                     'price' => Num::money($l->unit_price), 'ext' => number_format($ext, 2, '.', ',')];
 
                 continue;
@@ -451,6 +461,12 @@ final class PoController extends Controller
         return [
             'mode' => 'po',
             'title' => 'PURCHASE ORDER',
+            'line_head' => 'DESCRIPTION',
+            // a service is not shipped
+            'ship_to' => $po->custom_kind === 'service' ? false : null,
+            'issued_by' => (string) $po->issued_by,
+            'conditions_title' => 'Terms and conditions',
+            'conditions' => $po->conditions,
             'watermark' => in_array($po->status, ['approved', 'sent', 'partial', 'received', 'closed'], true) ? null
                 : ($po->status === 'cancelled' ? 'CANCELLED' : 'NOT APPROVED'),
             'meta' => array_filter([
@@ -519,7 +535,7 @@ final class PoController extends Controller
             ->orderBy('pl.sort')->orderBy('pl.id')
             ->get(['pl.id', 'pl.quantity', 'pl.unit_price', 'pl.received_quantity', 'pl.note', 'i.uuid as item_uuid', 'i.code',
                 DB::raw('COALESCE(i.name, pl.description) AS name'), 'pl.description', 'i.part_number',
-                DB::raw("COALESCE(i.unit_code, pl.unit, '') AS unit"), 'pl.unit as custom_unit', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
+                DB::raw("COALESCE(i.unit_code, pl.unit, '') AS unit"), 'pl.unit as custom_unit', 'pl.hsn_code', 'i.pack_quantity', 'm.name as manufacturer', 'd.shortage',
                 DB::raw('CASE WHEN i.id IS NULL THEN NULL ELSE ' . Demand::thumbSql() . ' END AS image_uuid'),
                 DB::raw('(SELECT max(moq) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = p.supplier_id) AS moq'),
                 DB::raw('(SELECT max(supplier_part_number) FROM inv_item_suppliers x WHERE x.item_id = i.id AND x.supplier_id = p.supplier_id) AS supplier_part_number')])

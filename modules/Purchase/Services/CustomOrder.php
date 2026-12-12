@@ -36,6 +36,7 @@ final class CustomOrder
             'currency_code' => $currency ?: (string) config('erp.default_currency', 'INR'),
             'notes' => $notes,
             'created_by' => $userId,
+            'issued_by' => PoService::issuer($userId) ?: null,
         ]);
         foreach (array_values($lines) as $i => $l) {
             DB::table('pur_rfq_lines')->insert([
@@ -74,6 +75,7 @@ final class CustomOrder
         foreach (array_values($lines) as $i => $l) {
             DB::table('pur_po_lines')->insert([
                 'po_id' => $poId, 'description' => trim((string) $l['description']), 'unit' => self::unit($l['unit'] ?? null),
+                'hsn_code' => ($h = trim((string) ($l['hsn_code'] ?? ''))) !== '' ? mb_substr($h, 0, 20) : null,
                 'quantity' => self::qty($l['quantity'] ?? null), 'unit_price' => (string) ($l['unit_price'] ?? 0), 'sort' => ($i + 1) * 10,
             ]);
         }
@@ -89,7 +91,7 @@ final class CustomOrder
             'lines.*.description' => ['required', 'string', 'max:1000'],
             'lines.*.quantity' => ['nullable', 'numeric', 'gt:0', 'max:99999999'],
             'lines.*.unit' => ['nullable', 'string', 'max:20'],
-        ] + ($prices ? ['lines.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999999']] : []);
+        ] + ($prices ? ['lines.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999999'], 'lines.*.hsn_code' => ['nullable', 'string', 'max:20']] : []);
     }
 
     /** Custom requests whose RFQ became a PO are done. */
