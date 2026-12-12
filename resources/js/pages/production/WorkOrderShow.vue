@@ -470,6 +470,7 @@ const eventText: Record<string, string> = {
                         <tr class="border-b text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             <th class="w-12 px-2 py-2"></th>
                             <th class="px-3 py-2">Part used (BOM part or substitute)</th>
+                            <th class="px-3 py-2" title="Part numbers of the other parts that can be used (substitutes; BOM = the part in the BOM)">Substitute</th>
                             <th class="px-3 py-2">Designator</th>
                             <th class="px-3 py-2 text-right">Per unit</th>
                             <th class="px-3 py-2 text-right">Required</th>
@@ -508,6 +509,11 @@ const eventText: Record<string, string> = {
                                     <template v-if="lineState(l.id).item_id !== l.bom_item_id">substitute for {{ l.bom_part_number || l.bom_code }} · </template>
                                     <template v-if="l.candidates.length > 1">{{ l.candidates.length - 1 }} substitute(s) · </template>
                                     {{ l.category }}
+                                </div>
+                            </td>
+                            <td class="px-3 py-1 text-xs">
+                                <div v-for="c in l.candidates.filter((x) => x.id !== lineState(l.id).item_id)" :key="c.id" class="whitespace-nowrap">
+                                    {{ c.part_number || c.code }}<span v-if="c.is_original" class="text-muted-foreground"> (BOM)</span>
                                 </div>
                             </td>
                             <td class="max-w-48 truncate px-3 py-1 text-xs" :title="l.designators ?? ''">{{ l.designators }}</td>

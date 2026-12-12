@@ -19,7 +19,7 @@ use Modules\Production\Services\WoService;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
-/** BOM import (CSV of the old system), BOM export (CSV, same format) and work order export (XLSX). */
+/** BOM import (CSV of the old system), BOM export (CSV, same format; XLSX for an assembly quotation) and work order export (XLSX). */
 final class BomImportController extends Controller
 {
     use HandlesDatabaseWrites;
@@ -177,6 +177,84 @@ final class BomImportController extends Controller
         ]);
     }
 
+    /** Formatted BOM (XLSX) for an assembly quotation – before there is a work order; with the substitutes' part numbers. */
+    public function exportBomXlsx(Request $request, string $uuid): BinaryFileResponse
+    {
+        $product = $this->product($uuid);
+        $rev = DB::table('prd_bom_revisions as r')->join('prd_boms as b', 'b.id', '=', 'r.bom_id')->where('b.item_id', $product->id)
+            ->when($request->query('revision'), fn ($q, $id) => $q->where('r.id', (int) $id), fn ($q) => $q->where('r.is_current', true))
+            ->first(['r.id', 'r.revision', 'b.instructions']);
+        abort_if($rev === null, 404);
+        $lines = DB::table('prd_bom_lines as l')->join('inv_items as i', 'i.id', '=', 'l.item_id')
+            ->leftJoin('inv_manufacturers as m', 'm.id', '=', 'i.manufacturer_id')
+            ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
+            ->where('l.revision_id', $rev->id)->orderBy('l.sort')->orderBy('l.id')
+            ->get(['l.id', 'l.item_id', 'l.designators', 'l.quantity', 'l.is_optional', 'l.note', 'i.code', 'i.name', 'i.part_number', 'i.unit_code',
+                'm.name as manufacturer', 'p.name as package']);
+        $subs = $this->substitutePns($lines->map(fn ($l) => [(int) $l->id, (int) $l->item_id])->all());
+        $company = \App\Core\Support\Settings::company();
+
+        $x = new SimpleXlsx('BOM', [5, 22, 40, 18, 12, 30, 10, 7, 9, 26, 14]);
+        $x->row([$company['name'] ?: 'Bill of materials'], 'muted');
+        $x->row(['Bill of materials – ' . $product->name], 'title', 26);
+        $x->merge('A2:K2');
+        $x->row([]);
+        $x->row(['', 'Product', $product->name, '', '', 'BOM revision', $rev->revision], ['default', 'label', 'value', 'default', 'default', 'label', 'value']);
+        $x->row(['', 'Part number', (string) $product->part_number, '', '', 'Date', date('d/m/Y')], ['default', 'label', 'value', 'default', 'default', 'label', 'value']);
+        $x->row(['', 'ARAD code', $product->code, '', '', 'Quantity', ''], ['default', 'label', 'value', 'default', 'default', 'label', 'input']);
+        $r = 7;
+        if (trim((string) ($rev->instructions ?? '')) !== '') {
+            $x->row(['', 'Instructions', $rev->instructions], ['default', 'label', 'value']);
+            $x->merge("C{$r}:K{$r}");
+        }
+        $x->row([]);
+        $x->header(['#', 'Part number', 'Description', 'Manufacturer', 'Package', 'Designators', 'Qty / unit', 'Unit', 'Optional', 'Substitutes (part numbers)', 'ARAD code']);
+        $placements = 0;
+        foreach ($lines as $n => $l) {
+            $placements += count(array_filter(preg_split('/[\s,;]+/', (string) $l->designators) ?: []));
+            $x->row([$n + 1, (string) ($l->part_number ?: '—'), $l->name . (trim((string) $l->note) !== '' ? " ({$l->note})" : ''), (string) $l->manufacturer,
+                (string) $l->package, (string) $l->designators, (float) $l->quantity, $l->unit_code, $l->is_optional ? 'optional' : '',
+                implode(', ', $subs[$l->id . ':' . $l->item_id] ?? []), $l->code],
+                ['num', 'cell', 'cell', 'cell', 'cell', 'cell', 'num', 'cell', 'cell', 'cell', 'cell']);
+        }
+        $x->row([]);
+        $optional = $lines->filter(fn ($l) => (bool) $l->is_optional)->count();
+        $x->row(['', count($lines) . ' lines' . ($optional ? " ({$optional} optional)" : '') . ($placements ? " · {$placements} designators" : '')], 'muted');
+
+        $tmp = tempnam(sys_get_temp_dir(), 'bom') . '.xlsx';
+        $x->save($tmp);
+
+        return response()->download($tmp, self::fileName(($product->part_number ?: $product->code) . "_rev_{$rev->revision}_bom") . '.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /**
+     * Part numbers of the substitutes of BOM lines, in the order of the BOM (without the part itself).
+     * The BOM part is listed too (marked "BOM") when $used is another item (a work order using a substitute).
+     *
+     * @param list<array{0: ?int, 1: int, 2?: int}> $lines [bom line id, bom item id, used item id]
+     * @return array<string, list<string>> "bom line id:bom item id" => part numbers
+     */
+    private function substitutePns(array $lines): array
+    {
+        $cand = $this->wo->candidates(array_map(fn ($l) => $l[1], $lines));
+        $ranks = $this->wo->ranks(array_values(array_filter(array_map(fn ($l) => $l[0], $lines))));
+        $out = [];
+        foreach ($lines as $l) {
+            $used = $l[2] ?? $l[1];
+            $pns = [];
+            foreach (WoService::ordered($cand[$l[1]] ?? [], $l[0] ? ($ranks[$l[0]] ?? []) : []) as $c) {
+                if ((int) $c->id !== $used) {
+                    $pns[] = ($c->part_number ?: $c->code) . ($c->is_original ? ' (BOM)' : '');
+                }
+            }
+            $out[(string) $l[0] . ':' . $l[1]] = $pns;
+        }
+
+        return $out;
+    }
+
     /** Parts list of a work order (chosen parts only) for production or a subcontractor. */
     public function exportWo(string $uuid): BinaryFileResponse
     {
@@ -193,15 +271,16 @@ final class BomImportController extends Controller
             ->leftJoin('inv_packages as p', 'p.id', '=', 'i.package_id')
             ->where('l.wo_id', $wo->id)->where('l.is_skipped', false)
             ->orderBy('l.sort')->orderBy('l.id')
-            ->get(['l.designators', 'l.quantity_per', 'l.item_id', 'l.bom_item_id', 'i.code', 'i.name', 'i.part_number', 'i.unit_code',
+            ->get(['l.designators', 'l.quantity_per', 'l.item_id', 'l.bom_item_id', 'l.bom_line_id', 'i.code', 'i.name', 'i.part_number', 'i.unit_code',
                 'm.name as manufacturer', 'p.name as package', 'bi.part_number as bom_part_number', 'bi.code as bom_code']);
         $skipped = DB::table('prd_wo_lines')->where('wo_id', $wo->id)->where('is_skipped', true)->count();
         $company = \App\Core\Support\Settings::company();
 
-        $x = new SimpleXlsx($wo->number, [5, 22, 44, 18, 12, 30, 10, 11, 7, 14]);
+        $subs = $this->substitutePns($lines->map(fn ($l) => [$l->bom_line_id ? (int) $l->bom_line_id : null, (int) $l->bom_item_id, (int) $l->item_id])->all());
+        $x = new SimpleXlsx($wo->number, [5, 22, 44, 18, 12, 30, 10, 11, 7, 26, 14]);
         $x->row([$company['name'] ?: 'Work order'], 'muted');
         $x->row(["Work order {$wo->number}"], 'title', 26);
-        $x->merge('A2:J2');
+        $x->merge('A2:K2');
         $x->row([]);
         $priority = WorkOrderController::PRIORITIES[(int) $wo->priority];
         $x->row(['', 'Product', $wo->name, '', '', 'Quantity', (float) $wo->quantity, $wo->unit_code], ['default', 'label', 'value', 'default', 'default', 'label', 'value', 'value']);
@@ -211,16 +290,17 @@ final class BomImportController extends Controller
         $x->row(['', 'BOM revision', $wo->revision, '', '', 'Date', date('d/m/Y')], ['default', 'label', 'value', 'default', 'default', 'label', 'value']);
         if (trim((string) $wo->instructions) !== '') {
             $x->row(['', 'Instructions', $wo->instructions], ['default', 'label', 'value']);
-            $x->merge('C8:J8');
+            $x->merge('C8:K8');
         }
         $x->row([]);
-        $x->header(['#', 'Part number', 'Description', 'Manufacturer', 'Package', 'Designators', 'Qty / unit', 'Total qty', 'Unit', 'ARAD code']);
+        $x->header(['#', 'Part number', 'Description', 'Manufacturer', 'Package', 'Designators', 'Qty / unit', 'Total qty', 'Unit', 'Substitutes (part numbers)', 'ARAD code']);
         $qty = (float) $wo->quantity;
         foreach ($lines as $n => $l) {
             $desc = $l->name . ((int) $l->item_id !== (int) $l->bom_item_id ? ' (substitute for ' . ($l->bom_part_number ?: $l->bom_code) . ')' : '');
             $x->row([$n + 1, (string) ($l->part_number ?: '—'), $desc, (string) $l->manufacturer, (string) $l->package, (string) $l->designators,
-                (float) $l->quantity_per, (float) $l->quantity_per * $qty, $l->unit_code, $l->code],
-                ['num', 'cell', 'cell', 'cell', 'cell', 'cell', 'num', 'num', 'cell', 'cell']);
+                (float) $l->quantity_per, (float) $l->quantity_per * $qty, $l->unit_code,
+                implode(', ', $subs[($l->bom_line_id ?? '') . ':' . $l->bom_item_id] ?? []), $l->code],
+                ['num', 'cell', 'cell', 'cell', 'cell', 'cell', 'num', 'num', 'cell', 'cell', 'cell']);
         }
         $x->row([]);
         $x->row(['', count($lines) . ' lines' . ($skipped ? " · {$skipped} optional part(s) left out" : '')], 'muted');

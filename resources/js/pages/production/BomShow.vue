@@ -166,7 +166,10 @@ const shown = computed(() => {
     const all = rows.value.map((l, i) => ({ l, i }));
     if (!words.length) return all;
     return all.filter(({ l }) => {
-        const text = [l.part_number, l.name, l.code, l.designators, l.manufacturer, l.category, l.note].filter(Boolean).join(' ').toLowerCase();
+        const text = [l.part_number, l.name, l.code, l.designators, l.manufacturer, l.category, l.note, ...subsOf(l).map((s) => s.part_number || s.code)]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
         return words.every((w) => text.includes(w));
     });
 });
@@ -264,6 +267,9 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                     <Button v-if="revisionId" variant="outline" as-child title="CSV with substitutes – can be imported again">
                         <a :href="route('production.boms.export', product.uuid) + `?revision=${revisionId}`"><FileDown /> Export CSV</a>
                     </Button>
+                    <Button v-if="revisionId" variant="outline" as-child title="Formatted BOM for an assembly quotation (before a work order), with the substitutes">
+                        <a :href="route('production.boms.export-xlsx', product.uuid) + `?revision=${revisionId}`"><FileDown /> Export XLSX</a>
+                    </Button>
                 </div>
             </div>
 
@@ -316,6 +322,7 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                 <th class="w-12 px-2 py-2">Photo</th>
                                 <th class="px-3 py-2">Part No.</th>
                                 <th class="px-3 py-2">Name</th>
+                                <th class="px-3 py-2" title="Part numbers of the substitutes, in the order of this BOM (green – free stock)">Substitute</th>
                                 <th class="px-3 py-2">Designator</th>
                                 <th class="px-3 py-2 text-right">Qty</th>
                                 <th class="px-3 py-2">Manufacturer</th>
@@ -365,22 +372,23 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                 <td class="px-3 py-1">
                                     <span :class="l.status === 'inactive' ? 'line-through' : ''">{{ l.name }}</span>
                                     <div class="font-mono text-[11px] text-muted-foreground">{{ l.code }}</div>
+                                </td>
+                                <td class="px-3 py-1">
                                     <component
                                         :is="can.edit && l.id && !l.replaced ? 'button' : 'div'"
-                                        v-if="subsOf(l).length && !l.replaced"
+                                        v-if="subsOf(l).length > 1 && !l.replaced"
                                         type="button"
-                                        class="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[11px]"
+                                        class="flex flex-col items-start gap-0.5 text-left text-xs"
                                         :title="can.edit ? 'Substitutes and their order in this BOM' : 'Order of preference in this BOM'"
                                         @click="can.edit && l.id && (subsLine = l.id)"
                                     >
-                                        <ArrowLeftRight class="size-3 text-muted-foreground" />
                                         <span
-                                            v-for="s in subsOf(l)"
+                                            v-for="s in subsOf(l).filter((x) => !x.is_original)"
                                             :key="s.uuid"
                                             :class="['rounded px-1', s.is_original ? 'bg-muted' : Number(s.free) > 0 ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300' : 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300']"
                                             :title="`${s.rank}. ${s.part_number || s.code} – ${s.name}, free ${s.free} (stock ${s.stock}, reserved ${s.reserved})${s.is_original ? ' (BOM part)' : ''}`"
                                         >
-                                            {{ s.rank }}. {{ s.part_number || s.code }} · {{ s.free }}
+                                            {{ s.part_number || s.code }}
                                         </span>
                                     </component>
                                 </td>
@@ -415,18 +423,19 @@ const date = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join
                                 </td>
                             </tr>
                             <tr v-if="rows.length && !shown.length">
-                                <td colspan="12" class="px-3 py-6 text-center text-muted-foreground">No part matches "{{ search }}".</td>
+                                <td colspan="13" class="px-3 py-6 text-center text-muted-foreground">No part matches "{{ search }}".</td>
                             </tr>
                             <tr v-if="!rows.length">
-                                <td colspan="12" class="px-3 py-6 text-center text-muted-foreground">No parts yet{{ can.edit ? ' – click "Edit BOM"' : '' }}.</td>
+                                <td colspan="13" class="px-3 py-6 text-center text-muted-foreground">No parts yet{{ can.edit ? ' – click "Edit BOM"' : '' }}.</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
                 <p v-if="Object.keys(subs).length" class="text-xs text-muted-foreground">
-                    <ArrowLeftRight class="inline size-3" /> = the part and its substitutes in the order of this BOM, with free stock (stock − reserved by work orders; green – available,
-                    red – none). A new work order takes the first one that has enough free stock for the whole quantity, or the first one when none has enough.
+                    Substitute = part numbers of the substitutes in the order of this BOM (green – free stock, red – none; point at one for stock and reserved;
+                    click to change them with <ArrowLeftRight class="inline size-3" />). A new work order takes the first one that has enough free stock for the whole
+                    quantity, or the first one when none has enough.
                 </p>
                 <SubstitutesDialog :line-id="subsLine" :can-edit="can.edit" @close="subsLine = null" @changed="reloadSubs" />
 

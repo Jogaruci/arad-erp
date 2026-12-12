@@ -32,6 +32,7 @@ Route::middleware(['web', 'auth'])->prefix('production')->name('production.')->g
         Route::get('items/lookup', [BomController::class, 'lookup'])->name('items.lookup');
         Route::get('files/{file}', [WorkOrderController::class, 'file'])->name('files.show')->whereUuid('file');
         Route::get('boms/{uuid}/export', [BomImportController::class, 'exportBom'])->name('boms.export')->whereUuid('uuid');
+        Route::get('boms/{uuid}/export-xlsx', [BomImportController::class, 'exportBomXlsx'])->name('boms.export-xlsx')->whereUuid('uuid');
         Route::get('bom-lines/{line}/substitutes', [BomSubstituteController::class, 'index'])->name('boms.subs.index')->whereNumber('line');
     });
 
