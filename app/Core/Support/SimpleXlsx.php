@@ -12,11 +12,12 @@ use ZipArchive;
  * Excel, LibreOffice / OpenOffice and Google Sheets. No external package.
  *
  * Styles: 'title', 'label', 'value', 'head', 'cell', 'num', 'muted', 'money', 'money_grey', 'money_total', 'cell_grey', 'label_total',
- * 'wrap' (text on several lines, no border), 'input' (empty bordered cell with a light fill, for the other side to fill in).
+ * 'wrap' (text on several lines, no border), 'input' (empty bordered cell with a light fill, for the other side to fill in),
+ * 'thead' / 'tcell' / 'tnum': table with dark (80 %) borders, centred vertically and aligned left (parts lists of BOM / WO).
  */
 final class SimpleXlsx
 {
-    private const STYLE = ['default' => 0, 'title' => 1, 'label' => 2, 'value' => 3, 'head' => 4, 'cell' => 5, 'num' => 6, 'muted' => 7, 'money' => 8, 'money_grey' => 9, 'money_total' => 10, 'cell_grey' => 11, 'label_total' => 12, 'wrap' => 13, 'input' => 14];
+    private const STYLE = ['default' => 0, 'title' => 1, 'label' => 2, 'value' => 3, 'head' => 4, 'cell' => 5, 'num' => 6, 'muted' => 7, 'money' => 8, 'money_grey' => 9, 'money_total' => 10, 'cell_grey' => 11, 'label_total' => 12, 'wrap' => 13, 'input' => 14, 'thead' => 15, 'tcell' => 16, 'tnum' => 17];
 
     /** @var list<array{cells: list<array{0: mixed, 1: string}>, height: ?float}> */
     private array $rows = [];
@@ -44,9 +45,9 @@ final class SimpleXlsx
     }
 
     /** the table header row: repeated on every printed page */
-    public function header(array $values): int
+    public function header(array $values, string $style = 'head'): int
     {
-        $this->headerRow = $this->row($values, 'head', 22);
+        $this->headerRow = $this->row($values, $style, 22);
 
         return $this->headerRow;
     }
@@ -115,11 +116,13 @@ final class SimpleXlsx
             . '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF107F80"/><bgColor indexed="64"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF8DC"/><bgColor indexed="64"/></patternFill></fill></fills>'
-            . '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+            . '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>'
             . '<border><left style="thin"><color rgb="FF999999"/></left><right style="thin"><color rgb="FF999999"/></right>'
-            . '<top style="thin"><color rgb="FF999999"/></top><bottom style="thin"><color rgb="FF999999"/></bottom><diagonal/></border></borders>'
+            . '<top style="thin"><color rgb="FF999999"/></top><bottom style="thin"><color rgb="FF999999"/></bottom><diagonal/></border>'
+            . '<border><left style="thin"><color rgb="FF333333"/></left><right style="thin"><color rgb="FF333333"/></right>'
+            . '<top style="thin"><color rgb="FF333333"/></top><bottom style="thin"><color rgb="FF333333"/></bottom><diagonal/></border></borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="15">'
+            . '<cellXfs count="18">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'                                                                       // default
             . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                      // title
             . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'                                                      // label
@@ -137,6 +140,11 @@ final class SimpleXlsx
             . '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>'                                  // label_total
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'   // wrap
             . '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' // input
+            . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+            . '<alignment horizontal="left" vertical="center" wrapText="1"/></xf>'                                                                  // thead
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>' // tcell
+            . '<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1">'
+            . '<alignment horizontal="left" vertical="center"/></xf>'                                                                              // tnum
             . '</cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';
@@ -157,7 +165,7 @@ final class SimpleXlsx
                 $s = self::STYLE[$style] ?? 0;
                 if ($value === null || $value === '') {
                     $rows .= '<c r="' . $ref . '" s="' . $s . '"/>';
-                } elseif (is_int($value) || is_float($value) || ($style === 'num' && is_numeric($value))) {
+                } elseif (is_int($value) || is_float($value) || (($style === 'num' || $style === 'tnum') && is_numeric($value))) {
                     $rows .= '<c r="' . $ref . '" s="' . $s . '"><v>' . (0 + $value) . '</v></c>';
                 } else {
                     $text = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
