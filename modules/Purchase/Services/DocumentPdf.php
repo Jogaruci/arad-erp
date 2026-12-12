@@ -95,7 +95,7 @@ final class DocumentPdf
         $shipName = $ship['name'] ?? (($c['delivery_name'] ?? '') ?: $c['name']);
         $shipAddress = $ship['address'] ?? (($c['delivery_address'] ?? '') ?: $c['address']);
         $shipGstin = $ship['gstin'] ?? (($c['delivery_gstin'] ?? '') ?: $c['gstin']);
-        $shipAttn = $ship['attn'] ?? ($c['delivery_attn'] ?? '');
+        $shipAttn = $ship['attn'] ?? '';
         $recipient = [[(string) $v->name, true], [$vendorAddress, false], ['', false], ['TAX ID/GSTIN/VAT - ' . ($v->tax_id ?? ''), false], ['', false]];
         foreach ($attnLines as $l) {
             $recipient[] = [$l, false];

@@ -132,7 +132,7 @@ final class QuotationController extends Controller
             'lead_time' => '',
             'notes' => '',
             'terms' => $kind === 'pi' ? $s['pi_terms'] : $s['quote_terms'],
-            'bank_details' => $kind === 'pi' ? $s['bank_details'] : '',
+            'bank_details' => $kind === 'pi' ? Quotes::bankDetails() : '',
             'lines' => $lines,
         ];
 
@@ -302,7 +302,7 @@ final class QuotationController extends Controller
             $uuid = $this->copy($q, [
                 'kind' => 'pi', 'number' => $number, 'revision' => 1, 'source_id' => $q->id, 'quote_date' => date('Y-m-d'),
                 'valid_until' => date('Y-m-d', strtotime('+' . $s['validity_days'] . ' days')),
-                'payment_terms' => $s['pi_payment_terms'], 'terms' => $s['pi_terms'], 'bank_details' => $s['bank_details'],
+                'payment_terms' => $s['pi_payment_terms'], 'terms' => $s['pi_terms'], 'bank_details' => Quotes::bankDetails(),
             ], (int) $request->user()->id);
             if ($q->lead_id) {
                 Leads::log((int) $q->lead_id, 'system', ['subject' => "Proforma invoice {$number} prepared from " . Quotes::label($q)], (int) $request->user()->id);

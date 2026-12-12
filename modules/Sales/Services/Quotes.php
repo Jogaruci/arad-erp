@@ -47,6 +47,14 @@ final class Quotes
         return $s;
     }
 
+    /** Bank details for a new proforma invoice: the sales settings, otherwise the bank account of Company settings. */
+    public static function bankDetails(): string
+    {
+        $own = trim((string) self::settings()['bank_details']);
+
+        return $own !== '' ? $own : \App\Core\Support\CompanyFields::bankBlock(Settings::company());
+    }
+
     public static function saveSettings(array $values, ?int $userId): void
     {
         Settings::put('sales', 'quotes', array_intersect_key(array_merge(self::settings(), $values), self::DEFAULTS), $userId);

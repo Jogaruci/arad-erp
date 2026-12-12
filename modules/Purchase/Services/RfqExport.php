@@ -60,7 +60,7 @@ final class RfqExport
         $recipient = trim($vendor->name . "\n" . $vendorAddress . "\n\nTAX ID/GSTIN/VAT - " . $vendor->tax_id . "\n\n" . $attn);
         $ship = $parties !== null ? trim($parties['ship_text'] . "\n\n" . implode("\n", $parties['ship_attn']))
             : trim(($c['delivery_name'] ?: $c['name']) . "\n" . ($c['delivery_address'] ?: $c['address']) . "\n\nGSTIN " . ($c['delivery_gstin'] ?: $c['gstin'])
-                . "\n\nATTN: " . $c['delivery_attn']);
+                . "\n\nATTN: ");
         $r = $x->row(['RECIPIENT', '', '', '', '', 'SHIP TO', '', '', ''], array_fill(0, 9, 'head'), 20);
         $x->merge("A{$r}:E{$r}");
         $x->merge("F{$r}:I{$r}");

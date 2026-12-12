@@ -9,13 +9,14 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
-const props = defineProps<{ company: Record<string, string>; labels: Record<string, string> }>();
+const props = defineProps<{ company: Record<string, string>; labels: Record<string, string>; accountType: string }>();
 
 const breadcrumbs = [{ title: 'Company', href: '/admin/company' }];
 const MULTILINE = ['address', 'delivery_address', 'document_footer'];
 const groups = [
-    { title: 'Company (header of documents)', keys: ['name', 'address', 'phone', 'email', 'website', 'gstin', 'udyam', 'iec'] },
-    { title: 'Delivery address ("Ship to")', keys: ['delivery_name', 'delivery_address', 'delivery_gstin', 'delivery_attn'] },
+    { title: 'Company (header of documents)', keys: ['name', 'address', 'pin_code', 'phone', 'email', 'website', 'gstin', 'udyam', 'iec', 'lut'] },
+    { title: 'Delivery address ("Ship to")', keys: ['delivery_name', 'delivery_address', 'delivery_pin_code', 'delivery_gstin'] },
+    { title: 'Bank account', keys: ['bank_account', 'bank_name', 'bank_micr', 'bank_ifsc', 'bank_swift'] },
     { title: 'Documents', keys: ['document_footer'] },
 ];
 
@@ -68,6 +69,9 @@ const submit = () => form.post(route('admin.company.update'), { forceFormData: t
                         <Label :for="k">{{ labels[k] }}</Label>
                         <textarea v-if="MULTILINE.includes(k)" :id="k" v-model="(form as any)[k]" rows="3" :class="fieldClass"></textarea>
                         <input v-else :id="k" v-model="(form as any)[k]" type="text" :class="[fieldClass, 'h-10']" />
+                        <p v-if="k === 'bank_account'" class="text-xs text-muted-foreground">{{ accountType }}</p>
+                        <p v-if="k === 'lut'" class="text-xs text-muted-foreground">Printed only on export invoices.</p>
+                        <p v-if="k === 'pin_code' || k === 'delivery_pin_code'" class="text-xs text-muted-foreground">Printed under the address as "PIN: …".</p>
                         <InputError :message="(form.errors as Record<string, string>)[k]" />
                     </div>
                 </div>

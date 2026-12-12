@@ -416,6 +416,7 @@ const host = window.location.origin;
                     <label class="grid gap-1 text-sm">
                         Bank details (printed on the PI)
                         <textarea v-model="quotes.bank_details" rows="5" :class="fieldClass" placeholder="Bank: …&#10;Account name: …&#10;Account no.: …&#10;IFSC: …&#10;SWIFT: …"></textarea>
+                        <span class="text-xs text-muted-foreground">Empty: a new PI takes the bank account from Administration → Company.</span>
                     </label>
                     <div class="flex justify-end"><Button :disabled="quotes.processing" @click="saveQuotes">Save</Button></div>
                 </section>

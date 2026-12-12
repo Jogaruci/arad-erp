@@ -83,7 +83,7 @@ final class DocumentHtml
         $shipName = $ship['name'] ?? ($c['delivery_name'] ?: $c['name']);
         $shipAddress = $ship['address'] ?? ($c['delivery_address'] ?: $c['address']);
         $shipGstin = $ship['gstin'] ?? ($c['delivery_gstin'] ?: $c['gstin']);
-        $shipAttn = $ship['attn'] ?? $c['delivery_attn'];
+        $shipAttn = $ship['attn'] ?? '';   // ATTN is entered on each RFQ / PO
         $watermark = ! empty($doc['watermark']) ? '<div class="wm">' . $e($doc['watermark']) . '</div>' : '';
         if (isset($doc['ship_text'])) {
             // an edited block: line 1 bold, then its ATTN lines

@@ -20,7 +20,7 @@ final class CompanyController extends Controller
 
     public function edit(): Response
     {
-        return Inertia::render('core/Company', ['company' => Settings::company(), 'labels' => CompanyFields::LABELS]);
+        return Inertia::render('core/Company', ['company' => Settings::companyRaw(), 'labels' => CompanyFields::LABELS, 'accountType' => CompanyFields::ACCOUNT_TYPE]);
     }
 
     public function update(Request $request): RedirectResponse
@@ -34,7 +34,8 @@ final class CompanyController extends Controller
         $rules['remove_logo'] = ['boolean'];
         $data = $request->validate($rules);
 
-        $company = Settings::company();
+        $company = Settings::companyRaw();
+        unset($company['delivery_attn']);   // ATTN is entered on each RFQ / PO
         foreach (array_keys(CompanyFields::LABELS) as $key) {
             $company[$key] = trim((string) ($data[$key] ?? ''));
         }

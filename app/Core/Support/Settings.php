@@ -25,8 +25,24 @@ final class Settings
         );
     }
 
-    /** Company details for document headers (PO, RFQ, invoices). @return array<string, string> */
+    /**
+     * Company details for document headers (PO, RFQ, invoices). The PIN codes are added to the addresses
+     * ("…\nPIN: 560099"), so every document prints them. @return array<string, string>
+     */
     public static function company(): array
+    {
+        $c = self::companyRaw();
+        foreach (['address' => 'pin_code', 'delivery_address' => 'delivery_pin_code'] as $address => $pin) {
+            if (trim((string) $c[$pin]) !== '' && trim((string) $c[$address]) !== '') {
+                $c[$address] = rtrim((string) $c[$address]) . "\nPIN: " . trim((string) $c[$pin]);
+            }
+        }
+
+        return $c;
+    }
+
+    /** As saved (the addresses without the PIN codes) – for the Company settings page. @return array<string, string> */
+    public static function companyRaw(): array
     {
         return array_merge(array_fill_keys(CompanyFields::KEYS, ''), (array) self::get('core', 'company', []));
     }
