@@ -4,7 +4,9 @@ import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
+import DocPartiesFields from '@/components/purchase/DocPartiesFields.vue';
 import { Button } from '@/components/ui/button';
+import type { DocPartiesForm } from '@/lib/purchase';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { getJson } from '@/lib/api';
@@ -51,9 +53,10 @@ const props = defineProps<{
         tax_note: string | null;
         payment_terms: string | null;
         notes: string | null;
-        // name, phone & e-mail of the person issuing the PO (printed under ATTN); terms and conditions
-        issued_by: string | null;
+        // terms and conditions; ATTN of the vendor, Ship to and its ATTN (printed)
         conditions: string | null;
+        parties: DocPartiesForm;
+        shipOptions: { main: string; delivery: string };
         shipping_cost: string | null;
         cancel_reason: string | null;
         sent_at: string | null;
@@ -113,7 +116,7 @@ const fromProps = () => ({
     tax_note: props.po.tax_note ?? 'Exclusive',
     payment_terms: props.po.payment_terms ?? '',
     notes: props.po.notes ?? '',
-    issued_by: props.po.issued_by ?? '',
+    ...props.po.parties,
     conditions: props.po.conditions ?? '',
     shipping_cost: props.po.shipping_cost ?? '0',
     lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', note: l.note ?? '', description: l.description ?? '', custom_unit: l.custom_unit ?? '', hsn_code: l.hsn_code ?? '' })),
@@ -544,10 +547,9 @@ const lineErrors = computed(() => Object.entries(form.errors).filter(([k]) => k.
                     Payment terms (printed)
                     <input v-model="form.payment_terms" type="text" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
                 </label>
-                <label class="grid gap-1 text-sm md:col-span-2">
-                    Issued by – name, phone &amp; e-mail (printed under ATTN)
-                    <input v-model="form.issued_by" type="text" maxlength="300" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
-                </label>
+                <div class="md:col-span-4">
+                    <DocPartiesFields :form="form" :disabled="!can.edit" :options="po.shipOptions" />
+                </div>
                 <label class="grid gap-1 text-sm md:col-span-4">
                     Notes (printed on the PO)
                     <textarea v-model="form.notes" rows="3" :disabled="!can.edit" class="w-full rounded-md border border-input bg-background px-2 py-1 text-sm"></textarea>

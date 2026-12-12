@@ -314,7 +314,7 @@ final class DeliveryController extends Controller
                 'TRACKING' => (string) $d->tracking_no,
             ], fn ($v) => $v !== ''),
             'vendor' => $recipient,
-            'contact' => $addr && $addr->contact ? (object) ['name' => $addr->contact, 'email' => $addr->phone] : null,
+            'contact' => $addr && $addr->contact ? (object) ['name' => $addr->contact, 'phone' => $addr->phone] : null,
             'ship_to' => $addr ? ['name' => $c->name . ' – ' . $addr->label, 'address' => trim($addr->address . "\n" . implode(', ', array_filter([$addr->city, $addr->state, $addr->postal_code]))),
                 'gstin' => (string) $addr->gstin, 'attn' => (string) $addr->contact] : null,
             'boxes' => ['Delivery date' => date('d/m/Y', strtotime((string) $d->delivery_date)), 'Carrier' => (string) $d->carrier, 'Tracking no.' => (string) $d->tracking_no],

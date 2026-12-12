@@ -23,7 +23,7 @@ final class RfqService
             ?: (string) config('erp.default_currency', 'INR');
 
         return (int) DB::table('pur_rfqs')->insertGetId(['supplier_id' => $supplierId, 'currency_code' => $currency, 'created_by' => $userId,
-            'issued_by' => PoService::issuer($userId) ?: null]);
+        ] + DocParties::forNew($userId));
     }
 
     /** shortage of the item now (what an RFQ line has to cover); null = not in the deficit */

@@ -88,21 +88,33 @@ final class DocumentPdf
         $vendorAddress = trim(implode("\n", array_filter([
             $v->address, trim(implode(', ', array_filter([$v->city ?? null, $v->state ?? null, $v->postal_code ?? null]))), DocumentHtml::country($v->country ?? null),
         ])));
-        $attn = $doc['contact'] ? trim($doc['contact']->name . ($doc['contact']->email ? ' · ' . $doc['contact']->email : '')) : '';
+        $attnLines = $doc['attn'] ?? DocumentHtml::contactLines($doc['contact'] ?? null);
         $ship = $doc['ship_to'] ?? null;
         $noShip = $ship === false;     // a service: no "Ship to"
         $ship = $noShip ? null : $ship;
-        $issued = trim((string) ($doc['issued_by'] ?? ''));
         $shipName = $ship['name'] ?? (($c['delivery_name'] ?? '') ?: $c['name']);
         $shipAddress = $ship['address'] ?? (($c['delivery_address'] ?? '') ?: $c['address']);
         $shipGstin = $ship['gstin'] ?? (($c['delivery_gstin'] ?? '') ?: $c['gstin']);
         $shipAttn = $ship['attn'] ?? ($c['delivery_attn'] ?? '');
-        $recipient = [[(string) $v->name, true], [$vendorAddress, false], ['', false], ['TAX ID/GSTIN/VAT - ' . ($v->tax_id ?? ''), false], ['', false], ['ATTN: ' . $attn, false]];
-        if ($issued !== '') {
-            array_push($recipient, ['', false], ['ISSUED BY: ' . $issued, false]);
+        $recipient = [[(string) $v->name, true], [$vendorAddress, false], ['', false], ['TAX ID/GSTIN/VAT - ' . ($v->tax_id ?? ''), false], ['', false]];
+        foreach ($attnLines as $l) {
+            $recipient[] = [$l, false];
         }
-        $this->boxes(array_merge([['RECIPIENT', $recipient]], $noShip ? []
-            : [['SHIP TO', [[(string) $shipName, true], [(string) $shipAddress, false], ['', false], ['GSTIN ' . $shipGstin, false], ['', false], ['ATTN: ' . $shipAttn, false]]]]), false);
+        if (isset($doc['ship_text'])) {
+            // an edited block: line 1 bold, then its ATTN lines
+            $parts = explode("\n", str_replace("\r", '', (string) $doc['ship_text']), 2);
+            $shipBox = [[$parts[0], true]];
+            foreach (explode("\n", $parts[1] ?? '') as $l) {
+                $shipBox[] = [$l, false];
+            }
+            $shipBox[] = ['', false];
+            foreach ($doc['ship_attn'] ?? [] as $l) {
+                $shipBox[] = [$l, false];
+            }
+        } else {
+            $shipBox = [[(string) $shipName, true], [(string) $shipAddress, false], ['', false], ['GSTIN ' . $shipGstin, false], ['', false], ['ATTN: ' . $shipAttn, false]];
+        }
+        $this->boxes(array_merge([['RECIPIENT', $recipient]], $noShip ? [] : [['SHIP TO', $shipBox]]), false);
         $lineHead = (string) ($doc['line_head'] ?? 'PRODUCT');
         $small = [];
         foreach ($doc['boxes'] as $label => $value) {

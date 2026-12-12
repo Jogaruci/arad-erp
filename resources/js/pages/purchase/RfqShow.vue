@@ -4,7 +4,9 @@ import CopyText from '@/components/erp/CopyText.vue';
 import FlashMessage from '@/components/erp/FlashMessage.vue';
 import { toolbarSelectClass } from '@/components/erp/ui';
 import InputError from '@/components/InputError.vue';
+import DocPartiesFields from '@/components/purchase/DocPartiesFields.vue';
 import { Button } from '@/components/ui/button';
+import type { DocPartiesForm } from '@/lib/purchase';
 import AppLayout from '@/layouts/AppLayout.vue';
 import PurchaseTabs from '@/layouts/purchase/PurchaseTabs.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
@@ -50,7 +52,8 @@ const props = defineProps<{
         sent_at: string | null;
         vendor: { id: number; name: string; country: string; email: string | null; phone: string | null; currency_code: string | null } | null;
         custom_kind: 'goods' | 'service' | null;
-        issued_by: string | null;
+        parties: DocPartiesForm;
+        shipOptions: { main: string; delivery: string };
         request: { number: string; needed_by: string | null; note: string | null; created_at: string; requested_by: string | null } | null;
     };
     vendors: { id: number; name: string; currency_code: string | null }[];
@@ -74,7 +77,7 @@ const fromProps = () => ({
     version: props.rfq.version,
     currency_code: props.rfq.currency_code,
     notes: props.rfq.notes ?? '',
-    issued_by: props.rfq.issued_by ?? '',
+    ...props.rfq.parties,
     supplier_id: props.rfq.vendor?.id ?? null,
     lines: props.lines.map((l) => ({ ...l, unit_price: l.unit_price ?? '', description: l.description ?? '' })),
 });
@@ -433,16 +436,12 @@ function csvExport(e: Event) {
                 </table>
             </div>
 
-            <div class="grid gap-3 rounded-xl border p-4 md:grid-cols-[200px_1fr_1fr]">
+            <div class="grid gap-3 rounded-xl border p-4 md:grid-cols-[200px_1fr]">
                 <div class="space-y-1">
                     <label class="text-sm font-medium">Currency</label>
                     <select v-model="form.currency_code" :class="[toolbarSelectClass, 'w-full']" :disabled="!can.edit">
                         <option v-for="c in currencies" :key="c" :value="c">{{ c }}</option>
                     </select>
-                </div>
-                <div class="space-y-1">
-                    <label class="text-sm font-medium">Issued by – name, phone &amp; e-mail (printed under ATTN)</label>
-                    <input v-model="form.issued_by" type="text" maxlength="300" :disabled="!can.edit" :class="[toolbarSelectClass, 'w-full']" />
                 </div>
                 <div class="space-y-1">
                     <label class="text-sm font-medium">Notes (printed on the RFQ)</label>
@@ -454,6 +453,7 @@ function csvExport(e: Event) {
                     ></textarea>
                 </div>
             </div>
+            <DocPartiesFields :form="form" :disabled="!can.edit" :options="rfq.shipOptions" />
 
             <DocMails :mails="mails" :state="mailState" />
 

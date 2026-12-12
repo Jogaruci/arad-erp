@@ -18,7 +18,8 @@ final class DocumentHtml
      *   lines: list<array{product: string, sub: string, qty: string, unit: string, price: string, ext: string}>,
      *   boxes: array<string, string>, total: ?string, total_words: ?string, notes: ?string, terms_title: string, terms: ?string
      * } $doc  optional: line_head (header of the first column, default PRODUCT), ship_to (false = no "Ship to" box, e.g. a service),
-     *          issued_by (name, phone & e-mail, under ATTN), conditions_title + conditions (terms and conditions, after the terms)
+     *          attn (lines "ATTN: Name", "Phone: …", "Email: …" of the recipient; default: the contact), ship_text (the whole "Ship to" block,
+     *          line 1 bold) + ship_attn (its ATTN lines), conditions_title + conditions (terms and conditions, after the terms)
      */
     public static function render(array $doc): string
     {
@@ -42,8 +43,8 @@ final class DocumentHtml
         $vendorAddress = trim(implode("\n", array_filter([
             $v->address, trim(implode(', ', array_filter([$v->city, $v->state, $v->postal_code]))), self::country($v->country),
         ])));
-        $attn = $doc['contact'] ? trim($doc['contact']->name . ($doc['contact']->email ? ' · ' . $doc['contact']->email : '')) : '';
-        $issued = trim((string) ($doc['issued_by'] ?? '')) !== '' ? "\n\nISSUED BY: " . $e($doc['issued_by']) : '';
+        $attnLines = $doc['attn'] ?? self::contactLines($doc['contact'] ?? null);
+        $attn = $e(implode("\n", $attnLines));
         $lineHead = $e($doc['line_head'] ?? 'PRODUCT');
 
         $boxes = '';
@@ -84,8 +85,15 @@ final class DocumentHtml
         $shipGstin = $ship['gstin'] ?? ($c['delivery_gstin'] ?: $c['gstin']);
         $shipAttn = $ship['attn'] ?? $c['delivery_attn'];
         $watermark = ! empty($doc['watermark']) ? '<div class="wm">' . $e($doc['watermark']) . '</div>' : '';
-        $shipBox = $noShip ? '' : '<td><div class="bh">Ship to</div><div class="bv"><b>' . $e($shipName) . "</b>\n" . $e($shipAddress)
-            . "\n\nGSTIN " . $e($shipGstin) . "\n\nATTN: " . $e($shipAttn) . '</div></td>';
+        if (isset($doc['ship_text'])) {
+            // an edited block: line 1 bold, then its ATTN lines
+            $parts = explode("\n", str_replace("\r", '', (string) $doc['ship_text']), 2);
+            $shipBox = '<td><div class="bh">Ship to</div><div class="bv"><b>' . $e($parts[0]) . '</b>' . (isset($parts[1]) ? "\n" . $e($parts[1]) : '')
+                . "\n\n" . $e(implode("\n", $doc['ship_attn'] ?? [])) . '</div></td>';
+        } else {
+            $shipBox = $noShip ? '' : '<td><div class="bh">Ship to</div><div class="bv"><b>' . $e($shipName) . "</b>\n" . $e($shipAddress)
+                . "\n\nGSTIN " . $e($shipGstin) . "\n\nATTN: " . $e($shipAttn) . '</div></td>';
+        }
         $docName = $e(($doc['meta'][array_key_first($doc['meta'])] ?? '') . ' ' . $v->name);
 
         return <<<HTML
@@ -156,7 +164,7 @@ h3 { margin: 6mm 0 1mm; font-size: 11pt; }
 
 TAX ID/GSTIN/VAT - {$e($v->tax_id)}
 
-ATTN: {$e($attn)}{$issued}</div></td>
+{$attn}</div></td>
   {$shipBox}
 </tr></table>
 <table class="box boxes3"><tr>{$boxes}</tr></table>
@@ -169,6 +177,16 @@ ATTN: {$e($attn)}{$issued}</div></td>
 </td></tr></tbody></table>
 </body></html>
 HTML;
+    }
+
+    /** "ATTN: Name", "Phone: …", "Email: …" of a vendor contact. @return list<string> */
+    public static function contactLines(?object $contact): array
+    {
+        return array_values(array_filter([
+            'ATTN: ' . trim((string) ($contact->name ?? '')),
+            trim((string) ($contact->phone ?? '')) !== '' ? 'Phone: ' . trim((string) $contact->phone) : '',
+            trim((string) ($contact->email ?? '')) !== '' ? 'Email: ' . trim((string) $contact->email) : '',
+        ], fn ($l) => $l !== ''));
     }
 
     public static function country(?string $code): string

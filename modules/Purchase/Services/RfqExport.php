@@ -26,7 +26,8 @@ final class RfqExport
      * @param array<string, string> $meta RFQ#, DATE, CURRENCY, PREPARED BY
      * @param list<object> $lines code, name, part_number, manufacturer, quantity, unit, note, supplier_part_number
      */
-    public static function xlsx(object $rfq, object $vendor, ?object $contact, array $meta, array $lines, string $path): void
+    /** @param array{attn: list<string>, ship_text: string, ship_attn: list<string>}|null $parties ATTN / Ship to as printed (DocParties::print) */
+    public static function xlsx(object $rfq, object $vendor, ?object $contact, array $meta, array $lines, string $path, ?array $parties = null): void
     {
         $c = Settings::company();
         $x = (new SimpleXlsx('RFQ ' . $rfq->number, [5, 33, 18, 10, 7, 15, 9, 11, 20]))->portrait();
@@ -55,10 +56,11 @@ final class RfqExport
         $vendorAddress = trim(implode("\n", array_filter([
             $vendor->address, trim(implode(', ', array_filter([$vendor->city, $vendor->state, $vendor->postal_code]))), DocumentHtml::country($vendor->country),
         ])));
-        $attn = $contact ? trim($contact->name . ($contact->email ? ' · ' . $contact->email : '')) : '';
-        $recipient = trim($vendor->name . "\n" . $vendorAddress . "\n\nTAX ID/GSTIN/VAT - " . $vendor->tax_id . "\n\nATTN: " . $attn);
-        $ship = trim(($c['delivery_name'] ?: $c['name']) . "\n" . ($c['delivery_address'] ?: $c['address']) . "\n\nGSTIN " . ($c['delivery_gstin'] ?: $c['gstin'])
-            . "\n\nATTN: " . $c['delivery_attn']);
+        $attn = implode("\n", $parties['attn'] ?? DocumentHtml::contactLines($contact));
+        $recipient = trim($vendor->name . "\n" . $vendorAddress . "\n\nTAX ID/GSTIN/VAT - " . $vendor->tax_id . "\n\n" . $attn);
+        $ship = $parties !== null ? trim($parties['ship_text'] . "\n\n" . implode("\n", $parties['ship_attn']))
+            : trim(($c['delivery_name'] ?: $c['name']) . "\n" . ($c['delivery_address'] ?: $c['address']) . "\n\nGSTIN " . ($c['delivery_gstin'] ?: $c['gstin'])
+                . "\n\nATTN: " . $c['delivery_attn']);
         $r = $x->row(['RECIPIENT', '', '', '', '', 'SHIP TO', '', '', ''], array_fill(0, 9, 'head'), 20);
         $x->merge("A{$r}:E{$r}");
         $x->merge("F{$r}:I{$r}");

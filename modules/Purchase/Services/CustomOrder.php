@@ -36,8 +36,7 @@ final class CustomOrder
             'currency_code' => $currency ?: (string) config('erp.default_currency', 'INR'),
             'notes' => $notes,
             'created_by' => $userId,
-            'issued_by' => PoService::issuer($userId) ?: null,
-        ]);
+        ] + DocParties::forNew($userId));
         foreach (array_values($lines) as $i => $l) {
             DB::table('pur_rfq_lines')->insert([
                 'rfq_id' => $id, 'description' => trim((string) $l['description']), 'unit' => self::unit($l['unit'] ?? null),

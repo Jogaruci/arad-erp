@@ -137,7 +137,10 @@ final class PoController extends Controller
                 'shipping_mode' => $po->shipping_mode, 'freight_by' => $po->freight_by, 'tax_note' => $po->tax_note,
                 'payment_terms' => $po->payment_terms, 'notes' => $po->notes, 'shipping_cost' => $prices ? Num::plain($po->shipping_cost) : null,
                 'custom_kind' => $po->custom_kind,
-                'issued_by' => $po->issued_by, 'conditions' => $po->conditions,
+                'conditions' => $po->conditions,
+                // ATTN of the vendor, Ship to and its ATTN (the saved values or the defaults)
+                'parties' => \Modules\Purchase\Services\DocParties::effective($po, (int) $po->prepared_by),
+                'shipOptions' => \Modules\Purchase\Services\DocParties::shipOptions(),
                 'cancel_reason' => $po->cancel_reason, 'sent_at' => $po->sent_at, 'ordered_online' => (bool) ($po->ordered_online ?? false), 'approved_at' => $po->approved_at, 'submitted_at' => $po->submitted_at,
                 'prepared_by' => DB::table('users')->where('id', $po->prepared_by)->value('name'),
                 'approved_by' => DB::table('users')->where('id', $po->approved_by)->value('name'),
@@ -199,11 +202,11 @@ final class PoController extends Controller
             'tax_note' => ['nullable', 'string', 'max:100'],
             'payment_terms' => ['nullable', 'string', 'max:500'],
             'notes' => ['nullable', 'string', 'max:3000'],
-            'issued_by' => ['nullable', 'string', 'max:300'],
             'conditions' => ['nullable', 'string', 'max:20000'],
             'shipping_cost' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'lines' => ['array', 'max:500'],
             'lines.*.id' => ['nullable', 'integer'],
+            ...\Modules\Purchase\Services\DocParties::rules(),
             // custom PO: text lines; other POs: Inventory items
             'lines.*.item_uuid' => [$po->custom_kind ? 'nullable' : 'required', 'uuid'],
             'lines.*.description' => [$po->custom_kind ? 'required' : 'nullable', 'string', 'max:1000'],
@@ -250,11 +253,10 @@ final class PoController extends Controller
                 'tax_note' => ($data['tax_note'] ?? '') !== '' ? $data['tax_note'] : 'Exclusive',
                 'payment_terms' => $data['payment_terms'] ?? null,
                 'notes' => $data['notes'] ?? null,
-                'issued_by' => ($data['issued_by'] ?? '') !== '' ? trim((string) $data['issued_by']) : null,
                 'conditions' => ($data['conditions'] ?? '') !== '' ? $data['conditions'] : null,
                 'shipping_cost' => $data['shipping_cost'] ?? 0,
                 'updated_at' => now(),
-            ];
+            ] + \Modules\Purchase\Services\DocParties::fromInput($data);
             if (! $approver && in_array($po->status, ['approved', 'sent'], true)) {
                 $header += ['status' => 'pending_approval', 'approved_by' => null, 'approved_at' => null, 'submitted_by' => $user->id, 'submitted_at' => now()];
                 $reset = true;
@@ -462,9 +464,7 @@ final class PoController extends Controller
             'mode' => 'po',
             'title' => 'PURCHASE ORDER',
             'line_head' => 'DESCRIPTION',
-            // a service is not shipped
-            'ship_to' => $po->custom_kind === 'service' ? false : null,
-            'issued_by' => (string) $po->issued_by,
+            ...\Modules\Purchase\Services\DocParties::print(\Modules\Purchase\Services\DocParties::effective($po, (int) $po->prepared_by)),
             'conditions_title' => 'Terms and conditions',
             'conditions' => $po->conditions,
             'watermark' => in_array($po->status, ['approved', 'sent', 'partial', 'received', 'closed'], true) ? null
